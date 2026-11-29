@@ -171,12 +171,14 @@ export, with Go symbolization disabled. Its service account does not need Kubern
 disables service account token automounting.
 
 The operator leaves OTLP logging, GPU metrics, and GPU NVTX at the agent's enabled defaults. The default image is
-`ghcr.io/parca-dev/parca-agent`, which includes GPU metrics support, not `parca-agent-static`. GPU collection requires
-NVIDIA hardware and the corresponding driver/runtime support, including NVML libraries visible inside the agent
-container. The managed Pod does not request GPU devices, select an NVIDIA RuntimeClass, or inject driver libraries.
-GPU/NVTX collection with this deployment has not been validated on NVIDIA hardware; the native CPU tests do not
-establish a supported NVIDIA runtime setup. To exclude CUDA tracing, configure a non-empty `tracers` list without
-`cuda` or `all`. When `offCPUThreshold` is unset or zero, the operator omits `--off-cpu-threshold` entirely.
+`ghcr.io/parca-dev/parca-agent`, which includes GPU metrics support, not `parca-agent-static`. GPU metrics require
+NVIDIA hardware, its driver, and the NVML library `libnvidia-ml` inside the agent container. The profiler container sets
+`NVIDIA_VISIBLE_DEVICES=all` and `NVIDIA_DRIVER_CAPABILITIES=utility`, which the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/) runtime uses to
+mount the node's driver libraries into the container. The managed Pod does not request GPU devices or select a
+RuntimeClass, so this requires the NVIDIA runtime to be the node's default container runtime; other runtimes ignore
+these variables, and the agent then starts without GPU metrics. CUDA tracing does not depend on the library. To exclude
+CUDA tracing, configure a non-empty `tracers` list without `cuda` or `all`. When `offCPUThreshold` is unset or zero, the operator omits `--off-cpu-threshold` entirely.
 
 Configure these settings under `spec.profiling.ebpfProfiler` on the `Dash0OperatorConfiguration`. Customize resources,
 scheduling and metadata of the profiler and the proxy separately with the Helm values `operator.ebpfProfiler` and

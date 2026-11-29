@@ -517,6 +517,18 @@ func TestWorkloadsCarryGkeAutopilotAllowlistLabel(t *testing.T) {
 	}
 }
 
+func TestProfilerRequestsNvidiaDriverLibrariesWithoutAGpu(t *testing.T) {
+	r, configuration := fixture(t)
+	reconcile(t, r, configuration)
+	ds := &appsv1.DaemonSet{}
+	require.NoError(t, r.Get(context.Background(), key("ebpf-profiler"), ds))
+	pod := ds.Spec.Template.Spec
+	require.Contains(t, pod.Containers[0].Env, corev1.EnvVar{Name: "NVIDIA_VISIBLE_DEVICES", Value: "all"})
+	require.Contains(t, pod.Containers[0].Env, corev1.EnvVar{Name: "NVIDIA_DRIVER_CAPABILITIES", Value: "utility"})
+	require.Nil(t, pod.RuntimeClassName)
+	require.NotContains(t, pod.Containers[0].Resources.Limits, corev1.ResourceName("nvidia.com/gpu"))
+}
+
 func TestGkeAutopilotResourceAdjustmentsAreNotReverted(t *testing.T) {
 	gomega.RegisterTestingT(t)
 	r, configuration := fixture(t)
