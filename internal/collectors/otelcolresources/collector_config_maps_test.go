@@ -127,8 +127,8 @@ var (
 	// expectedProfilerServiceAttributeStatements are the statements with which the transform processors for profiles and
 	// for the traces, metrics and logs of the eBPF profiler derive service attributes from Kubernetes labels.
 	expectedProfilerServiceAttributeStatements = []string{
-		`set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.name"] == nil and attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil`,
-		`set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.name"] == nil and attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil`,
+		`set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")`,
+		`set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")`,
 		`set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil`,
 	}
 	bearerWithAuthToken                             = fmt.Sprintf("Bearer ${env:%s}", authEnvVarNameDefaultIndexed(0))
@@ -1748,6 +1748,139 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			defaultExporters := readPipelineExporters(pipelines, "profiles/export/default")
 			Expect(defaultExporters).To(ContainElement("otlp_grpc/dash0/default"))
 		})
+
+		DescribeTable("should derive the service attributes of profiles from Kubernetes labels",
+			func(resourceAttributes map[string]string, expectedResourceAttributes map[string]any) {
+				settings := component.TelemetrySettings{Logger: zap.NewNop()}
+				parser, err :=
+					ottlresource.NewParser(ottlfuncs.StandardFuncs[*ottlresource.TransformContext](), settings)
+				Expect(err).NotTo(HaveOccurred())
+				parsedStatements, err := parser.ParseStatements(expectedProfilerServiceAttributeStatements)
+				Expect(err).NotTo(HaveOccurred())
+				statementSeq := ottlresource.NewStatementSequence(
+					parsedStatements,
+					settings,
+					ottlresource.WithStatementSequenceErrorMode(ottl.IgnoreError),
+				)
+
+				resourceMetrics := pmetric.NewResourceMetrics()
+				for k, v := range resourceAttributes {
+					resourceMetrics.Resource().Attributes().PutStr(k, v)
+				}
+				tCtx := ottlresource.NewTransformContext(resourceMetrics.Resource(), resourceMetrics)
+				defer tCtx.Close()
+
+				Expect(statementSeq.Execute(context.Background(), tCtx)).To(Succeed())
+				Expect(resourceMetrics.Resource().Attributes().AsRaw()).To(Equal(expectedResourceAttributes))
+			},
+			Entry("all service attributes are derived when service.name is not set",
+				map[string]string{
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+					"service.name":      "my-app",
+					"service.version":   "1.2.3",
+					"service.namespace": "my-system",
+				}),
+			Entry("service.version and service.namespace already set by the profiler are kept",
+				map[string]string{
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "my-app",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("nothing is derived for a pod that is not instrumented when service.name is set",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace are derived for an instrumented pod when service.name is set",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"service.version":                         "1.2.3",
+					"service.namespace":                       "my-system",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace set in the process of an instrumented pod are kept",
+				map[string]string{
+					"service.name":                            "from-process",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("nothing is derived for an instrumented pod without an app.kubernetes.io/name label",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace are not derived when instrumentation was unsuccessful",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "false",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "false",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+		)
 
 		It("should isolate all eBPF agent signals while preserving downstream processing across the configuration matrix", func() {
 			for _, entry := range collectorConfigMatrix() {
