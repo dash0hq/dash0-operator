@@ -177,8 +177,14 @@ NVIDIA hardware, its driver, and the NVML library `libnvidia-ml` inside the agen
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/) runtime uses to
 mount the node's driver libraries into the container. The managed Pod does not request GPU devices or select a
 RuntimeClass, so this requires the NVIDIA runtime to be the node's default container runtime; other runtimes ignore
-these variables, and the agent then starts without GPU metrics. CUDA tracing does not depend on the library. To exclude
-CUDA tracing, configure a non-empty `tracers` list without `cuda` or `all`. When `offCPUThreshold` is unset or zero, the operator omits `--off-cpu-threshold` entirely.
+these variables, and the agent then starts without GPU metrics. While it runs, the agent keeps the GPU device files
+open, which prevents the NVIDIA kernel module from being unloaded. Driver upgrades that unload the module on a running
+node, such as those of the [NVIDIA GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/)
+with a containerized driver, evict only Pods that request GPU devices, so they do not evict the profiler and the
+upgrade blocks. Remove the profiler from a node before you upgrade its driver, for example with a `nodeAffinity` on
+`operator.ebpfProfiler`. CUDA tracing does not depend on the library. To exclude CUDA tracing, configure a non-empty
+`tracers` list without `cuda` or `all`. When `offCPUThreshold` is unset or zero, the operator omits
+`--off-cpu-threshold` entirely.
 
 Configure these settings under `spec.profiling.ebpfProfiler` on the `Dash0OperatorConfiguration`. Customize resources,
 scheduling and metadata of the profiler and the proxy separately with the Helm values `operator.ebpfProfiler` and
