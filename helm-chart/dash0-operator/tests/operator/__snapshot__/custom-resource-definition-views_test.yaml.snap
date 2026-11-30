@@ -153,6 +153,61 @@ custom resource definition for views should match snapshot:
                           - operator
                         type: object
                       type: array
+                    frameFilters:
+                      description: Filters that prune the frames within each kept stack. Only applicable when type is "profiles".
+                      items:
+                        description: |-
+                          Dash0ViewProfileFrameFilter prunes the frames within each kept stack of a profiles view. A stack with no surviving
+                          frame contributes nothing, but the sample itself is not dropped the way a stack filter drops it. Negative operators
+                          apply to the frame: does_not_contain means that this frame does not contain the value.
+                        properties:
+                          field:
+                            description: The frame property to compare.
+                            enum:
+                              - functionName
+                              - systemName
+                              - executableName
+                              - buildId
+                              - sourceFile
+                              - lineNumber
+                              - columnNumber
+                              - address
+                              - frameType
+                            type: string
+                          operator:
+                            description: |-
+                              Dash0ViewProfileStacktraceOperator defines how stack and frame filters compare their value against a frame
+                              property. is and is_not apply to every field, gt, gte, lt and lte only to lineNumber and columnNumber, contains,
+                              does_not_contain, starts_with and does_not_start_with only to the fields other than lineNumber, columnNumber and
+                              address.
+                            enum:
+                              - is
+                              - is_not
+                              - gt
+                              - gte
+                              - lt
+                              - lte
+                              - contains
+                              - does_not_contain
+                              - starts_with
+                              - does_not_start_with
+                            type: string
+                          value:
+                            description: |-
+                              The value to compare against, always a string: for lineNumber and columnNumber a non-negative integer, for address
+                              0x followed by hexadecimal digits, and for frameType with the operators is and is_not one of the frame types.
+                            type: string
+                        required:
+                          - field
+                          - operator
+                          - value
+                        type: object
+                        x-kubernetes-validations:
+                          - message: the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber
+                            rule: '!(self.operator in [''gt'', ''gte'', ''lt'', ''lte'']) || self.field in [''lineNumber'', ''columnNumber'']'
+                          - message: the operators contains, does_not_contain, starts_with and does_not_start_with do not apply to the fields lineNumber, columnNumber and address
+                            rule: '!(self.operator in [''contains'', ''does_not_contain'', ''starts_with'', ''does_not_start_with'']) || !(self.field in [''lineNumber'', ''columnNumber'', ''address''])'
+                      type: array
                     groupBy:
                       description: |-
                         A set of attribute keys to group the view by. This property may be missing to indicate that
@@ -206,6 +261,9 @@ custom resource definition for views should match snapshot:
                           - operator
                         type: object
                       type: array
+                    invertCallStack:
+                      description: Whether to invert the call stack. Only applicable when type is "profiles". Defaults to false when omitted.
+                      type: boolean
                     permissions:
                       items:
                         description: Dash0ViewPermission defines permission settings for a view
@@ -231,11 +289,290 @@ custom resource definition for views should match snapshot:
                           - actions
                         type: object
                       type: array
+                    profileType:
+                      description: The profile type selected in the view. Only applicable when type is "profiles".
+                      properties:
+                        delta:
+                          description: Whether the samples are deltas over the profile's duration rather than cumulative totals.
+                          type: boolean
+                        periodType:
+                          type: string
+                        periodUnit:
+                          type: string
+                        sampleType:
+                          type: string
+                        sampleUnit:
+                          type: string
+                      required:
+                        - delta
+                        - periodType
+                        - periodUnit
+                        - sampleType
+                        - sampleUnit
+                      type: object
                     query:
                       description: |-
                         The SQL query associated with this view. Only applicable when type is "sql". When the view is loaded, this
                         query is used to populate the editor and is executed automatically.
                       type: string
+                    serviceMapProperties:
+                      description: The settings of the service map. Only applicable when type is "services".
+                      properties:
+                        expandedGroups:
+                          description: The identifiers of the groups of external services that are expanded to show all services within.
+                          items:
+                            type: string
+                          type: array
+                        externalServices:
+                          description: How external services are shown.
+                          enum:
+                            - all
+                            - group
+                            - hide
+                          type: string
+                        layout:
+                          enum:
+                            - flow
+                            - force
+                          type: string
+                        nodeSizing:
+                          type: boolean
+                        particles:
+                          type: boolean
+                        selectedMetric:
+                          type: string
+                        showIndirectServices:
+                          description: |-
+                            Whether services that do not match the filter, but communicate with services that do, are shown. Defaults to
+                            true when omitted.
+                          type: boolean
+                        showSyntheticServices:
+                          description: Whether the services that Dash0 synthetic checks report as are shown. Defaults to true when omitted.
+                          type: boolean
+                      required:
+                        - externalServices
+                        - layout
+                        - nodeSizing
+                        - particles
+                        - selectedMetric
+                      type: object
+                    stackFilters:
+                      description: Filters that drop whole samples whose stack does not match. Only applicable when type is "profiles".
+                      items:
+                        description: |-
+                          Dash0ViewProfileStackFilter drops the samples of a profiles view whose stack does not match. The kind selects the
+                          form of the filter:
+                            - field: one frame property is compared against one value, and the stack matches when any frame in it matches. Set
+                              field, operator and value. Negative operators apply to the whole stack: does_not_contain means that no frame in
+                              the stack contains the value.
+                            - prefix: a run of frames at the top of the stack is matched position by position, which is how the UI zooms into
+                              a subtree. Set prefix.
+                        properties:
+                          field:
+                            description: The frame property to compare. Only for kind field.
+                            enum:
+                              - functionName
+                              - systemName
+                              - executableName
+                              - buildId
+                              - sourceFile
+                              - lineNumber
+                              - columnNumber
+                              - address
+                              - frameType
+                            type: string
+                          kind:
+                            enum:
+                              - field
+                              - prefix
+                            type: string
+                          operator:
+                            description: |-
+                              For kind prefix, only is and is_not apply, and they negate the positional match as a whole: is_not keeps the
+                              samples whose stack does not begin with the prefix. Defaults to is for kind prefix.
+                            enum:
+                              - is
+                              - is_not
+                              - gt
+                              - gte
+                              - lt
+                              - lte
+                              - contains
+                              - does_not_contain
+                              - starts_with
+                              - does_not_start_with
+                            type: string
+                          prefix:
+                            description: |-
+                              The frames the top of the stack must match, position by position. What follows them is unconstrained. Only for
+                              kind prefix.
+                            items:
+                              description: |-
+                                Dash0ViewProfileStackPrefixFrame is one position in the prefix of a stack filter. A frame matches this position when
+                                every property set here matches, a property that is not set is unconstrained.
+                              properties:
+                                address:
+                                  description: The instruction address within the binary, as 0x followed by hexadecimal digits. Case does not matter.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                buildId:
+                                  description: The build ID of the binary.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                columnNumber:
+                                  description: The column in the source file.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this value exactly.
+                                      format: int64
+                                      type: integer
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                executableName:
+                                  description: The binary or shared library the frame is in.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                frameType:
+                                  description: The interpreter or compiler the frame came from.
+                                  properties:
+                                    isNull:
+                                      description: When true, the frame carries no frame type.
+                                      type: boolean
+                                    value:
+                                      description: The frame type must equal this value, as defined by the OpenTelemetry attribute profile.frame.type.
+                                      enum:
+                                        - beam
+                                        - cpython
+                                        - cuda
+                                        - dotnet
+                                        - go
+                                        - jvm
+                                        - kernel
+                                        - luajit
+                                        - native
+                                        - perl
+                                        - php
+                                        - ruby
+                                        - rust
+                                        - v8js
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                functionName:
+                                  description: The demangled function name.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                lineNumber:
+                                  description: The line in the source file.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this value exactly.
+                                      format: int64
+                                      type: integer
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                sourceFile:
+                                  description: The source file the frame resolves to.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                                systemName:
+                                  description: The raw symbol name, before demangling.
+                                  properties:
+                                    isNull:
+                                      description: When true, the property must be absent at this frame.
+                                      type: boolean
+                                    value:
+                                      description: The property must equal this string exactly. The empty string is a valid value.
+                                      type: string
+                                  type: object
+                                  x-kubernetes-validations:
+                                    - message: set exactly one of value and isNull
+                                      rule: has(self.value) != has(self.isNull)
+                              type: object
+                            type: array
+                          value:
+                            description: |-
+                              The value to compare against, always a string: for lineNumber and columnNumber a non-negative integer, for address
+                              0x followed by hexadecimal digits, and for frameType with the operators is and is_not one of the frame types.
+                              Only for kind field.
+                            type: string
+                        required:
+                          - kind
+                        type: object
+                        x-kubernetes-validations:
+                          - message: stack filters of kind field require field, operator and value, and do not support prefix
+                            rule: self.kind != 'field' || (has(self.field) && has(self.operator) && has(self.value) && !has(self.prefix))
+                          - message: stack filters of kind prefix require prefix, and do not support field and value
+                            rule: self.kind != 'prefix' || (has(self.prefix) && !has(self.field) && !has(self.value))
+                          - message: stack filters of kind prefix only support the operators is and is_not
+                            rule: self.kind != 'prefix' || !has(self.operator) || self.operator in ['is', 'is_not']
+                          - message: the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber
+                            rule: '!has(self.field) || !has(self.operator) || !(self.operator in [''gt'', ''gte'', ''lt'', ''lte'']) || self.field in [''lineNumber'', ''columnNumber'']'
+                          - message: the operators contains, does_not_contain, starts_with and does_not_start_with do not apply to the fields lineNumber, columnNumber and address
+                            rule: '!has(self.field) || !has(self.operator) || !(self.operator in [''contains'', ''does_not_contain'', ''starts_with'', ''does_not_start_with'']) || !(self.field in [''lineNumber'', ''columnNumber'', ''address''])'
+                      type: array
+                    sumBy:
+                      description: Attribute keys used to aggregate the time series. Only applicable when type is "profiles".
+                      items:
+                        type: string
+                      type: array
                     table:
                       description: Dash0ViewTable defines table configuration
                       properties:

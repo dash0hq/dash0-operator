@@ -61,6 +61,30 @@ type Dash0ViewSpec struct {
 	// +kubebuilder:validation:Optional
 	Query string `json:"query,omitempty"`
 
+	// The profile type selected in the view. Only applicable when type is "profiles".
+	// +kubebuilder:validation:Optional
+	ProfileType *Dash0ViewProfileType `json:"profileType,omitempty"`
+
+	// Filters that prune the frames within each kept stack. Only applicable when type is "profiles".
+	// +kubebuilder:validation:Optional
+	FrameFilters []Dash0ViewProfileFrameFilter `json:"frameFilters,omitempty"`
+
+	// Filters that drop whole samples whose stack does not match. Only applicable when type is "profiles".
+	// +kubebuilder:validation:Optional
+	StackFilters []Dash0ViewProfileStackFilter `json:"stackFilters,omitempty"`
+
+	// Attribute keys used to aggregate the time series. Only applicable when type is "profiles".
+	// +kubebuilder:validation:Optional
+	SumBy []string `json:"sumBy,omitempty"`
+
+	// Whether to invert the call stack. Only applicable when type is "profiles". Defaults to false when omitted.
+	// +kubebuilder:validation:Optional
+	InvertCallStack *bool `json:"invertCallStack,omitempty"`
+
+	// The settings of the service map. Only applicable when type is "services".
+	// +kubebuilder:validation:Optional
+	ServiceMapProperties *Dash0ViewServiceMapProperties `json:"serviceMapProperties,omitempty"`
+
 	// +kubebuilder:validation:Optional
 	Table *Dash0ViewTable `json:"table,omitempty"`
 
@@ -130,6 +154,212 @@ type Dash0ViewFilterOperator string
 // Dash0ViewAction defines the possible actions that matching users can take with this view.
 // +kubebuilder:validation:Enum="views:read";"views:write";"views:delete"
 type Dash0ViewAction string
+
+// Dash0ViewProfileType identifies one profile type. Every field is required, since an omitted field would widen the
+// view to profile types that were not asked for.
+type Dash0ViewProfileType struct {
+	// +kubebuilder:validation:Required
+	SampleType string `json:"sampleType"`
+
+	// +kubebuilder:validation:Required
+	SampleUnit string `json:"sampleUnit"`
+
+	// +kubebuilder:validation:Required
+	PeriodType string `json:"periodType"`
+
+	// +kubebuilder:validation:Required
+	PeriodUnit string `json:"periodUnit"`
+
+	// Whether the samples are deltas over the profile's duration rather than cumulative totals.
+	// +kubebuilder:validation:Required
+	Delta bool `json:"delta"`
+}
+
+// Dash0ViewProfileFrameFilter prunes the frames within each kept stack of a profiles view. A stack with no surviving
+// frame contributes nothing, but the sample itself is not dropped the way a stack filter drops it. Negative operators
+// apply to the frame: does_not_contain means that this frame does not contain the value.
+// +kubebuilder:validation:XValidation:rule="!(self.operator in ['gt', 'gte', 'lt', 'lte']) || self.field in ['lineNumber', 'columnNumber']",message="the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber"
+// +kubebuilder:validation:XValidation:rule="!(self.operator in ['contains', 'does_not_contain', 'starts_with', 'does_not_start_with']) || !(self.field in ['lineNumber', 'columnNumber', 'address'])",message="the operators contains, does_not_contain, starts_with and does_not_start_with do not apply to the fields lineNumber, columnNumber and address"
+type Dash0ViewProfileFrameFilter struct {
+	// The frame property to compare.
+	// +kubebuilder:validation:Required
+	Field Dash0ViewProfileStacktraceField `json:"field"`
+
+	// +kubebuilder:validation:Required
+	Operator Dash0ViewProfileStacktraceOperator `json:"operator"`
+
+	// The value to compare against, always a string: for lineNumber and columnNumber a non-negative integer, for address
+	// 0x followed by hexadecimal digits, and for frameType with the operators is and is_not one of the frame types.
+	// +kubebuilder:validation:Required
+	Value string `json:"value"`
+}
+
+// Dash0ViewProfileStackFilter drops the samples of a profiles view whose stack does not match. The kind selects the
+// form of the filter:
+//   - field: one frame property is compared against one value, and the stack matches when any frame in it matches. Set
+//     field, operator and value. Negative operators apply to the whole stack: does_not_contain means that no frame in
+//     the stack contains the value.
+//   - prefix: a run of frames at the top of the stack is matched position by position, which is how the UI zooms into
+//     a subtree. Set prefix.
+//
+// +kubebuilder:validation:XValidation:rule="self.kind != 'field' || (has(self.field) && has(self.operator) && has(self.value) && !has(self.prefix))",message="stack filters of kind field require field, operator and value, and do not support prefix"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'prefix' || (has(self.prefix) && !has(self.field) && !has(self.value))",message="stack filters of kind prefix require prefix, and do not support field and value"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'prefix' || !has(self.operator) || self.operator in ['is', 'is_not']",message="stack filters of kind prefix only support the operators is and is_not"
+// +kubebuilder:validation:XValidation:rule="!has(self.field) || !has(self.operator) || !(self.operator in ['gt', 'gte', 'lt', 'lte']) || self.field in ['lineNumber', 'columnNumber']",message="the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber"
+// +kubebuilder:validation:XValidation:rule="!has(self.field) || !has(self.operator) || !(self.operator in ['contains', 'does_not_contain', 'starts_with', 'does_not_start_with']) || !(self.field in ['lineNumber', 'columnNumber', 'address'])",message="the operators contains, does_not_contain, starts_with and does_not_start_with do not apply to the fields lineNumber, columnNumber and address"
+type Dash0ViewProfileStackFilter struct {
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=field;prefix
+	Kind string `json:"kind"`
+
+	// The frame property to compare. Only for kind field.
+	// +kubebuilder:validation:Optional
+	Field Dash0ViewProfileStacktraceField `json:"field,omitempty"`
+
+	// For kind prefix, only is and is_not apply, and they negate the positional match as a whole: is_not keeps the
+	// samples whose stack does not begin with the prefix. Defaults to is for kind prefix.
+	// +kubebuilder:validation:Optional
+	Operator Dash0ViewProfileStacktraceOperator `json:"operator,omitempty"`
+
+	// The value to compare against, always a string: for lineNumber and columnNumber a non-negative integer, for address
+	// 0x followed by hexadecimal digits, and for frameType with the operators is and is_not one of the frame types.
+	// Only for kind field.
+	// +kubebuilder:validation:Optional
+	Value *string `json:"value,omitempty"`
+
+	// The frames the top of the stack must match, position by position. What follows them is unconstrained. Only for
+	// kind prefix.
+	// +kubebuilder:validation:Optional
+	Prefix []Dash0ViewProfileStackPrefixFrame `json:"prefix,omitempty"`
+}
+
+// Dash0ViewProfileStacktraceField is a frame property that stack and frame filters compare.
+// +kubebuilder:validation:Enum=functionName;systemName;executableName;buildId;sourceFile;lineNumber;columnNumber;address;frameType
+type Dash0ViewProfileStacktraceField string
+
+// Dash0ViewProfileStacktraceOperator defines how stack and frame filters compare their value against a frame
+// property. is and is_not apply to every field, gt, gte, lt and lte only to lineNumber and columnNumber, contains,
+// does_not_contain, starts_with and does_not_start_with only to the fields other than lineNumber, columnNumber and
+// address.
+// +kubebuilder:validation:Enum=is;is_not;gt;gte;lt;lte;contains;does_not_contain;starts_with;does_not_start_with
+type Dash0ViewProfileStacktraceOperator string
+
+// Dash0ViewProfileStackPrefixFrame is one position in the prefix of a stack filter. A frame matches this position when
+// every property set here matches, a property that is not set is unconstrained.
+type Dash0ViewProfileStackPrefixFrame struct {
+	// The demangled function name.
+	// +kubebuilder:validation:Optional
+	FunctionName *Dash0ViewProfileFrameStringMatch `json:"functionName,omitempty"`
+
+	// The raw symbol name, before demangling.
+	// +kubebuilder:validation:Optional
+	SystemName *Dash0ViewProfileFrameStringMatch `json:"systemName,omitempty"`
+
+	// The binary or shared library the frame is in.
+	// +kubebuilder:validation:Optional
+	ExecutableName *Dash0ViewProfileFrameStringMatch `json:"executableName,omitempty"`
+
+	// The build ID of the binary.
+	// +kubebuilder:validation:Optional
+	BuildId *Dash0ViewProfileFrameStringMatch `json:"buildId,omitempty"`
+
+	// The source file the frame resolves to.
+	// +kubebuilder:validation:Optional
+	SourceFile *Dash0ViewProfileFrameStringMatch `json:"sourceFile,omitempty"`
+
+	// The line in the source file.
+	// +kubebuilder:validation:Optional
+	LineNumber *Dash0ViewProfileFrameIntegerMatch `json:"lineNumber,omitempty"`
+
+	// The column in the source file.
+	// +kubebuilder:validation:Optional
+	ColumnNumber *Dash0ViewProfileFrameIntegerMatch `json:"columnNumber,omitempty"`
+
+	// The instruction address within the binary, as 0x followed by hexadecimal digits. Case does not matter.
+	// +kubebuilder:validation:Optional
+	Address *Dash0ViewProfileFrameStringMatch `json:"address,omitempty"`
+
+	// The interpreter or compiler the frame came from.
+	// +kubebuilder:validation:Optional
+	FrameType *Dash0ViewProfileFrameTypeMatch `json:"frameType,omitempty"`
+}
+
+// Dash0ViewProfileFrameStringMatch constrains one string property of a prefix frame. Set exactly one of value and
+// isNull.
+// +kubebuilder:validation:XValidation:rule="has(self.value) != has(self.isNull)",message="set exactly one of value and isNull"
+type Dash0ViewProfileFrameStringMatch struct {
+	// The property must equal this string exactly. The empty string is a valid value.
+	// +kubebuilder:validation:Optional
+	Value *string `json:"value,omitempty"`
+
+	// When true, the property must be absent at this frame.
+	// +kubebuilder:validation:Optional
+	IsNull *bool `json:"isNull,omitempty"`
+}
+
+// Dash0ViewProfileFrameIntegerMatch constrains one numeric property of a prefix frame. Set exactly one of value and
+// isNull.
+// +kubebuilder:validation:XValidation:rule="has(self.value) != has(self.isNull)",message="set exactly one of value and isNull"
+type Dash0ViewProfileFrameIntegerMatch struct {
+	// The property must equal this value exactly.
+	// +kubebuilder:validation:Optional
+	Value *int64 `json:"value,omitempty"`
+
+	// When true, the property must be absent at this frame.
+	// +kubebuilder:validation:Optional
+	IsNull *bool `json:"isNull,omitempty"`
+}
+
+// Dash0ViewProfileFrameTypeMatch constrains the frame type of a prefix frame. Set exactly one of value and isNull.
+// +kubebuilder:validation:XValidation:rule="has(self.value) != has(self.isNull)",message="set exactly one of value and isNull"
+type Dash0ViewProfileFrameTypeMatch struct {
+	// The frame type must equal this value, as defined by the OpenTelemetry attribute profile.frame.type.
+	// +kubebuilder:validation:Optional
+	Value *Dash0ViewProfileFrameType `json:"value,omitempty"`
+
+	// When true, the frame carries no frame type.
+	// +kubebuilder:validation:Optional
+	IsNull *bool `json:"isNull,omitempty"`
+}
+
+// Dash0ViewProfileFrameType is the interpreter or compiler of a frame, as defined by the OpenTelemetry attribute
+// profile.frame.type.
+// +kubebuilder:validation:Enum=beam;cpython;cuda;dotnet;go;jvm;kernel;luajit;native;perl;php;ruby;rust;v8js
+type Dash0ViewProfileFrameType string
+
+// Dash0ViewServiceMapProperties defines the settings of the service map of a services view.
+type Dash0ViewServiceMapProperties struct {
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=flow;force
+	Layout string `json:"layout"`
+
+	// +kubebuilder:validation:Required
+	SelectedMetric string `json:"selectedMetric"`
+
+	// +kubebuilder:validation:Required
+	NodeSizing bool `json:"nodeSizing"`
+
+	// +kubebuilder:validation:Required
+	Particles bool `json:"particles"`
+
+	// How external services are shown.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=all;group;hide
+	ExternalServices string `json:"externalServices"`
+
+	// The identifiers of the groups of external services that are expanded to show all services within.
+	// +kubebuilder:validation:Optional
+	ExpandedGroups []string `json:"expandedGroups,omitempty"`
+
+	// Whether services that do not match the filter, but communicate with services that do, are shown. Defaults to
+	// true when omitted.
+	// +kubebuilder:validation:Optional
+	ShowIndirectServices *bool `json:"showIndirectServices,omitempty"`
+
+	// Whether the services that Dash0 synthetic checks report as are shown. Defaults to true when omitted.
+	// +kubebuilder:validation:Optional
+	ShowSyntheticServices *bool `json:"showSyntheticServices,omitempty"`
+}
 
 // Dash0ViewTable defines table configuration
 type Dash0ViewTable struct {
