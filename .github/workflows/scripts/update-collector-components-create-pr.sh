@@ -14,8 +14,10 @@ branch_name="update-dash0-collector-components"
 config_file="images/collector/src/builder/config.yaml"
 telemetry_go_mod="images/collector/src/telemetry/go.mod"
 telemetry_module_files=("$telemetry_go_mod" "images/collector/src/telemetry/go.sum")
+watch_stall_test_go_mod="images/collector/src/watchstalltest/go.mod"
+watch_stall_test_module_files=("$watch_stall_test_go_mod" "images/collector/src/watchstalltest/go.sum")
 # All files that update-collector-components-check-and-bump-versions.sh can modify.
-changed_files=("$config_file" "${telemetry_module_files[@]}")
+changed_files=("$config_file" "${telemetry_module_files[@]}" "${watch_stall_test_module_files[@]}")
 
 # Base commit that the new branch will be based on.
 base_sha=$(git rev-parse HEAD)
@@ -42,16 +44,24 @@ if [[ "${components_updated:-false}" == "true" ]]; then
   commit_message="chore(deps): bump Dash0 collector components (${new_core_stable_version}/${new_core_beta_version}/${new_contrib_stable_version}/${new_contrib_beta_version})"
   pr_body=$(printf 'Update to:\n- core stable version: %s\n- core beta version: v%s\n- contrib stable version: v%s\n- contrib beta version: v%s' \
     "$new_core_stable_version" "$new_core_beta_version" "$new_contrib_stable_version" "$new_contrib_beta_version")
-  if ! git diff-files --quiet -- "${telemetry_module_files[@]}"; then
-    pr_body="${pr_body}"$'\n\n'$(printf \
-      'Also aligns the collector modules required by %s with these versions.' \
-      "$telemetry_go_mod")
-  fi
+  for go_mod in "$telemetry_go_mod" "$watch_stall_test_go_mod"; do
+    if ! git diff-files --quiet -- "$go_mod" "$(dirname "$go_mod")/go.sum"; then
+      pr_body="${pr_body}"$'\n\n'$(printf 'Also aligns the collector modules required by %s with these versions.' "$go_mod")
+    fi
+  done
 else
-  commit_message="chore(deps): align the collector telemetry module with the builder config"
+  commit_message="chore(deps): align the collector telemetry and test modules with the builder config"
   pr_body=$(printf \
-    'The collector modules required by %s had drifted from the component versions in %s. No component was updated.' \
-    "$telemetry_go_mod" "$config_file")
+    'The collector modules required by %s or %s had drifted from the component versions in %s. No component was updated.' \
+    "$telemetry_go_mod" "$watch_stall_test_go_mod" "$config_file")
+fi
+
+# shellcheck disable=SC2154
+if [[ "${patch_conflict:-false}" == "true" ]]; then
+  pr_body="${pr_body}"$'\n\n'$(printf \
+    '%s\n\n%s' \
+    '**The patch for internal/k8sinventory does not apply to the new contrib version, CI will fail on this PR.**' \
+    'Either the new contrib version contains a fix for the watch stall and the patch can be removed, or the patch has to be updated. See images/collector/src/k8sinventory-patch/README.md.')
 fi
 
 # Remove any branch lingering from a previous failed run (no-op if it does not exist). Note: We abort early if an open

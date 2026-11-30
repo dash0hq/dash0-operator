@@ -5,7 +5,7 @@
 
 FROM --platform=${BUILDPLATFORM} golang:1.27.4-alpine3.24 AS builder
 
-RUN apk add --update git make yq && apk cache clean
+RUN apk add --update bash git make yq && apk cache clean
 
 COPY collector/src/builder /src/builder
 # Custom internal-telemetry factory, adds k8s.node.uid to self-monitoring collector telemetry and checks the pod log
@@ -13,7 +13,13 @@ COPY collector/src/builder /src/builder
 # builder/config.yaml.
 COPY collector/src/telemetry /src/telemetry
 COPY pkg/nodeuid /src/pkg/nodeuid
+
+# Patch for the contrib module internal/k8sinventory, see collector/src/k8sinventory-patch/README.md.
+COPY collector/src/k8sinventory-patch /src/k8sinventory-patch
+
 WORKDIR /src
+
+RUN /src/k8sinventory-patch/prepare-patched-k8sinventory.sh builder/config.yaml /src/k8sinventory
 
 RUN export builder_version=$(yq '.connectors[0].gomod | match(" v(\d+\.\d+\.\d+)$"; "g") | .captures[0].string' builder/config.yaml) \
  && echo "Using OpenTelemetry collector builder version v${builder_version}." \

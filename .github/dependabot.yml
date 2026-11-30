@@ -34,8 +34,8 @@ updates:
       - "/images/filelogoffsetsync/src"
       - "/images/pkg/common"
       - "test/e2e"
-      # images/collector/src/telemetry is deliberately absent here, it is updated via
-      # .github/workflows/scripts/update-collector-components-check-and-bump-versions.sh
+      # images/collector/src/telemetry and images/collector/src/watchstalltest are deliberately absent here, they are
+      # updated via .github/workflows/scripts/update-collector-components-check-and-bump-versions.sh
       # images/agent0-connector/src also has its own update gomod block below.
     schedule:
       interval: "weekly"

@@ -36,6 +36,9 @@ core_versions_yaml=core_versions.yaml
 contrib_versions_yaml=contrib_versions.yaml
 builder_config=images/collector/src/builder/config.yaml
 telemetry_module_dir=images/collector/src/telemetry
+watch_stall_test_module_dir=images/collector/src/watchstalltest
+patched_k8sinventory_dir=images/collector/src/k8sinventory
+prepare_patched_k8sinventory=images/collector/src/k8sinventory-patch/prepare-patched-k8sinventory.sh
 
 component_types=( \
   connectors \
@@ -246,19 +249,24 @@ fi
 
 echo
 
-# update_telemetry_module updates the collector modules required by the go.mod file of the custom internal-telemetry
-# factory to the component versions of the builder config. The factory is built into the collector image via the
-# "telemetry" section of the builder config.
-function update_telemetry_module {
-  local stable_version
-  local beta_version
-  stable_version=$(version_from_builder_config "$core_versions_yaml" stable)
-  beta_version=$(version_from_builder_config "$core_versions_yaml" beta)
+# update_module_requirements updates the collector modules (core and contrib) that the go.mod file in the given directory
+# requires directly to the component versions of the builder config.
+function update_module_requirements {
+  local module_dir="$1"
+
+  local core_stable_version
+  local core_beta_version
+  local contrib_stable_version
+  local contrib_beta_version
+  core_stable_version=$(version_from_builder_config "$core_versions_yaml" stable)
+  core_beta_version=$(version_from_builder_config "$core_versions_yaml" beta)
+  contrib_stable_version=$(version_from_builder_config "$contrib_versions_yaml" stable-base)
+  contrib_beta_version=$(version_from_builder_config "$contrib_versions_yaml" contrib-base)
 
   local modules
   modules=$( \
-    go mod edit -json "$telemetry_module_dir/go.mod" \
-    | jq -r '.Require[] | select(.Indirect != true) | .Path | select(startswith("go.opentelemetry.io/collector/"))'
+    go mod edit -json "$module_dir/go.mod" \
+    | jq -r '.Require[] | select(.Indirect != true) | .Path | select(startswith("go.opentelemetry.io/collector/") or startswith("github.com/open-telemetry/opentelemetry-collector-contrib/"))'
   )
 
   local module_args=()
@@ -268,22 +276,18 @@ function update_telemetry_module {
       continue
     fi
 
-    if [[ -n $( \
-      module="$module" \
-      yq \
-      '.module-sets.stable.modules[] | select(. == strenv(module))' \
-      "$core_versions_yaml"
-    ) ]]; then
-      new_version_for_this_module="$stable_version"
-    elif [[ -n $( \
-      module="$module" \
-      yq \
-      '.module-sets.beta.modules[] | select(. == strenv(module))' \
-      "$core_versions_yaml"
-    ) ]]; then
-      new_version_for_this_module="$beta_version"
-    else
-      echo "Error: the module $module, required by $telemetry_module_dir/go.mod, is in neither the stable nor the beta module set of the OpenTelemetry collector, so the version to update it to cannot be determined. Please extend update_telemetry_module in $(basename "${BASH_SOURCE[0]}")." >&2
+    new_version_for_this_module=""
+    if module_is_in_module_set "$module" "$core_versions_yaml" stable; then
+      new_version_for_this_module="$core_stable_version"
+    elif module_is_in_module_set "$module" "$core_versions_yaml" beta; then
+      new_version_for_this_module="$core_beta_version"
+    elif module_is_in_module_set "$module" "$contrib_versions_yaml" stable-base; then
+      new_version_for_this_module="$contrib_stable_version"
+    elif module_is_in_module_set "$module" "$contrib_versions_yaml" contrib-base; then
+      new_version_for_this_module="$contrib_beta_version"
+    fi
+    if [[ -z "$new_version_for_this_module" ]]; then
+      echo "Error: cannot determine the version to update the module $module, required by $module_dir/go.mod, to. Either the module is in none of the module sets of the OpenTelemetry collector and collector-contrib repositories, or $builder_config uses no module of its module set. Please extend update_module_requirements in $(basename "${BASH_SOURCE[0]}")." >&2
       exit 1
     fi
 
@@ -291,18 +295,18 @@ function update_telemetry_module {
   done <<< "$modules"
 
   if [[ ${#module_args[@]} -eq 0 ]]; then
-    echo "The go.mod file of $telemetry_module_dir does not require any collector module, nothing to update."
+    echo "The go.mod file of $module_dir does not require any collector module, nothing to update."
     return 0
   fi
 
-  # Every indirect requirement of the module comes from one of the collector modules, so the whole set is dropped and
-  # re-derived from them by go mod tidy below. Without that, an indirect version that ended up above what the
-  # components require - a stray "go get -u", a hand edit - would stay there forever: go mod tidy raises versions but
-  # never lowers them, and the module takes part in the module resolution of the collector binary, so that version
-  # would silently become the minimum for the whole binary.
+  # Every indirect requirement of the module comes from one of its direct requirements, so the whole set is dropped and
+  # re-derived by go mod tidy below. Without that, an indirect version that ended up above what the components require -
+  # a stray "go get -u", a hand edit - would stay there forever: go mod tidy raises versions but never lowers them, and
+  # the telemetry module takes part in the module resolution of the collector binary, so that version would silently
+  # become the minimum for the whole binary.
   local indirect_requirements
   indirect_requirements=$( \
-    go mod edit -json "$telemetry_module_dir/go.mod" \
+    go mod edit -json "$module_dir/go.mod" \
     | jq -r '.Require[] | select(.Indirect == true) | .Path'
   )
 
@@ -313,10 +317,10 @@ function update_telemetry_module {
     fi
   done <<< "$indirect_requirements"
 
-  echo "Updating the collector modules required by $telemetry_module_dir/go.mod:"
+  echo "Updating the collector modules required by $module_dir/go.mod:"
   printf -- "- %s\n" "${module_args[@]}"
   (
-    cd "$telemetry_module_dir"
+    cd "$module_dir"
     if [[ ${#drop_args[@]} -gt 0 ]]; then
       go mod edit "${drop_args[@]}"
     fi
@@ -326,21 +330,37 @@ function update_telemetry_module {
 
   echo
   echo "git diff:"
-  git --no-pager diff --stat -- "$telemetry_module_dir"
+  git --no-pager diff --stat -- "$module_dir"
 
   return 0
 }
 
-# update_telemetry_module:
-# - when the collector components have just been updated, the telemetry module's dependency versions are updated with
-#   them
-# - when the collector components were already up to date, and but the telemetry module's dependency versions are not
-#   aligned, this will be reconciled
-update_telemetry_module
+# The module versions of the telemetry module and the watch stall test module are aligned with the builder config:
+# - when the collector components have just been updated, the modules' dependency versions are updated with them
+# - when the collector components were already up to date, but the modules' dependency versions are not aligned, this
+#   will be reconciled
+update_module_requirements "$telemetry_module_dir"
+
+# The watch stall test module uses the patched copy of internal/k8sinventory, which has to be generated for the contrib
+# version of the builder config before the module's requirements can be resolved. When the patch does not apply to that
+# version, the unpatched copy is left in place, which is good enough to update the requirements. The pull request is
+# still created, CI fails on it with the error from the prepare script, and the pull request description points this
+# out.
+patch_conflict=false
+prepare_exit_code=0
+"$prepare_patched_k8sinventory" "$builder_config" "$patched_k8sinventory_dir" || prepare_exit_code=$?
+if [[ $prepare_exit_code -eq 2 ]]; then
+  patch_conflict=true
+  echo "Warning: the patch for internal/k8sinventory does not apply to the contrib version of $builder_config, see $(dirname "$prepare_patched_k8sinventory")/README.md." >&2
+elif [[ $prepare_exit_code -ne 0 ]]; then
+  exit "$prepare_exit_code"
+fi
+update_module_requirements "$watch_stall_test_module_dir"
 
 if [[ -f "${COLLECTOR_VERSIONS_OUTPUT:-}" ]]; then
   {
     echo "components_updated=$components_updated"
+    echo "patch_conflict=$patch_conflict"
     echo "new_core_stable_version=$new_core_stable_version"
     echo "new_core_beta_version=$new_core_beta_version"
     echo "new_contrib_stable_version=$new_contrib_stable_version"
