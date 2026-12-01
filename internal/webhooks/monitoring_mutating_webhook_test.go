@@ -630,6 +630,27 @@ spec:
 			}),
 		)
 
+		It("should clear the normalized transform spec when the transform has been removed", func() {
+			spec := dash0v1beta1.Dash0MonitoringSpec{
+				NormalizedTransformSpec: &dash0common.NormalizedTransformSpec{
+					Traces: []dash0common.NormalizedTransformGroup{
+						{Statements: []string{"truncate_all(span.attributes, 128)"}},
+					},
+				},
+			}
+
+			patchRequired, errorResponse := monitoringMutatingWebhookHandler.normalizeMonitoringResourceSpec(
+				toAdmissionRequest(TestNamespaceName, spec),
+				&dash0v1alpha1.Dash0OperatorConfigurationSpec{},
+				&spec,
+				logger,
+			)
+
+			Expect(errorResponse).To(BeNil())
+			Expect(patchRequired).To(BeTrue())
+			Expect(spec.NormalizedTransformSpec).To(BeNil())
+		})
+
 		DescribeTable("should handle export to exports migration",
 			func(testConfig migrateExportToExportsTestConfig) {
 				spec := testConfig.spec
