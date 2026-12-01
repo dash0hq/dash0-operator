@@ -169,6 +169,7 @@ jobs:
     needs:
     - build_instrumentation_image
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: x86_64
