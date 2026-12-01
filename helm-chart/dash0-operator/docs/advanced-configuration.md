@@ -12,11 +12,13 @@ This guide covers advanced configuration topics for the Dash0 operator, includin
 - [Webhook Certificates](#webhook-certificates)
 - [Using cert-manager](#using-cert-manager)
 - [Tuning Resource Requests and Limits](#tuning-resource-requests-and-limits)
+  - [Exporter Sending Queues](#exporter-sending-queues)
 - [Controlling On Which Nodes the Operator's Collector Pods Are Scheduled](#controlling-on-which-nodes-the-operators-collector-pods-are-scheduled)
   - [Allow Scheduling on Tainted Nodes](#allow-scheduling-on-tainted-nodes)
   - [Preventing Operator Scheduling on Specific Nodes](#preventing-operator-scheduling-on-specific-nodes)
   - [Custom Node Affinity](#custom-node-affinity)
   - [Adding Custom Labels and Annotations to the Collector Resources](#adding-custom-labels-and-annotations-to-the-collector-resources)
+- [Running the Cluster Metrics Collector With Multiple Replicas](#running-the-cluster-metrics-collector-with-multiple-replicas)
 - [Configuring Collector Host Ports](#configuring-collector-host-ports)
 - [Configuring Pod-Level sysctls for the Collector Pods (TCP Keepalive)](#configuring-pod-level-sysctls-for-the-collector-pods-tcp-keepalive)
 - [Configuring SELinux Options for the Collector DaemonSet](#configuring-selinux-options-for-the-collector-daemonset)
@@ -460,6 +462,33 @@ Changing Helm settings while the operator is already running requires a
 `helm upgrade`/`helm upgrade --reset-then-reuse-values`, or a sync of the changed values in ArgoCD or Flux, to take
 effect.
 
+### Exporter Sending Queues
+
+Every exporter of the collectors buffers telemetry in a sending queue while its export destination is slow or
+unavailable, and retries failed exports for up to five minutes. By default, the capacity of each queue is 20% of the
+collector's `memory_limiter` soft limit, measured in protobuf-encoded bytes (for example 74 MiB for the default memory
+limit of `500Mi`). When the queue of an exporter is full, the exporter rejects new data: OTLP clients receive a
+retryable error (`Unavailable: sending queue is full`) and resend the data later as far as their retry settings and
+buffers allow, the filelog receiver pauses reading log files and resends the data later, and other receivers (for
+example Prometheus scraping) drop it.
+
+Each exporter has a separate queue per signal (traces, metrics, logs and profiles). While Dash0 is unavailable, the
+queues of all signals fill at the same time, so the collector can reach its `memory_limiter` soft limit before the
+queues are full. The `memory_limiter` then refuses incoming data for all exporters, and the receivers react to that in
+the same way as to a full queue.
+
+To buffer longer outages, raise the memory limit of the collector containers; the queue capacity grows with it. To set
+the queue capacity explicitly, use `operator.collectors.sendingQueueSizeMiB`, and make sure the memory limit leaves room
+for it: the in-memory representation of the queued telemetry is about 1.5 to 3.5 times larger than its encoded size.
+
+Exporters to backends other than Dash0 (`grpc` and `http` exports) do not retry failed exports, and drop exports that
+take longer than five seconds, see [Exporting to Multiple Backends](#exporting-to-multiple-backends).
+
+The collectors report the state of their queues in their self-monitoring metrics: `otelcol_exporter_queue_size` and
+`otelcol_exporter_queue_capacity` (the fill level of the queue), `otelcol_exporter_enqueue_failed_*` (data rejected
+because the queue was full), `otelcol_exporter_send_failed_*` (data dropped after the retries were exhausted) and
+`otelcol_receiver_refused_*` (data that receivers could not hand over to the pipeline).
+
 ## Controlling On Which Nodes the Operator's Collector Pods Are Scheduled
 
 ### Allow Scheduling on Tainted Nodes
@@ -634,6 +663,56 @@ operator:
     podAnnotations:
       my-pod-annotation: my-value
 ```
+
+## Running the Cluster Metrics Collector With Multiple Replicas
+
+The cluster-metrics-collector Deployment collects cluster-wide telemetry: Kubernetes infrastructure metrics, Kubernetes
+events and Kubernetes objects. This telemetry must only be collected once per cluster, which is why the Deployment runs
+a single replica by default. While that replica is unavailable, for example because its node is drained or removed by
+the cluster autoscaler and no other node has capacity for it yet, no cluster-wide telemetry is collected.
+
+To keep collecting while a replica is unavailable, run more than one replica:
+
+```yaml
+operator:
+  collectors:
+    deploymentReplicas: 2
+```
+
+The same setting is available as `spec.components.deploymentCollector.replicas` in the `Dash0OperatorConfiguration`
+resource.
+
+With more than one replica, the replicas elect a leader via a
+[Kubernetes lease](https://kubernetes.io/docs/concepts/architecture/leases/) in the operator namespace. Only the leader
+collects, the other replicas are on standby and take over the lease when the leader becomes unavailable. The operator
+also creates
+
+- a role that allows the cluster-metrics-collector to manage its lease,
+- a pod disruption budget that allows at most one replica to be unavailable at a time due to voluntary disruptions, like
+  node drains, and
+- topology spread constraints that prefer spreading the replicas across zones and nodes.
+
+Things to consider before running more than one replica:
+
+- Every replica, including the replicas on standby, requests the resources configured in
+  `operator.collectors.deploymentCollectorContainerResources`.
+- Taking over the lease takes up to 15 seconds after the leader has stopped. The leader also gives up its lease when it
+  reloads its configuration, for example when monitoring is enabled for another namespace. No cluster-wide telemetry is
+  collected while no replica holds the lease.
+- A replica that takes over the lease sends the Kubernetes events that occurred since that replica has been started and
+  that are still stored in the cluster, including events the previous leader has already sent.
+- Due to a bug in the Kubernetes cluster receiver of the OpenTelemetry collector, a replica can keep collecting
+  Kubernetes infrastructure metrics after it has lost the lease, which duplicates these metrics until that replica
+  restarts. This can only affect a replica that acquired the lease right after starting, while no lease existed yet,
+  for example when switching to more than one replica for the first time. To avoid this, restart the
+  cluster-metrics-collector once after switching to more than one replica:
+
+  ```console
+  kubectl rollout restart deployment -n <operator-namespace> dash0-operator-cluster-metrics-collector-deployment
+  ```
+
+  The name of the Deployment depends on `operator.managedResourceNamePrefix`, or on the Helm release name if that is not
+  set.
 
 ## Configuring Collector Host Ports
 
@@ -894,6 +973,21 @@ spec:
 ```
 
 For more details on configuring exports, see [Configuring the Dash0 Backend Connection](configuration.md#configuring-the-dash0-backend-connection).
+
+The collectors hand the same telemetry to all exporters at once. If one exporter rejects data because its queue is full,
+the collector reports the data as failed to its sender, although the other exporters have already accepted it. OTLP
+clients and the filelog receiver then resend the data, so the export to Dash0 is held up and the other exporters
+receive the data again. For that reason, exporters to backends other than Dash0 (`grpc` and `http` exports) do not
+retry failed exports: while such a backend is unavailable, the telemetry for it is dropped, and the export to Dash0 and
+to other backends continues unaffected. This also applies when no Dash0 export is configured.
+
+A backend that does not respond at all, instead of returning an error, still holds up each export until it times out.
+To keep their queues draining in that case as well, exporters to backends other than Dash0 send up to 20 batches
+concurrently, and drop a batch that the backend has not accepted within five seconds. A backend that is slow but
+healthy also loses the batches it takes longer than five seconds to accept.
+
+While Dash0 is unavailable and the queues of the Dash0 exporters are full, the resent data can reach other backends
+more than once.
 
 ### Note regarding TLS when using arbitrary OTLP-compatible backends
 

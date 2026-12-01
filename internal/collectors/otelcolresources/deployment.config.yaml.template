@@ -20,6 +20,12 @@ extensions:
   {{- if .EnableProfExtension }}
   pprof: {}
   {{- end }}
+  {{- if .DeploymentCollectorLeaderElection }}
+  k8s_leader_elector:
+    auth_type: serviceAccount
+    lease_name: {{ .DeploymentCollectorLeaseName }}
+    lease_namespace: {{ .OperatorNamespace }}
+  {{- end }}
 
 connectors:
   forward/metrics-default-exporter: {}
@@ -90,6 +96,9 @@ receivers:
   {{- if .KubernetesInfrastructureMetricsCollectionEnabled }}
   k8s_cluster:
     collection_interval: 30s
+    {{- if .DeploymentCollectorLeaderElection }}
+    k8s_leader_elector: k8s_leader_elector
+    {{- end }}
     metrics:
       k8s.container.status.reason:
         enabled: true
@@ -101,6 +110,9 @@ receivers:
 
   {{- if $hasEventCollectionEnabledForAtLeastOneNamespace }}
   k8s_events:
+    {{- if .DeploymentCollectorLeaderElection }}
+    k8s_leader_elector: k8s_leader_elector
+    {{- end }}
     namespaces:
     {{- range $i, $namespace := .NamespacesWithEventCollection }}
     - '{{ $namespace }}'
@@ -114,6 +126,9 @@ receivers:
   # via watch events only.
   k8s_objects/default:
     include_initial_state: true
+    {{- if .DeploymentCollectorLeaderElection }}
+    k8s_leader_elector: k8s_leader_elector
+    {{- end }}
     objects:
     - name: deployments
       mode: watch
@@ -141,6 +156,9 @@ receivers:
     {{- end }}
   k8s_objects/highcardinality:
     include_initial_state: false
+    {{- if .DeploymentCollectorLeaderElection }}
+    k8s_leader_elector: k8s_leader_elector
+    {{- end }}
     objects:
     - name: pods
       mode: watch
@@ -157,18 +175,6 @@ receivers:
   {{- end }}
 
 processors:
-{{- if or .SendBatchSize .SendBatchMaxSize }}
-  batch:
-    {{- if .SendBatchSize }}
-    send_batch_size: {{ .SendBatchSize }}
-    {{- end }}
-    {{- if .SendBatchMaxSize }}
-    send_batch_max_size: {{ .SendBatchMaxSize }}
-    {{- end }}
-{{- else }}
-  batch: {}
-{{- end }}
-
   {{- if or .KubernetesInfrastructureMetricsCollectionEnabled $hasK8sLogsPipeline }}
   # Enrich cluster-scoped telemetry cloud/account resource attributes (cloud.provider, cloud.platform, cloud.account.id,
   # cloud.region). Deliberately not adding node- or host-related attributes (k8s.node.*, host.*,
@@ -602,37 +608,46 @@ processors:
       - body.object.status.containerStatuses
   {{- end }}
 
-  {{- if .ClusterName }}
-  resource/clustername:
-    attributes:
-      - key: k8s.cluster.name
-        value: "{{ .ClusterName }}"
-        action: insert
-  {{- end }}
-
-  # The k8s_attributes processor only adds k8s.cluster.uid on pod-scoped telemetry, see
-  # See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49717. Since all telemetry collected
-  # here originates from this cluster, we add k8s.cluster.uid via the resource processor.
-  resource/cluster_uid:
-    attributes:
-      - key: k8s.cluster.uid
-        value: "{{ .PseudoClusterUid }}"
-        action: insert
-
-  resource/dash0_operator_attributes:
-    attributes:
-      - key: dash0.operator.collector_managed_by
-        value: "dash0-operator"
-        action: upsert
-      - key: dash0.operator.collector_role
-        value: "deployment"
-        action: upsert
-      - key: dash0.operator.version
-        value: "{{ .OperatorVersion }}"
-        action: upsert
-      - key: dash0.operator.uid
-        value: "{{ .PseudoClusterUid }}"
-        action: upsert
+  # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. The
+  # k8s_attributes processor only adds k8s.cluster.uid on pod-scoped telemetry, see
+  # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49717. Since all telemetry collected here
+  # originates from this cluster, we add k8s.cluster.uid here for all telemetry.
+  # This needs to run before the custom filters, since they can match on k8s.cluster.name.
+  transform/cluster_and_operator_attributes:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          {{- if .ClusterName }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
+          {{- end }}
+          - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+          - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
+          - 'set(resource.attributes["dash0.operator.collector_role"], "deployment")'
+          - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
+          - 'set(resource.attributes["dash0.operator.uid"], "{{ .PseudoClusterUid }}")'
+    metric_statements:
+      - context: resource
+        statements:
+          {{- if .ClusterName }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
+          {{- end }}
+          - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+          - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
+          - 'set(resource.attributes["dash0.operator.collector_role"], "deployment")'
+          - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
+          - 'set(resource.attributes["dash0.operator.uid"], "{{ .PseudoClusterUid }}")'
+    log_statements:
+      - context: resource
+        statements:
+          {{- if .ClusterName }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
+          {{- end }}
+          - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+          - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
+          - 'set(resource.attributes["dash0.operator.collector_role"], "deployment")'
+          - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
+          - 'set(resource.attributes["dash0.operator.uid"], "{{ .PseudoClusterUid }}")'
 
 {{ if (and .KubernetesInfrastructureMetricsCollectionEnabled .NamespaceOttlFilter) }}
   filter/metrics/only_monitored_namespaces:
@@ -753,6 +768,9 @@ service:
   {{- if .EnableProfExtension }}
   - pprof
   {{- end }}
+  {{- if .DeploymentCollectorLeaderElection }}
+  - k8s_leader_elector
+  {{- end }}
 
   pipelines:
 
@@ -764,11 +782,7 @@ service:
         - memory_limiter
         - resource_detection
         - k8s_attributes
-        {{- if .ClusterName }}
-        - resource/clustername
-        {{- end }}
-        - resource/cluster_uid
-        - resource/dash0_operator_attributes
+        - transform/cluster_and_operator_attributes
         {{- if .NamespaceOttlFilter }}
         - filter/metrics/only_monitored_namespaces
         {{- end }}
@@ -776,7 +790,6 @@ service:
         {{- if .CustomFilters.HasMetricFilters }}
         - filter/metrics/custom_telemetry_filter
         {{- end }}
-        - batch
         {{- if .CustomTransforms.HasMetricTransforms }}
         - transform/metrics/custom_telemetry_transform
         {{- end }}
@@ -888,15 +901,10 @@ service:
         - log_dedup/k8s_objects
         {{- end }}
         - k8s_attributes
-        {{- if .ClusterName }}
-        - resource/clustername
-        {{- end }}
-        - resource/cluster_uid
-        - resource/dash0_operator_attributes
+        - transform/cluster_and_operator_attributes
         {{- if and $hasEventCollectionEnabledForAtLeastOneNamespace .CustomFilters.HasLogFilters }}
         - filter/logs/custom_telemetry_filter
         {{- end }}
-        - batch
         {{- if and $hasEventCollectionEnabledForAtLeastOneNamespace .CustomTransforms.HasLogTransforms }}
         - transform/logs/custom_telemetry_transform
         {{- end }}
@@ -1001,7 +1009,7 @@ service:
           value: "{{ .PseudoClusterUid }}"
         {{- if .ClusterName }}
         - name: k8s.cluster.name
-          value: "{{ .ClusterName }}"
+          value: {{ yamlString .ClusterName }}
         {{- end }}
         - name: k8s.node.name
           value: ${env:K8S_NODE_NAME}

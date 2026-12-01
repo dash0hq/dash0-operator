@@ -348,12 +348,14 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `OPERATOR_MANAGER_PPROF_PORT`: Set this to a numeric value to enable pprof in the operator manager container.
       See [Creating Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for instructions on creating heap profiles.
     * `OTEL_COLLECTOR_DEBUG_VERBOSITY_DETAILED`: Add a debug exporter to the OTel collectors with `verbosity: detailed`.
-    * `OTEL_COLLECTOR_SEND_BATCH_SIZE`: Set the `send_batch_size` parameter of the batch processor of the collectors
-      managed by the operator. There is usually no need to configure this. The default value used by the batch processor
-      is 8192.
-    * `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE`: Set the `send_batch_max_size` parameter of the batch processor of the
+    * `OTEL_COLLECTOR_SEND_BATCH_SIZE`: Set the `sending_queue::batch::min_size` parameter of the exporters of the
+      collectors managed by the operator. There is usually no need to configure this. The default value is 8192.
+    * `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE`: Set the `sending_queue::batch::max_size` parameter of the exporters of the
       collectors managed by the operator. There is usually no need to configure this. The value must be greater than or
-      equal to 8192, which is the default value for `send_batch_size`.
+      equal to 8192, which is the default value for `min_size`.
+    * `OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB`: Set the capacity (in MiB of protobuf-encoded telemetry) of the
+      `sending_queue` of the exporters of the collectors managed by the operator. By default, the operator derives it
+      from the memory limit of the respective collector container.
     * `PROFILING_ENABLED`: Set this to "true" to enable profiling data pipelines in the operator's OpenTelemetry
       collectors. When enabled, the daemonset collector will accept, process, and export OTLP profiles data.
       See [PROFILING](helm-chart/dash0-operator/docs/profiling.md) for more details.
@@ -737,6 +739,46 @@ To test a catalog:
   bundle and runs the checks again. It also works with a local minc cluster: run
   `minc create`, add its kube context `microshift` to `ALLOWED_KUBECTXS` (in `test-resources/.env`, if it sets the
   variable), then run the script.
+
+## OLM Community Catalog
+
+Releases can also be published in the OpenShift community catalog (`community-operators` in the OperatorHub of the
+OpenShift console) via pull requests to
+[redhat-openshift-ecosystem/community-operators-prod](https://github.com/redhat-openshift-ecosystem/community-operators-prod).
+The package `dash0-operator` there is a file-based catalog rendered from an `olm.semver` template with the channel
+`stable-v0`, like the self-hosted catalog, and the submitted bundle is a copy of the release bundle image. After a pull
+request has been merged, the release pipeline of `community-operators-prod` adds the bundle to
+`operators/dash0-operator/catalog-templates/semver.yaml`, then opens and merges the pull request that updates the
+catalogs. A release can be left out, every release in `stable-v0` upgrades directly to the newest one.
+
+[olm/bin/prepare-community-bundle.sh](olm/bin/prepare-community-bundle.sh) (`make olm-community-bundle`) prepares the
+content of such a pull request in a clone of `community-operators-prod`: it copies the bundle of the release from
+`ghcr.io/dash0hq/dash0-operator-bundle:<version>` into `operators/dash0-operator/<version>/`, adds its
+`release-config.yaml` and validates the bundle like the pipeline does. For the first submission, it also writes
+`operators/dash0-operator/ci.yaml` and the catalog template `operators/dash0-operator/catalog-templates/semver.yaml`.
+
+A merged bundle cannot be changed anymore, a defect has to be fixed in a new release. The pipeline is documented in
+[Contributing via PR](https://redhat-openshift-ecosystem.github.io/operator-pipelines/users/contributing-via-pr/),
+[File based catalog workflow](https://redhat-openshift-ecosystem.github.io/operator-pipelines/users/fbc_workflow/) and
+[Troubleshooting for Community Operators](https://redhat-openshift-ecosystem.github.io/operator-pipelines/users/community-operators-troubleshooting/).
+
+Releases can also be published on [operatorhub.io](https://operatorhub.io) via pull requests to
+[k8s-operatorhub/community-operators](https://github.com/k8s-operatorhub/community-operators). This repository uses
+the bundle format instead of a file-based catalog: `operators/dash0-operator/ci.yaml` sets `updateGraph: semver-mode`,
+so every bundle replaces the next lower version, and the channel is `stable` from `metadata/annotations.yaml` of the
+bundle, not `stable-v0`. `make olm-community-bundle COMMUNITY_CATALOG=operatorhub` prepares such a pull request in a
+clone of `community-operators`, without `release-config.yaml` and catalog template. The first pull request of a new
+operator, and every pull request whose author is listed in `reviewers` of `ci.yaml`, is merged automatically once its
+tests have passed. Of a merged bundle, only the description, the display name, the icon and `alm-examples` can still be
+changed. Since `stable` is not split by major version, `1.0.0` would upgrade existing installations with automatic
+approval directly; decide on the channel of the `1.0.0` bundle before releasing it. The pipeline is documented in
+[Submitting your Operator via Pull Requests](https://k8s-operatorhub.github.io/community-operators/contributing-via-pr/)
+and [Troubleshooting](https://k8s-operatorhub.github.io/community-operators/troubleshooting/).
+
+For every release tag, CI pushes a branch with the submission to the forks `dash0hq/community-operators-prod` and
+`dash0hq/community-operators-operatorhub` (workflow `.github/workflows/push-community-operator-branch.yaml`), as soon
+as the first submission to the catalog has been merged. A person opens the pull requests from the compare links in the
+job summaries.
 
 ## Testing with Kyverno
 
