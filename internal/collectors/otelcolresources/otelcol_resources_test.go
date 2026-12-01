@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	"github.com/dash0hq/dash0-operator/internal/agent0connector/a0cresources"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
@@ -1619,6 +1620,33 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.Enabled).To(BeTrue())
 		Expect(config.Endpoint).To(Equal(util.DeriveDecisionMakerEndpoint(EndpointDash0Test)))
 		Expect(config.ApiEndpoint).To(Equal(deriveEdgeSettingsApiEndpoint(ApiEndpointTest)))
+	})
+
+	It("should derive the API endpoint from the Dash0 export, not from dash0Api", func() {
+		resource := &dash0v1alpha1.Dash0SignalControl{
+			Spec: dash0v1alpha1.Dash0SignalControlSpec{
+				Enabled:   boolPtr(true),
+				EdgeProxy: dash0v1alpha1.EdgeProxyConfig{Enabled: boolPtr(false)},
+			},
+		}
+		operatorConfigWithDash0Api := &dash0v1alpha1.Dash0OperatorConfiguration{
+			Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports: []dash0common.Export{{
+					Dash0: &dash0common.Dash0Configuration{
+						Endpoint:      "ingress.eu-west-1.aws.dash0.com:4317",
+						Authorization: dash0common.Authorization{Token: &AuthorizationTokenTest},
+					},
+				}},
+				Dash0Api: []dash0common.Dash0ApiConfiguration{{
+					Endpoint:      "https://api.other-region.dash0.com",
+					Authorization: dash0common.Authorization{Token: &AuthorizationTokenTest},
+				}},
+			},
+		}
+		config := signalControlConfigFromResource(resource, operatorConfigWithDash0Api, operatorNamespace, namePrefix, logger)
+		Expect(config.Enabled).To(BeTrue())
+		Expect(config.Endpoint).To(Equal("decision-maker.eu-west-1.aws.dash0.com:443"))
+		Expect(config.ApiEndpoint).To(Equal("https://api.eu-west-1.aws.dash0.com"))
 	})
 
 	It("should use explicit decision maker endpoint when set", func() {

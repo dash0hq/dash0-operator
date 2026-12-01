@@ -253,7 +253,6 @@ var _ = Describe("v1alpha1 Dash0 operator configuration CRD", func() {
 			}
 			Expect(resource.EffectiveDash0ApiConfigurations()).To(BeEmpty())
 			Expect(resource.HasDash0ApiAccessConfigured()).To(BeFalse())
-			Expect(resource.PrimaryDash0ApiEndpoint()).To(BeEmpty())
 		})
 
 		It("should use dash0Api if it is set", func() {
@@ -268,7 +267,6 @@ var _ = Describe("v1alpha1 Dash0 operator configuration CRD", func() {
 			}
 			Expect(resource.EffectiveDash0ApiConfigurations()).To(Equal(dash0Api))
 			Expect(resource.HasDash0ApiAccessConfigured()).To(BeTrue())
-			Expect(resource.PrimaryDash0ApiEndpoint()).To(Equal("https://api-1.dash0.com"))
 		})
 
 		It("should derive the connections from the deprecated apiEndpoint if dash0Api is not set", func() {
@@ -287,8 +285,6 @@ var _ = Describe("v1alpha1 Dash0 operator configuration CRD", func() {
 				Authorization: dash0common.Authorization{Token: &token},
 			}}))
 			Expect(resource.HasDash0ApiAccessConfigured()).To(BeTrue())
-			// edge settings and Signal Control keep using the apiEndpoint of the first Dash0 export
-			Expect(resource.PrimaryDash0ApiEndpoint()).To(BeEmpty())
 		})
 	})
 

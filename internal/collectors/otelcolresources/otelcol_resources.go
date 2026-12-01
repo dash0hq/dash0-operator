@@ -1038,8 +1038,8 @@ func signalControlConfigFromResource(
 }
 
 // deriveDash0EndpointsAndDataset returns the Decision Maker endpoint, the edge settings API endpoint (see
-// Dash0OperatorConfiguration#PrimaryDash0ApiEndpoint), the dataset and the index of the first Dash0 export in the
-// operator configuration resource. The index is the position in the export list, which is also what the auth token
+// util.Dash0ApiEndpointForExport), the dataset and the index of the first Dash0 export in the operator configuration
+// resource. The index is the position in the export list, which is also what the auth token
 // environment variable name is derived from (see authEnvVarNameDefaultIndexed), so it must not be assumed to be zero:
 // the first Dash0 export can be preceded by generic gRPC/HTTP exports.
 func deriveDash0EndpointsAndDataset(operatorConfig *dash0v1alpha1.Dash0OperatorConfiguration) (string, string, string, int) {
@@ -1050,7 +1050,7 @@ func deriveDash0EndpointsAndDataset(operatorConfig *dash0v1alpha1.Dash0OperatorC
 	for i, export := range exports {
 		if export.Dash0 != nil {
 			dmEndpoint := util.DeriveDecisionMakerEndpoint(export.Dash0.Endpoint)
-			apiEndpoint := deriveEdgeSettingsApiEndpoint(operatorConfig.PrimaryDash0ApiEndpoint())
+			apiEndpoint := util.Dash0ApiEndpointForExport(export.Dash0)
 			dataset := export.Dash0.Dataset
 			if dataset == "" {
 				dataset = util.DatasetDefault
@@ -1063,8 +1063,8 @@ func deriveDash0EndpointsAndDataset(operatorConfig *dash0v1alpha1.Dash0OperatorC
 
 // deriveEdgeSettingsApiEndpoint returns the endpoint the dash0settingsonedgeextension queries for edge settings
 // (it appends /api/edge/settings). Edge settings are served by the region-bound Dash0 public API, so the endpoint
-// is the Dash0 API endpoint from the operator configuration as-is (e.g. https://api.eu-central-1.aws.dash0.com);
-// only a trailing slash is trimmed so the extension's path join does not produce a double slash.
+// is the given Dash0 API endpoint as-is (e.g. https://api.eu-central-1.aws.dash0.com); only a trailing slash is
+// trimmed so the extension's path join does not produce a double slash.
 func deriveEdgeSettingsApiEndpoint(apiEndpoint string) string {
 	return strings.TrimSuffix(apiEndpoint, "/")
 }

@@ -752,23 +752,6 @@ func (d *Dash0OperatorConfiguration) EffectiveDash0ApiConfigurations() []dash0co
 	return dash0common.EffectiveDash0ApiConfigurations(d.Spec.Dash0Api, d.EffectiveExports())
 }
 
-// PrimaryDash0ApiEndpoint returns the Dash0 API endpoint that collector edge settings and Signal Control use: the
-// endpoint of the first dash0Api entry if dash0Api is set, otherwise the deprecated apiEndpoint field of the first
-// Dash0 export (which might be empty).
-func (d *Dash0OperatorConfiguration) PrimaryDash0ApiEndpoint() string {
-	if d == nil {
-		return ""
-	}
-	if len(d.Spec.Dash0Api) > 0 {
-		return d.Spec.Dash0Api[0].Endpoint
-	}
-	if firstDash0Export := d.GetFirstDash0Export(); firstDash0Export != nil {
-		//nolint:staticcheck
-		return firstDash0Export.Dash0.ApiEndpoint
-	}
-	return ""
-}
-
 func (d *Dash0OperatorConfiguration) GetNaturalLanguageResourceTypeName() string {
 	return "Dash0 operator configuration resource"
 }
