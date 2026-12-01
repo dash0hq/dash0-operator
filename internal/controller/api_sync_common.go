@@ -23,6 +23,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -305,6 +306,11 @@ type preconditionValidationResult struct {
 	// notSynchronizedReason explains why the resource will not be synchronized when synchronizeResource is false
 	// because synchronization is not configured, a precondition is not met, or the resource could not be processed.
 	notSynchronizedReason string
+
+	// apiConfigUnavailable is true when the only reason for notSynchronizedReason is that no Dash0 API config is
+	// available (yet), for example while the operator starts. A skipped synchronization for this reason does not
+	// overwrite a status that already reports a synchronization of the current generation.
+	apiConfigUnavailable bool
 
 	// typeIndependentValidationIssues lists violations of the requirements that every synchronized resource has to fulfill,
 	// independent of its type (see validateTypeIndependentRequirements). They are checked together with the
@@ -737,6 +743,8 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 
 // writeSkippedSynchronizationResult writes the reason why a resource has not been synchronized to the status of the
 // resource, for resource types owned by the operator. For third-party resource types, nothing is written.
+// When the synchronization has been skipped only because no Dash0 API config is available, a status that already
+// reports a synchronization of the current generation of the resource is kept.
 func writeSkippedSynchronizationResult(
 	ctx context.Context,
 	apiSyncReconciler ApiSyncReconciler,
@@ -748,11 +756,43 @@ func writeSkippedSynchronizationResult(
 	if !ok || ownedResource == nil {
 		return
 	}
+	if preconditionChecksResult.apiConfigUnavailable && statusReportsSynchronizationOfCurrentGeneration(ownedResource) {
+		logger.Debug(
+			fmt.Sprintf(
+				"No Dash0 API config is available for the %s %s/%s, keeping its status, which reports a "+
+					"synchronization of the current generation.",
+				apiSyncReconciler.KindDisplayName(),
+				ownedResource.GetNamespace(),
+				ownedResource.GetName(),
+			),
+		)
+		return
+	}
 	syncResults := synchronizationResults{
 		notSynchronizedReason:           preconditionChecksResult.notSynchronizedReason,
 		typeIndependentValidationIssues: preconditionChecksResult.typeIndependentValidationIssues,
 	}
 	ownedResourceReconciler.WriteSynchronizationResultToSynchronizedResource(ctx, ownedResource, syncResults, logger)
+}
+
+// statusReportsSynchronizationOfCurrentGeneration reports whether the status of an owned resource reports a
+// synchronization attempt (successful, partially successful or failed) of the current generation of the resource.
+func statusReportsSynchronizationOfCurrentGeneration(ownedResource client.Object) bool {
+	unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(ownedResource)
+	if err != nil {
+		return false
+	}
+	observedGeneration, found, err := unstructured.NestedInt64(unstructuredResource, "status", "observedGeneration")
+	if err != nil || !found || observedGeneration != ownedResource.GetGeneration() {
+		return false
+	}
+	synchronizationStatus, found, err :=
+		unstructured.NestedString(unstructuredResource, "status", "synchronizationStatus")
+	if err != nil || !found {
+		return false
+	}
+	return synchronizationStatus != "" &&
+		synchronizationStatus != string(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized)
 }
 
 // validatePreconditionsAndPreprocess checks whether a resource can be synchronized to the Dash0 API and applies common
@@ -882,7 +922,9 @@ func validatePreconditionsAndPreprocess(
 				"synchronization to the Dash0 API is not configured for this namespace.",
 			namespace,
 		)
+		apiConfigUnavailable := false
 		if monitoringResource.HasDash0ApiAccessConfigured() {
+			apiConfigUnavailable = true
 			preconditionFailure = apiSyncPreconditionFailureApiConfigUnavailable
 			logAttributes = apiSyncPreconditionFailureLogAttributes(
 				newApiSyncResourceKey(apiSyncReconciler, namespace, name),
@@ -908,6 +950,7 @@ func validatePreconditionsAndPreprocess(
 			synchronizeResource:   false,
 			preconditionFailure:   preconditionFailure,
 			notSynchronizedReason: notSynchronizedReason,
+			apiConfigUnavailable:  apiConfigUnavailable,
 		}
 	}
 
@@ -968,6 +1011,7 @@ func validatePreconditionsAndPreprocess(
 					"nor in the Dash0 operator configuration resource.",
 				namespace,
 			),
+			apiConfigUnavailable: true,
 		}
 	}
 
@@ -1057,6 +1101,7 @@ func validatePreconditionsForClusterScopedResource(
 		return &preconditionValidationResult{
 			synchronizeResource:   false,
 			notSynchronizedReason: "No valid Dash0 API config is available in the Dash0 operator configuration resource.",
+			apiConfigUnavailable:  true,
 		}
 	}
 

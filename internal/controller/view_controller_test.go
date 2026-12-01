@@ -226,6 +226,63 @@ var _ = Describe(
 				)
 
 				It(
+					"keeps the status of the current generation when the API config is not available", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+
+						expectViewPutRequest(clusterId, defaultExpectedPathView)
+						defer gock.Off()
+
+						viewResource := createViewResource(TestNamespaceName, viewName)
+						Expect(k8sClient.Create(ctx, viewResource)).To(Succeed())
+						request := reconcile.Request{
+							NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: viewName},
+						}
+						_, err := viewReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(gock.IsDone()).To(BeTrue())
+						verifyViewSynchronizationStatus(
+							ctx,
+							k8sClient,
+							TestNamespaceName,
+							viewName,
+							dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+							testStartedAt,
+							viewId,
+							fmt.Sprintf(viewOriginPattern, clusterId),
+							ApiEndpointStandardizedTest,
+							DatasetCustomTest,
+							"",
+						)
+						synchronizedView := &dash0v1alpha1.Dash0View{}
+						Expect(k8sClient.Get(ctx, request.NamespacedName, synchronizedView)).To(Succeed())
+						Expect(synchronizedView.Status.ObservedGeneration).To(Equal(synchronizedView.Generation))
+
+						viewReconciler.RemoveDefaultApiConfigs(ctx, logger)
+						_, err = viewReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+
+						viewAfterSkippedSynchronization := &dash0v1alpha1.Dash0View{}
+						Expect(k8sClient.Get(ctx, request.NamespacedName, viewAfterSkippedSynchronization)).To(Succeed())
+						Expect(viewAfterSkippedSynchronization.Status.SynchronizationStatus).To(
+							Equal(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful))
+						Expect(viewAfterSkippedSynchronization.Status.SynchronizedAt).To(
+							Equal(synchronizedView.Status.SynchronizedAt))
+						Expect(viewAfterSkippedSynchronization.Status.SynchronizationSkippedReason).To(BeEmpty())
+
+						viewAfterSkippedSynchronization.Spec.Display.Name = "Changed Test View"
+						Expect(k8sClient.Update(ctx, viewAfterSkippedSynchronization)).To(Succeed())
+						_, err = viewReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						verifyOwnedResourceIsNotSynchronized(
+							ctx,
+							k8sClient,
+							&dash0v1alpha1.Dash0View{ObjectMeta: metav1.ObjectMeta{Namespace: TestNamespaceName, Name: viewName}},
+							"No valid Dash0 API config is available",
+						)
+					},
+				)
+
+				It(
 					"creates a view", func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 

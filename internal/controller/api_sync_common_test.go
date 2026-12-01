@@ -446,6 +446,87 @@ var _ = Describe("The API Sync", Ordered, func() {
 				)
 			}).NotTo(Panic())
 		})
+
+		type existingStatusTestConfig struct {
+			synchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus
+			observedGeneration    int64
+			apiConfigUnavailable  bool
+			expectStatusWrite     bool
+		}
+
+		DescribeTable("handles the existing status of the resource", func(testConfig existingStatusTestConfig) {
+			ownedResource.Generation = 2
+			ownedResource.Status.SynchronizationStatus = testConfig.synchronizationStatus
+			ownedResource.Status.ObservedGeneration = testConfig.observedGeneration
+
+			writeSkippedSynchronizationResult(
+				ctx,
+				reconciler,
+				ownedResource,
+				&preconditionValidationResult{
+					notSynchronizedReason: "reason",
+					apiConfigUnavailable:  testConfig.apiConfigUnavailable,
+				},
+				logger,
+			)
+
+			if testConfig.expectStatusWrite {
+				Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{{notSynchronizedReason: "reason"}}))
+			} else {
+				Expect(reconciler.writtenResults).To(BeEmpty())
+			}
+		},
+			Entry("keeps a successful status of the current generation when no API config is available",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+					observedGeneration:    2,
+					apiConfigUnavailable:  true,
+				}),
+			Entry("keeps a partially successful status of the current generation when no API config is available",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusPartiallySuccessful,
+					observedGeneration:    2,
+					apiConfigUnavailable:  true,
+				}),
+			Entry("keeps a failed status of the current generation when no API config is available",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusFailed,
+					observedGeneration:    2,
+					apiConfigUnavailable:  true,
+				}),
+			Entry("overwrites a successful status of a previous generation when no API config is available",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+					observedGeneration:    1,
+					apiConfigUnavailable:  true,
+					expectStatusWrite:     true,
+				}),
+			Entry("overwrites a not-synchronized status of the current generation when no API config is available",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized,
+					observedGeneration:    2,
+					apiConfigUnavailable:  true,
+					expectStatusWrite:     true,
+				}),
+			Entry("overwrites a status of the current generation without a synchronization status when no API "+
+				"config is available",
+				existingStatusTestConfig{
+					observedGeneration:   2,
+					apiConfigUnavailable: true,
+					expectStatusWrite:    true,
+				}),
+			Entry("writes a status when there is none and no API config is available",
+				existingStatusTestConfig{
+					apiConfigUnavailable: true,
+					expectStatusWrite:    true,
+				}),
+			Entry("overwrites a successful status of the current generation for other reasons",
+				existingStatusTestConfig{
+					synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+					observedGeneration:    2,
+					expectStatusWrite:     true,
+				}),
+		)
 	})
 
 	Describe("synchronizing a resource when a precondition is not met", func() {
@@ -506,12 +587,13 @@ var _ = Describe("The API Sync", Ordered, func() {
 		}
 
 		type preconditionTestConfig struct {
-			client                      func() client.Client
-			defaultApiConfigs           []ApiConfig
-			resource                    func() *unstructured.Unstructured
-			expectedReason              string
-			expectedValidationIssues    []string
-			expectedPreconditionFailure apiSyncPreconditionFailure
+			client                       func() client.Client
+			defaultApiConfigs            []ApiConfig
+			resource                     func() *unstructured.Unstructured
+			expectedReason               string
+			expectedValidationIssues     []string
+			expectedPreconditionFailure  apiSyncPreconditionFailure
+			expectedApiConfigUnavailable bool
 		}
 
 		DescribeTable("reports why a resource is not synchronized", func(testConfig preconditionTestConfig) {
@@ -542,6 +624,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			}
 			Expect(result.typeIndependentValidationIssues).To(Equal(testConfig.expectedValidationIssues))
 			Expect(result.preconditionFailure).To(Equal(testConfig.expectedPreconditionFailure))
+			Expect(result.apiConfigUnavailable).To(Equal(testConfig.expectedApiConfigUnavailable))
 		},
 			Entry("when the lookup of the monitoring resource fails", preconditionTestConfig{
 				client: func() client.Client {
@@ -576,7 +659,8 @@ var _ = Describe("The API Sync", Ordered, func() {
 				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
 				expectedReason: "The Dash0 API config of the Dash0 monitoring resource in namespace test-namespace " +
 					"is not available (yet).",
-				expectedPreconditionFailure: apiSyncPreconditionFailureApiConfigUnavailable,
+				expectedPreconditionFailure:  apiSyncPreconditionFailureApiConfigUnavailable,
+				expectedApiConfigUnavailable: true,
 			}),
 			Entry("when the Dash0 export of the monitoring resource has no API endpoint", preconditionTestConfig{
 				client: func() client.Client {
@@ -600,6 +684,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 				},
 				expectedReason: "No valid Dash0 API config is available, neither in the Dash0 monitoring resource in " +
 					"namespace test-namespace nor in the Dash0 operator configuration resource.",
+				expectedApiConfigUnavailable: true,
 			}),
 			Entry("when the resource has no spec", preconditionTestConfig{
 				client: func() client.Client {
@@ -619,6 +704,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 				resource: func() *unstructured.Unstructured { return &unstructured.Unstructured{} },
 				expectedReason: "No valid Dash0 API config is available in the Dash0 operator configuration " +
 					"resource.",
+				expectedApiConfigUnavailable: true,
 			}),
 			Entry("when the resource object is empty", preconditionTestConfig{
 				client: func() client.Client {
