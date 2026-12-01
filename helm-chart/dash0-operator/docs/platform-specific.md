@@ -15,6 +15,7 @@ This document provides platform-specific guidance, compatibility notes, and work
   - [Kyverno Policies and the Collector DaemonSet](#kyverno-policies-and-the-collector-daemonset)
 - [GitOps Deployments](#notes-on-gitops)
   - [Long Release Names](#long-release-names)
+  - [Values the Operator Changes in Dash0 Resources](#values-the-operator-changes-in-dash0-resources)
 - [ArgoCD](#notes-on-argocd)
 - [Local Development Environments](#local-development-environments)
   - [Apple Silicon](#notes-on-running-the-operator-on-apple-silicon)
@@ -339,6 +340,20 @@ Set `operator.managedResourceNamePrefix` when installing the operator and do not
 The operator does not remove the resources it has created with the previous prefix, so the collectors with the old
 names would keep running next to the new ones.
 To change the prefix of an existing installation, uninstall and reinstall the operator.
+
+### Values the Operator Changes in Dash0 Resources
+
+When a `Dash0Monitoring` or `Dash0OperatorConfiguration` resource is created or updated, the operator sets default
+values for fields that are not set.
+GitOps tools like ArgoCD do not report these fields as differences, since the manifest does not set them.
+The GitOps tool does report a difference, though, if the operator changes a value that the manifest sets:
+* The operator converts the deprecated field `spec.export` into a list with one element in `spec.exports` and removes
+  `spec.export`.
+  Use `spec.exports` in the manifests instead.
+* In a `Dash0Monitoring` resource in the operator's own namespace, the operator sets `spec.logCollection.enabled` to
+  `false`, since logs of the operator are collected via
+  [self-monitoring](configuration.md#operatorconfigurationresource.spec.selfMonitoring.enabled).
+  Set `spec.logCollection.enabled` to `false` in this resource or leave it unset.
 
 ## Notes on ArgoCD
 
