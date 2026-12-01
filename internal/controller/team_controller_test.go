@@ -410,6 +410,7 @@ var _ = Describe(
 func createTeamReconciler(clusterId string) *TeamReconciler {
 	return NewTeamReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		teamLeaderElectionAware,
 		testApiClientPool(),

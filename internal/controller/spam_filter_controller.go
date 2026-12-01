@@ -35,6 +35,7 @@ import (
 
 type SpamFilterReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewSpamFilterReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SpamFilterReconciler {
 	return &SpamFilterReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SpamFilterReconciler) ControllerName() string {
 
 func (r *SpamFilterReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SpamFilterReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SpamFilterReconciler) SetDefaultApiConfigs(ctx context.Context, apiConfigs []ApiConfig, logger logd.Logger) {

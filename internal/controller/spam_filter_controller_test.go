@@ -706,6 +706,7 @@ spec:
 func createSpamFilterReconciler(clusterId string) *SpamFilterReconciler {
 	spamFilterReconciler := NewSpamFilterReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		spamFilterLeaderElectionAware,
 		testApiClientPool(),

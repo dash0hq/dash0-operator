@@ -35,6 +35,7 @@ import (
 
 type TimeSeriesAggregationReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewTimeSeriesAggregationReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TimeSeriesAggregationReconciler {
 	return &TimeSeriesAggregationReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *TimeSeriesAggregationReconciler) ControllerName() string {
 
 func (r *TimeSeriesAggregationReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *TimeSeriesAggregationReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *TimeSeriesAggregationReconciler) SetDefaultApiConfigs(

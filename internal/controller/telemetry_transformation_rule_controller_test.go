@@ -54,7 +54,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		kube = fake.NewClientBuilder().WithScheme(scheme).
 			WithStatusSubresource(resource).WithObjects(resource, monitoring).Build()
 		config = ApiConfig{Endpoint: server.URL + "/", Dataset: "production", Token: AuthorizationTokenTest}
-		r = NewTelemetryTransformationRuleReconciler(kube, "cluster-uid", NewLeaderElectionAwareMock(true),
+		r = NewTelemetryTransformationRuleReconciler(kube, kube, "cluster-uid", NewLeaderElectionAwareMock(true),
 			NewApiClientPool(dash0apiclient.NewTransport(dash0apiclient.WithTransportMaxRetries(0)), "test"))
 		r.defaultApiConfigs.Set([]ApiConfig{config})
 		request = reconcile.Request{NamespacedName: client.ObjectKeyFromObject(resource)}
@@ -90,7 +90,8 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		Expect(stored.Metadata.Labels.Dash0Comdataset).To(HaveValue(Equal("production")))
 		Expect(stored.Metadata.Annotations.Dash0ComupdatedAt.Format(time.RFC3339Nano)).To(Equal("2026-11-04T10:48:28.123456789Z"))
 
-		r = NewTelemetryTransformationRuleReconciler(kube, "cluster-uid", NewLeaderElectionAwareMock(true), r.apiClientPool)
+		r = NewTelemetryTransformationRuleReconciler(kube, kube, "cluster-uid", NewLeaderElectionAwareMock(true),
+			r.apiClientPool)
 		r.defaultApiConfigs.Set([]ApiConfig{config})
 		actual.Spec.Enabled = true
 		actual.Spec.Examples = nil
@@ -125,7 +126,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 
 	It("succeeds when the client replays an update that the API already committed", func() {
 		actual := reconcileRule()
-		r = NewTelemetryTransformationRuleReconciler(kube, "cluster-uid", NewLeaderElectionAwareMock(true),
+		r = NewTelemetryTransformationRuleReconciler(kube, kube, "cluster-uid", NewLeaderElectionAwareMock(true),
 			NewApiClientPool(dash0apiclient.NewTransport(dash0apiclient.WithTransportMaxRetries(1),
 				dash0apiclient.WithTransportRetryWaitMin(time.Millisecond),
 				dash0apiclient.WithTransportRetryWaitMax(time.Millisecond)), "test"))

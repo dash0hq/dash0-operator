@@ -39,6 +39,7 @@ import (
 
 type ViewReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	recorder              events.EventRecorder
@@ -59,6 +60,7 @@ var (
 
 func NewViewReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	recorder events.EventRecorder,
@@ -66,6 +68,7 @@ func NewViewReconciler(
 ) *ViewReconciler {
 	return &ViewReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		recorder:             recorder,
@@ -126,6 +129,10 @@ func (r *ViewReconciler) ControllerName() string {
 
 func (r *ViewReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *ViewReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *ViewReconciler) SetDefaultApiConfigs(ctx context.Context, apiConfigs []ApiConfig, logger logd.Logger) {

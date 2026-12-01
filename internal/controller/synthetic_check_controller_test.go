@@ -985,6 +985,7 @@ spec:
 func createSyntheticCheckReconciler(clusterId string) *SyntheticCheckReconciler {
 	syntheticCheckReconciler := NewSyntheticCheckReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		leaderElectionAware,
 		testApiClientPool(),

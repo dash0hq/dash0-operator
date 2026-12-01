@@ -14,12 +14,18 @@ import (
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
+	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
@@ -394,6 +400,7 @@ var _ = Describe("Writing the synchronization result to an owned resource", Orde
 			reconciler: func() OwnedResourceReconciler {
 				return NewGenerativeAiEvaluationReconciler(
 					k8sClient,
+					k8sClient,
 					clusterId,
 					generativeAiEvaluationLeaderElectionAware,
 					testApiClientPool(),
@@ -421,7 +428,7 @@ var _ = Describe("Writing the synchronization result to an owned resource", Orde
 		}),
 		Entry("SLO", statusSequenceTestConfig{
 			reconciler: func() OwnedResourceReconciler {
-				return NewSLOReconciler(k8sClient, clusterId, sloLeaderElectionAware, testApiClientPool())
+				return NewSLOReconciler(k8sClient, k8sClient, clusterId, sloLeaderElectionAware, testApiClientPool())
 			},
 			resource: func() client.Object {
 				resource := createSLOResource()
@@ -444,6 +451,7 @@ var _ = Describe("Writing the synchronization result to an owned resource", Orde
 		Entry("telemetry transformation rule", statusSequenceTestConfig{
 			reconciler: func() OwnedResourceReconciler {
 				return NewTelemetryTransformationRuleReconciler(
+					k8sClient,
 					k8sClient,
 					clusterId,
 					NewLeaderElectionAwareMock(true),
@@ -468,6 +476,190 @@ var _ = Describe("Writing the synchronization result to an owned resource", Orde
 			resource:   func() client.Object { return createViewResource(TestNamespaceName, resourceName) },
 		}),
 	)
+})
+
+var _ = Describe("Writing the status of an owned resource after a conflict", func() {
+	ctx := context.Background()
+	logger := logd.FromContext(ctx)
+	const viewName = "conflicting-view"
+	const reconciledGeneration = int64(2)
+
+	realResult := synchronizationResults{
+		resultsPerApiConfig: []synchronizationResultPerApiConfig{
+			{
+				apiConfig: ApiConfig{Endpoint: ApiEndpointStandardizedTest, Dataset: DatasetCustomTest},
+				successfullySynchronized: []SuccessfulSynchronizationResult{
+					{ItemName: viewName, Labels: Dash0ApiObjectLabels{Id: "our-id", Origin: "origin"}},
+				},
+				resourceToRequestsResult: &ResourceToRequestsResult{},
+			},
+		},
+	}
+
+	// concurrentWrite changes the view in the cluster between the read and the write of the status.
+	type concurrentWrite func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View)
+
+	writeConcurrentStatus := func(
+		synchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus,
+		observedGeneration int64,
+	) concurrentWrite {
+		return func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View) {
+			view.Status.SynchronizationStatus = synchronizationStatus
+			view.Status.ObservedGeneration = observedGeneration
+			view.Status.SynchronizationResults = []dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset{}
+			Expect(underlyingClient.Status().Update(ctx, view)).To(Succeed())
+		}
+	}
+	changeSpec := func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View) {
+		view.Spec.Display.Name = "Changed View"
+		view.Generation = reconciledGeneration + 1
+		Expect(underlyingClient.Update(ctx, view)).To(Succeed())
+	}
+
+	type conflictTestConfig struct {
+		syncResults                   synchronizationResults
+		concurrentWrite               concurrentWrite
+		expectedSynchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus
+		expectedObservedGeneration    int64
+		expectedResultIds             []string
+	}
+
+	// setUpConflict creates a view and a reconciler whose first status update of the view runs into a conflict because
+	// the given concurrent write happens right before it.
+	setUpConflict := func(
+		write concurrentWrite,
+		firstUpdateError func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View) error,
+	) (*ViewReconciler, *dash0v1alpha1.Dash0View, *int) {
+		statusUpdates := 0
+		view := createViewResource(TestNamespaceName, viewName)
+		view.Generation = reconciledGeneration
+		view.Status.SynchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
+		view.Status.ObservedGeneration = reconciledGeneration - 1
+		view.Status.SynchronizationResults = []dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset{}
+		fakeClient := fake.NewClientBuilder().
+			WithScheme(scheme.Scheme).
+			WithObjects(view).
+			WithStatusSubresource(&dash0v1alpha1.Dash0View{}).
+			WithInterceptorFuncs(interceptor.Funcs{
+				SubResourceUpdate: func(
+					ctx context.Context,
+					underlyingClient client.Client,
+					subResourceName string,
+					obj client.Object,
+					opts ...client.SubResourceUpdateOption,
+				) error {
+					statusUpdates++
+					if statusUpdates == 1 {
+						concurrentlyChangedView := &dash0v1alpha1.Dash0View{}
+						Expect(underlyingClient.Get(ctx, client.ObjectKeyFromObject(obj), concurrentlyChangedView)).
+							To(Succeed())
+						if firstUpdateError != nil {
+							return firstUpdateError(ctx, underlyingClient, concurrentlyChangedView)
+						}
+						write(ctx, underlyingClient, concurrentlyChangedView)
+					}
+					return underlyingClient.SubResource(subResourceName).Update(ctx, obj, opts...)
+				},
+			}).
+			Build()
+		reconciler := NewViewReconciler(
+			fakeClient,
+			fakeClient,
+			"cluster-id",
+			NewLeaderElectionAwareMock(true),
+			recorder,
+			testApiClientPool(),
+		)
+		viewAsRead := &dash0v1alpha1.Dash0View{}
+		Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(view), viewAsRead)).To(Succeed())
+		return reconciler, viewAsRead, &statusUpdates
+	}
+
+	readView := func(reconciler *ViewReconciler) *dash0v1alpha1.Dash0View {
+		view := &dash0v1alpha1.Dash0View{}
+		Expect(reconciler.Get(ctx, client.ObjectKey{Namespace: TestNamespaceName, Name: viewName}, view)).To(Succeed())
+		return view
+	}
+
+	DescribeTable("resolves the conflict", func(testConfig conflictTestConfig) {
+		reconciler, viewAsRead, _ := setUpConflict(testConfig.concurrentWrite, nil)
+
+		writeOwnedResourceStatus(ctx, reconciler, viewAsRead, testConfig.syncResults, logger)
+
+		view := readView(reconciler)
+		Expect(view.Status.SynchronizationStatus).To(Equal(testConfig.expectedSynchronizationStatus))
+		Expect(view.Status.ObservedGeneration).To(Equal(testConfig.expectedObservedGeneration))
+		resultIds := make([]string, 0, len(view.Status.SynchronizationResults))
+		for _, result := range view.Status.SynchronizationResults {
+			resultIds = append(resultIds, result.Dash0Id)
+		}
+		Expect(resultIds).To(Equal(testConfig.expectedResultIds))
+	},
+		Entry("a real result wins against a concurrent result of the same generation", conflictTestConfig{
+			syncResults: realResult,
+			concurrentWrite: writeConcurrentStatus(
+				dash0common.Dash0ApiResourceSynchronizationStatusFailed,
+				reconciledGeneration,
+			),
+			expectedSynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+			expectedObservedGeneration:    reconciledGeneration,
+			expectedResultIds:             []string{"our-id"},
+		}),
+		Entry("a real result yields to a concurrent result of a newer generation", conflictTestConfig{
+			syncResults: realResult,
+			concurrentWrite: writeConcurrentStatus(
+				dash0common.Dash0ApiResourceSynchronizationStatusFailed,
+				reconciledGeneration+1,
+			),
+			expectedSynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusFailed,
+			expectedObservedGeneration:    reconciledGeneration + 1,
+			expectedResultIds:             []string{},
+		}),
+		Entry("a real result keeps the reconciled generation when the spec has changed concurrently",
+			conflictTestConfig{
+				syncResults:                   realResult,
+				concurrentWrite:               changeSpec,
+				expectedSynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+				expectedObservedGeneration:    reconciledGeneration,
+				expectedResultIds:             []string{"our-id"},
+			}),
+	)
+
+	It("writes nothing when the resource has been deleted concurrently", func() {
+		reconciler, viewAsRead, statusUpdates := setUpConflict(
+			nil,
+			func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View) error {
+				Expect(underlyingClient.Delete(ctx, view)).To(Succeed())
+				return apierrors.NewConflict(
+					schema.GroupResource{Group: "operator.dash0.com", Resource: "dash0views"},
+					view.Name,
+					errors.New("the object has been modified"),
+				)
+			},
+		)
+
+		writeOwnedResourceStatus(ctx, reconciler, viewAsRead, realResult, logger)
+
+		Expect(*statusUpdates).To(Equal(1))
+		err := reconciler.Get(ctx, client.ObjectKey{Namespace: TestNamespaceName, Name: viewName}, viewAsRead)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+	})
+
+	It("does not retry an update that fails for another reason than a conflict", func() {
+		reconciler, viewAsRead, statusUpdates := setUpConflict(
+			nil,
+			func(context.Context, client.Client, *dash0v1alpha1.Dash0View) error {
+				return errors.New("the API server is not available")
+			},
+		)
+
+		writeOwnedResourceStatus(ctx, reconciler, viewAsRead, realResult, logger)
+
+		Expect(*statusUpdates).To(Equal(1))
+		view := readView(reconciler)
+		Expect(view.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
+		Expect(view.Status.ObservedGeneration).To(Equal(reconciledGeneration - 1))
+	})
 })
 
 var _ = Describe("Converting API client errors", func() {
