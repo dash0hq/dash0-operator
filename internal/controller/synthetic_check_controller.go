@@ -333,7 +333,7 @@ func (r *SyntheticCheckReconciler) Reconcile(ctx context.Context, req reconcile.
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				syntheticCheckResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

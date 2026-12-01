@@ -318,7 +318,7 @@ func (r *SpamFilterReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				spamFilterResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

@@ -335,7 +335,7 @@ func (r *TeamReconciler) Reconcile(
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				teamResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

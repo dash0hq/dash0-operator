@@ -338,7 +338,7 @@ func (r *TimeSeriesAggregationReconciler) Reconcile(ctx context.Context, req rec
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				timeSeriesAggregationResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

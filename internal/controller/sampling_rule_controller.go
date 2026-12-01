@@ -328,7 +328,7 @@ func (r *SamplingRuleReconciler) Reconcile(ctx context.Context, req reconcile.Re
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				samplingRuleResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

@@ -331,7 +331,7 @@ func (r *ViewReconciler) Reconcile(ctx context.Context, req reconcile.Request) (
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				viewResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

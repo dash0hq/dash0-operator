@@ -348,7 +348,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 		})
 
 		It("writes a skipped synchronization and keeps the results and the time of the last synchronization", func() {
-			results := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
+			results := synchronizationResults{notSynchronizedReason: "There is no Dash0 monitoring resource in namespace test."}
 			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
 			Expect(status.observedGeneration).To(Equal(int64(3)))
@@ -360,7 +360,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 
 		It("does not set the time of the last synchronization when a resource is skipped before its first sync", func() {
 			status.synchronizedAt = nil
-			results := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
+			results := synchronizationResults{notSynchronizedReason: "There is no Dash0 monitoring resource in namespace test."}
 			Expect(results.writeCommonStatus(1, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
 			Expect(status.synchronizedAt).To(BeNil())
@@ -416,7 +416,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 				ctx,
 				reconciler,
 				ownedResource,
-				&preconditionValidationResult{validationIssue: "The resource has no spec."},
+				&preconditionValidationResult{validationIssues: []string{"The resource has no spec."}},
 				logger,
 			)
 			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{
@@ -510,7 +510,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			defaultApiConfigs           []ApiConfig
 			resource                    func() *unstructured.Unstructured
 			expectedReason              string
-			expectedValidationIssue     string
+			expectedValidationIssues    []string
 			expectedPreconditionFailure apiSyncPreconditionFailure
 		}
 
@@ -540,7 +540,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			} else {
 				Expect(result.notSynchronizedReason).To(ContainSubstring(testConfig.expectedReason))
 			}
-			Expect(result.validationIssue).To(Equal(testConfig.expectedValidationIssue))
+			Expect(result.validationIssues).To(Equal(testConfig.expectedValidationIssues))
 			Expect(result.preconditionFailure).To(Equal(testConfig.expectedPreconditionFailure))
 		},
 			Entry("when the lookup of the monitoring resource fails", preconditionTestConfig{
@@ -608,9 +608,9 @@ var _ = Describe("The API Sync", Ordered, func() {
 						WithObjects(monitoringResourceWithSpec(MonitoringResourceDefaultSpecWithoutExport)).
 						Build()
 				},
-				defaultApiConfigs:       []ApiConfig{apiSyncTestApiConfig},
-				resource:                viewWithoutSpec,
-				expectedValidationIssue: "The resource has no spec.",
+				defaultApiConfigs:        []ApiConfig{apiSyncTestApiConfig},
+				resource:                 viewWithoutSpec,
+				expectedValidationIssues: []string{"The resource has no spec."},
 			}),
 			Entry("when the resource object is empty and there is no default API config", preconditionTestConfig{
 				client: func() client.Client {
@@ -638,7 +638,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 						"metadata": map[string]any{"name": "view-without-namespace"},
 					}}
 				},
-				expectedValidationIssue: "The resource has no spec.",
+				expectedValidationIssues: []string{"The resource has no spec."},
 			}),
 		)
 	})
@@ -666,7 +666,9 @@ var _ = Describe("Writing the synchronization result to an owned resource", Orde
 			},
 		},
 	}
-	skippedSynchronization := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
+	skippedSynchronization := synchronizationResults{
+		notSynchronizedReason: "There is no Dash0 monitoring resource in namespace test.",
+	}
 
 	readStatus := func(resource client.Object) map[string]any {
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())

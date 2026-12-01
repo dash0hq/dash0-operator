@@ -327,7 +327,7 @@ func (r *SignalToMetricsReconciler) Reconcile(ctx context.Context, req reconcile
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				resource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

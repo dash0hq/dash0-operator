@@ -337,7 +337,7 @@ func (r *NotificationChannelReconciler) Reconcile(
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				notificationChannelResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

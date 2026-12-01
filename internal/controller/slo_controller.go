@@ -484,7 +484,7 @@ func (r *SLOReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				sloResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}

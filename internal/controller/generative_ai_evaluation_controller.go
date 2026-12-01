@@ -338,7 +338,7 @@ func (r *GenerativeAiEvaluationReconciler) Reconcile(ctx context.Context, req re
 			r.WriteSynchronizationResultToSynchronizedResource(
 				ctx,
 				generativeAiEvaluationResource,
-				newNotSynchronizedResult(fmt.Sprintf("%s: %v", msg, err)),
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
