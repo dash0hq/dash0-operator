@@ -40,8 +40,7 @@ jobs:
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c
         id: last_succsesfull_commit_main_branch
         with:
-          # Get the last successful commit on main branch (actually, on the target branch for the PR, but that is
-          # usually main).
+          # Get the last successful commit on the target branch for the PR.
           main-branch-name: ${{ steps.branch-name.outputs.base_ref_branch }}
 
       # We use the changed-files action to potentially skip the instrumentation tests on PRs that contain no changes for
@@ -165,11 +164,20 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  run_instrumentation_image_tests_x86_64:
-    name: Run Instrumentation Image Tests (x86_64)
+  run_instrumentation_image_tests:
+    name: Run Instrumentation Image Tests (${{ matrix.arch }})
     needs:
     - build_instrumentation_image
-    runs-on: depot-ubuntu-24.04-4
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            platform: amd64
+            runner: depot-ubuntu-24.04-4
+          - arch: arm64
+            platform: arm64
+            runner: depot-ubuntu-24.04-arm-4
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -186,23 +194,25 @@ jobs:
           cache: 'npm'
           cache-dependency-path: images/instrumentation/test/package-lock.json
 
-      - name: download instrumentation image (amd64)
+      - name: download instrumentation image (${{ matrix.platform }})
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: |
           needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
           github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
         with:
-          name: instrumentation-image-amd64
+          name: instrumentation-image-${{ matrix.platform }}
           path: ${{ runner.temp }}
 
-      - name: load instrumentation image (amd64)
+      - name: load instrumentation image (${{ matrix.platform }})
         if: |
           needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
           github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
+        env:
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          docker load --input "$RUNNER_TEMP/instrumentation-image-amd64.tar"
+          docker load --input "$RUNNER_TEMP/instrumentation-image-${PLATFORM}.tar"
 
-      - name: run instrumentation image tests (x86_64)
+      - name: run instrumentation image tests (${{ matrix.arch }})
         if: |
           needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
           github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
@@ -211,58 +221,7 @@ jobs:
           # The test harness only pulls images whose name contains a slash, a local image name makes it use the loaded
           # image.
           INSTRUMENTATION_IMAGE: ${{ env.INSTRUMENTATION_TEST_IMAGE }}
-          ARCHITECTURES: 'x86_64'
-        run: |
-          npm ci
-          npm run test
-
-  run_instrumentation_image_tests_arm64:
-    name: Run Instrumentation Image Tests (arm64)
-    needs:
-    - build_instrumentation_image
-    runs-on: depot-ubuntu-24.04-arm-4
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version-file: images/instrumentation/test/.nvmrc
-          cache: 'npm'
-          cache-dependency-path: images/instrumentation/test/package-lock.json
-
-      - name: download instrumentation image (arm64)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: |
-          needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
-          github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
-        with:
-          name: instrumentation-image-arm64
-          path: ${{ runner.temp }}
-
-      - name: load instrumentation image (arm64)
-        if: |
-          needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
-          github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
-        run: |
-          docker load --input "$RUNNER_TEMP/instrumentation-image-arm64.tar"
-
-      - name: run instrumentation image tests (arm64)
-        if: |
-          needs.build_instrumentation_image.outputs.instrumentation_any_changed == 'true' ||
-          github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/')
-        working-directory: images/instrumentation/test
-        env:
-          # The test harness only pulls images whose name contains a slash, a local image name makes it use the loaded
-          # image.
-          INSTRUMENTATION_IMAGE: ${{ env.INSTRUMENTATION_TEST_IMAGE }}
-          ARCHITECTURES: 'arm64'
+          ARCHITECTURES: ${{ matrix.arch }}
         run: |
           npm ci
           npm run test
