@@ -334,8 +334,9 @@ func (r *NotificationChannelReconciler) Reconcile(
 		msg := "cannot serialize the notification channel resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				notificationChannelResource,
 				synchronizationResults{},
 				logger,
@@ -522,18 +523,22 @@ func (r *NotificationChannelReconciler) renderNotificationChannelUrl(
 	), notificationChannelOrigin
 }
 
-func (r *NotificationChannelReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *NotificationChannelReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	notificationChannel := synchronizedResource.(*dash0v1beta1.Dash0NotificationChannel)
 
-	// common result
-	notificationChannel.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	notificationChannel.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	notificationChannel.Status.ValidationIssues = nil // we do not validate anything for notification channels
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &notificationChannel.Status.SynchronizationStatus,
+			synchronizedAt:        &notificationChannel.Status.SynchronizedAt,
+			observedGeneration:    &notificationChannel.Status.ObservedGeneration,
+			validationIssues:      &notificationChannel.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	ncSyncResults := make(
@@ -568,10 +573,6 @@ func (r *NotificationChannelReconciler) WriteSynchronizationResultToSynchronized
 		ncSyncResults = append(ncSyncResults, syncResultPerEndpoint)
 	}
 	notificationChannel.Status.SynchronizationResults = ncSyncResults
-
-	if err := r.Status().Update(ctx, notificationChannel); err != nil {
-		logger.Error(err, "Failed to update Dash0 notification channel status.")
-	}
 }
 
 func (r *NotificationChannelReconciler) CreateReconcileRequestsForRetryableSyncErrors(

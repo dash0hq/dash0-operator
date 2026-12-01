@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -20,6 +21,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -224,14 +226,14 @@ type ApiSyncReconciler interface {
 type OwnedResourceReconciler interface {
 	ApiSyncReconciler
 
-	// WriteSynchronizationResultToSynchronizedResource writes the result of a synchronization attempt to the status
-	// of the Kubernetes resource that has been synchronized. This is only supported for resource types owned by the
+	// ApplySynchronizationResultToStatus writes the result of a synchronization attempt of the given generation of the
+	// resource to the in-memory status of the Kubernetes resource that has been synchronized. It does not update the
+	// resource in the cluster, see writeOwnedResourceStatus. This is only supported for resource types owned by the
 	// Dash0 operator, not for third-party resource types.
-	WriteSynchronizationResultToSynchronizedResource(
-		context.Context,
-		client.Object,
-		synchronizationResults,
-		logd.Logger,
+	ApplySynchronizationResultToStatus(
+		ownedResource client.Object,
+		generation int64,
+		syncResults synchronizationResults,
 	)
 }
 
@@ -328,6 +330,23 @@ type synchronizationResults struct {
 	validationIssues    map[string][]string
 	resultsPerApiConfig []synchronizationResultPerApiConfig
 	isDeletion          bool
+}
+
+// ownedResourceCommonStatus holds pointers to the status fields that all resource types owned by the operator have in
+// common.
+type ownedResourceCommonStatus struct {
+	synchronizationStatus *dash0common.Dash0ApiResourceSynchronizationStatus
+	synchronizedAt        *metav1.Time
+	observedGeneration    *int64
+	validationIssues      *[]string
+}
+
+// writeCommonStatus sets the status fields that all resource types owned by the operator have in common.
+func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) {
+	*status.observedGeneration = generation
+	*status.synchronizationStatus = s.resourceSyncStatus()
+	*status.validationIssues = nil
+	*status.synchronizedAt = metav1.Time{Time: time.Now()}
 }
 
 func (s *synchronizationResults) totalProcessed() int {
@@ -668,6 +687,29 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 		resourceHasBeenDeleted,
 		logger,
 	)
+}
+
+// writeOwnedResourceStatus writes a synchronization result to the status of a resource owned by the operator. The
+// observed generation that is written is the generation of the resource that has been reconciled.
+func writeOwnedResourceStatus(
+	ctx context.Context,
+	reconciler OwnedResourceReconciler,
+	ownedResource client.Object,
+	syncResults synchronizationResults,
+	logger logd.Logger,
+) {
+	reconciler.ApplySynchronizationResultToStatus(ownedResource, ownedResource.GetGeneration(), syncResults)
+	if err := reconciler.K8sClient().Status().Update(ctx, ownedResource); err != nil {
+		logger.Error(
+			err,
+			fmt.Sprintf(
+				"Failed to update the status of the %s %s/%s.",
+				reconciler.KindDisplayName(),
+				ownedResource.GetNamespace(),
+				ownedResource.GetName(),
+			),
+		)
+	}
 }
 
 // validatePreconditionsAndPreprocess checks whether a resource can be synchronized to the Dash0 API and applies common
@@ -1404,8 +1446,9 @@ func writeSynchronizationResult(
 			// the resource has been deleted, so we cannot update its status
 			return
 		}
-		ownedResourceReconciler.WriteSynchronizationResultToSynchronizedResource(
+		writeOwnedResourceStatus(
 			ctx,
+			ownedResourceReconciler,
 			ownedResource,
 			syncResults,
 			logger,

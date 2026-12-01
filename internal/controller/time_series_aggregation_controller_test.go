@@ -878,6 +878,7 @@ func verifyTimeSeriesAggregationSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(timeSeriesAggregation.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(timeSeriesAggregation.Status.ObservedGeneration).To(Equal(timeSeriesAggregation.Generation))
 			g.Expect(timeSeriesAggregation.Status.SynchronizedAt.Time).
 				To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(timeSeriesAggregation.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))

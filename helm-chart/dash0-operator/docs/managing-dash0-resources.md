@@ -340,9 +340,13 @@ synchronization.
 Kind: Dash0SyntheticCheck
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 > **Note:** If you only want to manage dashboards, check rules, synthetic checks, views, notification channels, spam
 > filters, signal-to-metrics rules and teams via the Dash0 operator, and you do not want it to collect telemetry, you can set
@@ -426,9 +430,13 @@ The status will also show whether the view had any validation issues or an error
 Kind: Dash0View
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 > **Note:** If you only want to manage dashboards, check rules, synthetic checks, views, notification channels, spam
 > filters, signal-to-metrics rules and teams via the Dash0 operator, and you do not want it to collect telemetry, you can set
@@ -481,9 +489,13 @@ The status will also show whether any error occurred during synchronization.
 Kind: Dash0NotificationChannel
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 #### Supported Notification Channel Types
 
@@ -887,9 +899,13 @@ The status will also show whether the spam filter had any validation issues or a
 Kind: Dash0SpamFilter
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-05-01T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing Dash0 Evals
 
@@ -994,9 +1010,13 @@ The status also shows whether an error occurred during synchronization.
 Kind: Dash0GenerativeAiEvaluation
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-11-10T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing Dash0 Signal-to-Metrics
 
@@ -1103,9 +1123,13 @@ The status will also show whether any error occurred during synchronization.
 Kind: Dash0SignalToMetrics
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-05-16T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing telemetry transformation rules
 
@@ -1263,9 +1287,13 @@ The status will also show whether an error occurred during synchronization.
 Kind: Dash0Team
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-07-16T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing SLOs
 
@@ -1372,9 +1400,36 @@ apiVersion: openslo.com/v1
 kind: SLO
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-01-15T10:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
+### Synchronization Status of Dash0 Resources
+
+The operator writes the result of each synchronization to the status of the resource types it owns (synthetic checks,
+views, notification channels, spam filters, evals, signal-to-metrics, telemetry transformation rules, time series
+aggregations, sampling rules, teams and SLOs).
+The status has the following fields:
+
+* `observedGeneration`: the `metadata.generation` of the resource at the time of the most recent synchronization
+  attempt.
+  When it is equal to `metadata.generation`, the status reflects the current spec of the resource.
+  Tools that evaluate the status of Kubernetes resources (for example `kstatus`-based tools like Flux, or
+  `helm install --wait`) use this field to wait until the operator has processed a change.
+* `synchronizationStatus`: one of
+  * `successful`: the resource has been synchronized to all Dash0 API endpoints and datasets,
+  * `partially-successful`: the synchronization failed for some endpoints or datasets,
+  * `failed`: the synchronization failed for all endpoints and datasets.
+* `synchronizedAt`: the time of the most recent synchronization.
+* `synchronizationResults`: the result per Dash0 API endpoint and dataset of the most recent synchronization.
+
+When the operator does not attempt to synchronize a resource, for example because there is no Dash0 monitoring
+resource in the namespace or no Dash0 API config is available, it does not update the status.
+In that case, `observedGeneration` keeps the generation of the most recent synchronization attempt.
 
 ### Alerting on Synchronization Failures
 

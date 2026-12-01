@@ -481,8 +481,9 @@ func (r *SLOReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 		msg := "cannot serialize the SLO resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				sloResource,
 				synchronizationResults{},
 				logger,
@@ -611,18 +612,22 @@ func (r *SLOReconciler) renderSLOUrl(
 	), sloOrigin
 }
 
-func (r *SLOReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SLOReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	slo := synchronizedResource.(*openslov1.SLO)
 
-	// common result
-	slo.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	slo.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	slo.Status.ValidationIssues = nil // we do not validate anything for SLOs beyond the CRD schema
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &slo.Status.SynchronizationStatus,
+			synchronizedAt:        &slo.Status.SynchronizedAt,
+			observedGeneration:    &slo.Status.ObservedGeneration,
+			validationIssues:      &slo.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	sloSyncResults := make([]openslov1.SLOSynchronizationResultPerEndpointAndDataset, 0,
@@ -655,10 +660,6 @@ func (r *SLOReconciler) WriteSynchronizationResultToSynchronizedResource(
 		sloSyncResults = append(sloSyncResults, syncResultPerEndpointAndDataset)
 	}
 	slo.Status.SynchronizationResults = sloSyncResults
-
-	if err := r.Status().Update(ctx, slo); err != nil {
-		logger.Error(err, "Failed to update SLO status.")
-	}
 }
 
 func (r *SLOReconciler) CreateReconcileRequestsForRetryableSyncErrors(

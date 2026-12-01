@@ -335,8 +335,9 @@ func (r *TimeSeriesAggregationReconciler) Reconcile(ctx context.Context, req rec
 		msg := "cannot serialize the time series aggregation resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				timeSeriesAggregationResource,
 				synchronizationResults{},
 				logger,
@@ -462,18 +463,22 @@ func (r *TimeSeriesAggregationReconciler) renderTimeSeriesAggregationUrl(
 	), timeSeriesAggregationOrigin
 }
 
-func (r *TimeSeriesAggregationReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *TimeSeriesAggregationReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	timeSeriesAggregation := synchronizedResource.(*dash0v1alpha1.Dash0TimeSeriesAggregation)
 
-	// common result
-	timeSeriesAggregation.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	timeSeriesAggregation.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	timeSeriesAggregation.Status.ValidationIssues = nil // we do not validate anything for time series aggregations
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &timeSeriesAggregation.Status.SynchronizationStatus,
+			synchronizedAt:        &timeSeriesAggregation.Status.SynchronizedAt,
+			observedGeneration:    &timeSeriesAggregation.Status.ObservedGeneration,
+			validationIssues:      &timeSeriesAggregation.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	timeSeriesAggregationSyncResults :=
@@ -508,10 +513,6 @@ func (r *TimeSeriesAggregationReconciler) WriteSynchronizationResultToSynchroniz
 		timeSeriesAggregationSyncResults = append(timeSeriesAggregationSyncResults, syncResultPerEndpointAndDataset)
 	}
 	timeSeriesAggregation.Status.SynchronizationResults = timeSeriesAggregationSyncResults
-
-	if err := r.Status().Update(ctx, timeSeriesAggregation); err != nil {
-		logger.Error(err, "Failed to update Dash0 time series aggregation status.")
-	}
 }
 
 func (r *TimeSeriesAggregationReconciler) CreateReconcileRequestsForRetryableSyncErrors(

@@ -856,6 +856,7 @@ func verifySamplingRuleSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(samplingRule.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(samplingRule.Status.ObservedGeneration).To(Equal(samplingRule.Generation))
 			g.Expect(samplingRule.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(samplingRule.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			g.Expect(samplingRule.Status.ValidationIssues).To(BeNil())
