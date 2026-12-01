@@ -10,6 +10,7 @@ This guide covers automatic workload instrumentation, including Python and Ruby 
 - [Ruby Auto-Instrumentation](#ruby-auto-instrumentation)
 - [Instrumenting Pods Instead of Workloads](#instrumenting-pods-instead-of-workloads)
 - [Disabling Auto-Instrumentation for Specific Workloads](#disabling-auto-instrumentation-for-specific-workloads)
+- [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster)
 - [Disabling Workload Instrumentation for the Whole Cluster](#disabling-workload-instrumentation-for-the-whole-cluster)
 - [Using a Custom Label Selector to Control Auto-Instrumentation](#using-a-custom-label-selector-to-control-auto-instrumentation)
 - [Specifying Additional Resource Attributes via Labels and Annotations](#specifying-additional-resource-attributes-via-labels-and-annotations)
@@ -325,6 +326,50 @@ spec:
               value: "nodejs"
 ```
 
+To disable the auto-instrumentation for a runtime in all workloads, see [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster).
+
+## Disabling Auto-Instrumentation for a Runtime in the Whole Cluster
+
+Auto-instrumentation is enabled for all [supported runtimes](../README.md#supported-runtimes) by default.
+To disable it for one or more runtimes in all namespaces, set the matching Helm values to `false`:
+
+| Runtime | Helm value                                                 |
+|---------|------------------------------------------------------------|
+| .NET    | `operator.instrumentation.enableDotnetAutoInstrumentation` |
+| JVM     | `operator.instrumentation.enableJvmAutoInstrumentation`    |
+| Node.js | `operator.instrumentation.enableNodeJsAutoInstrumentation` |
+| Python  | `operator.instrumentation.enablePythonAutoInstrumentation` |
+| Ruby    | `operator.instrumentation.enableRubyAutoInstrumentation`   |
+
+For example, to disable the JVM auto-instrumentation:
+
+```console
+helm upgrade --install \
+  --namespace dash0-system \
+  --set operator.instrumentation.enableJvmAutoInstrumentation=false \
+  ...
+  dash0-operator \
+  dash0-operator/dash0-operator
+```
+
+Workloads are still modified: the auto-instrumentation for the other runtimes and the improved OpenTelemetry resource
+attribute detection stay active.
+
+If one of these settings is changed for an existing operator installation, the change takes effect immediately for
+workloads in namespaces that have a Dash0Monitoring resource with `instrumentWorkloads.mode` set to `all`.
+This will cause all pods in these namespaces to be restarted.
+For workloads in namespaces that use `instrumentWorkloads.mode=created-and-updated`, it will take effect with the next
+re-deployment of the workload.
+In namespaces that use `instrumentWorkloads.mode=pods`, it applies to pods created after the change.
+The setting has no effect on workloads in namespaces that use `instrumentWorkloads.mode=none` or do not have a
+Dash0Monitoring resource.
+
+The environment variable `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` on a container (see
+[Disabling Auto-Instrumentation for Specific Runtimes](#disabling-auto-instrumentation-for-specific-runtimes)) replaces
+the list of runtimes that are disabled via Helm, it does not add to it.
+If you set this environment variable on a container, also list the runtimes that are disabled in the whole cluster in
+its value.
+
 ## Disabling Workload Instrumentation for the Whole Cluster
 
 If you do not use automatic workload instrumentation in any namespace, for example because you only collect logs,
@@ -564,5 +609,5 @@ The remainder of this section provides a more detailed step-by-step description 
 1. The Dash0 operator adds the `dash0-instrumentation` volume to the pod spec template of workloads and mounts it into all containers. This volume provides the files from the [Dash0 instrumentation image](https://github.com/dash0hq/dash0-operator/tree/main/images/instrumentation), which contains OpenTelemetry SDKs and distributions for all supported runtimes and the [OpenTelemetry injector](https://github.com/open-telemetry/opentelemetry-injector) binary.
 2. How the files get into the volume depends on the [instrumentation delivery](#using-image-volumes-for-auto-instrumentation-files). With image volumes, the kubelet mounts the instrumentation image directly as a read-only volume. With the init container approach, the volume is an `emptyDir` volume, and the operator also adds the `dash0-instrumentation` init container with the instrumentation image. When the init container starts, it copies the OpenTelemetry distributions and the OpenTelemetry injector binary to the volume. When it has copied all files, the init container exits. Either way, the files are available in the target container's file system.
 3. The operator also adds environment variables to the target container to ensure that the OpenTelemetry SDK has the correct configuration and will get activated at startup. The activation of the OpenTelemetry SDK happens via an `LD_PRELOAD` hook. For that purpose, the Dash0 operator adds the `LD_PRELOAD` environment variable to the pod spec template of the workload. `LD_PRELOAD` is an environment variable that is evaluated by the [dynamic linker/loader](https://man7.org/linux/man-pages/man8/ld.so.8.html) when a Linux executable starts. In general, it specifies a list of additional shared objects to be loaded before the actual code of the executable. In this specific case, the OpenTelemetry injector binary is added to the `LD_PRELOAD` list.
-4. At process startup, the OpenTelemetry injector adds additional environment variables to the running process by hooking into the application startup, finding the `dlsym` symbol and `setenv` symbols, and then calling `setenv` to add or modify environment variables (like `OTEL_RESOURCE_ATTRIBUTES`, `NODE_OPTIONS`, `JAVA_TOOL_OPTIONS` and others). The reason for doing that at process startup and not when modifying the pod spec (where environment variables can also be added and modified) is that the original environment variables are not necessarily fully known at that time. Workloads will sometimes set environment variables in their Dockerfile or in an entrypoint script; those environment variables are only available at process runtime. For example, the OpenTelemetry injector sets (or appends to) `NODE_OPTIONS` to activate the [Dash0 OpenTelemetry distribution for Node.js](https://github.com/dash0hq/opentelemetry-js-distribution) to collect tracing data from all Node.js workloads. For JVMs, the same is achieved by setting (or appending to) the `JAVA_TOOL_OPTIONS` environment variable, namely adding a `-javaagent`). The operator also sets `OTEL_JAVAAGENT_CONFIGURATION_FILE` to a defaults file in the instrumentation image, which makes the OpenTelemetry Java agent use the propagators `tracecontext,baggage,xray` unless `OTEL_PROPAGATORS` or `-Dotel.propagators` is set (see [`spec.instrumentWorkloads.traceContext.propagators`](configuration.md#monitoringresource.spec.instrumentWorkloads.traceContext.propagators)). For .NET or other CLR-based workloads, `DOTNET_STARTUP_HOOKS` and `CORECLR_PROFILER` are used to add the [Dash0 OpenTelemetry distribution for .NET](https://github.com/dash0hq/opentelemetry-dotnet-distribution). For Python auto-instrumentation, the OpenTelemetry SDK is prepended to `PYTHONPATH`. For Ruby auto-instrumentation, `RUBYOPT` is set (or prepended to) so that Ruby requires the [Dash0 OpenTelemetry distribution for Ruby](https://github.com/dash0hq/opentelemetry-ruby-distribution) at startup, and `OTEL_RUBY_ADDITIONAL_GEM_PATH` points at the distribution's gems. (Python and Ruby auto-instrumentation are enabled by default and can be disabled via Helm, see [Python Auto-Instrumentation](#python-auto-instrumentation) and [Ruby Auto-Instrumentation](#ruby-auto-instrumentation).)
+4. At process startup, the OpenTelemetry injector adds additional environment variables to the running process by hooking into the application startup, finding the `dlsym` symbol and `setenv` symbols, and then calling `setenv` to add or modify environment variables (like `OTEL_RESOURCE_ATTRIBUTES`, `NODE_OPTIONS`, `JAVA_TOOL_OPTIONS` and others). The reason for doing that at process startup and not when modifying the pod spec (where environment variables can also be added and modified) is that the original environment variables are not necessarily fully known at that time. Workloads will sometimes set environment variables in their Dockerfile or in an entrypoint script; those environment variables are only available at process runtime. For example, the OpenTelemetry injector sets (or appends to) `NODE_OPTIONS` to activate the [Dash0 OpenTelemetry distribution for Node.js](https://github.com/dash0hq/opentelemetry-js-distribution) to collect tracing data from all Node.js workloads. For JVMs, the same is achieved by setting (or appending to) the `JAVA_TOOL_OPTIONS` environment variable, namely adding a `-javaagent`). The operator also sets `OTEL_JAVAAGENT_CONFIGURATION_FILE` to a defaults file in the instrumentation image, which makes the OpenTelemetry Java agent use the propagators `tracecontext,baggage,xray` unless `OTEL_PROPAGATORS` or `-Dotel.propagators` is set (see [`spec.instrumentWorkloads.traceContext.propagators`](configuration.md#monitoringresource.spec.instrumentWorkloads.traceContext.propagators)). For .NET or other CLR-based workloads, `DOTNET_STARTUP_HOOKS` and `CORECLR_PROFILER` are used to add the [Dash0 OpenTelemetry distribution for .NET](https://github.com/dash0hq/opentelemetry-dotnet-distribution). For Python auto-instrumentation, the OpenTelemetry SDK is prepended to `PYTHONPATH`. For Ruby auto-instrumentation, `RUBYOPT` is set (or prepended to) so that Ruby requires the [Dash0 OpenTelemetry distribution for Ruby](https://github.com/dash0hq/opentelemetry-ruby-distribution) at startup, and `OTEL_RUBY_ADDITIONAL_GEM_PATH` points at the distribution's gems. (The auto-instrumentation for each runtime can be disabled via Helm, see [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster).)
 5. The OpenTelemetry injector also automatically improves Kubernetes-related resource attributes as follows: The operator sets the environment variables `OTEL_INJECTOR_K8S_NAMESPACE_NAME`, `OTEL_INJECTOR_K8S_POD_NAME`, `OTEL_INJECTOR_K8S_POD_UID` and `OTEL_INJECTOR_K8S_CONTAINER_NAME` on workloads. The OpenTelemetry injector binary picks these values up and uses them to populate the resource attributes `k8s.namespace.name`, `k8s.pod.name`, `k8s.pod.uid` and `k8s.container.name` via the `OTEL_RESOURCE_ATTRIBUTES` environment variable. If `OTEL_RESOURCE_ATTRIBUTES` is already set on the process, the key-value pairs for these attributes are appended to the existing value of `OTEL_RESOURCE_ATTRIBUTES`. If `OTEL_RESOURCE_ATTRIBUTES` was not set on the process, the OpenTelemetry injector will add `OTEL_RESOURCE_ATTRIBUTES` as a new environment variable.

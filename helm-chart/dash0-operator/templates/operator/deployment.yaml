@@ -333,6 +333,12 @@ spec:
         - name: DASH0_INSTRUMENTATION_DEBUG
           value: {{ .Values.operator.instrumentation.debug | toString | quote }}
         {{- end }}
+        - name: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableDotnetAutoInstrumentation | toString | quote }}
+        - name: DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableJvmAutoInstrumentation | toString | quote }}
+        - name: DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableNodeJsAutoInstrumentation | toString | quote }}
         - name: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
           value: {{ .Values.operator.instrumentation.enablePythonAutoInstrumentation | toString | quote }}
         - name: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION

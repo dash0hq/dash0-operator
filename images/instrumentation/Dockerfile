@@ -19,6 +19,11 @@ RUN . /tmp/opentelemetry-injector-version && \
   wget -q -O /libotelinject.so "https://github.com/open-telemetry/opentelemetry-injector/releases/download/${OPENTELEMETRY_INJECTOR_VERSION:?}/${injector_binary}" && \
   echo "${expected_sha256}  /libotelinject.so" | sha256sum -c -
 
+# generate one injector configuration file per combination of runtimes disabled cluster-wide
+FROM alpine:3.24.4 AS generate-injector-configs
+COPY opentelemetry-injector/injector-base.conf opentelemetry-injector/generate-injector-configs.sh /tmp/
+RUN /tmp/generate-injector-configs.sh /tmp/injector-base.conf /injector-configs
+
 # download OpenTelemetry Java agent
 FROM eclipse-temurin:25-jdk-noble AS build-jvm
 COPY jvm /dash0-instrumentation/jvm
@@ -160,10 +165,7 @@ COPY copy-instrumentation.sh /
 
 # copy artifacts (distros, injector binary) from the build stages to the final image
 COPY --from=download-injector-binary /libotelinject.so /dash0-instrumentation/injector/libotelinject.so
-COPY opentelemetry-injector/injector.conf /dash0-instrumentation/injector/injector.conf
-COPY opentelemetry-injector/injector-with-python.conf /dash0-instrumentation/injector/injector-with-python.conf
-COPY opentelemetry-injector/injector-with-ruby.conf /dash0-instrumentation/injector/injector-with-ruby.conf
-COPY opentelemetry-injector/injector-with-python-and-ruby.conf /dash0-instrumentation/injector/injector-with-python-and-ruby.conf
+COPY --from=generate-injector-configs /injector-configs/ /dash0-instrumentation/injector/
 COPY --from=build-dotnet /glibc /dash0-instrumentation/agents/dotnet/glibc
 COPY --from=build-dotnet /musl /dash0-instrumentation/agents/dotnet/musl
 COPY --from=build-jvm /dash0-instrumentation/jvm/build /dash0-instrumentation/agents/jvm

@@ -773,6 +773,20 @@ operator:
     # resource will be created by the Helm chart then.
     delivery: auto
 
+    # Auto-instrumentation is enabled for all supported runtimes by default. Set one of the following values to false
+    # to disable auto-instrumentation for that runtime in the whole cluster. Changing one of these values for an
+    # existing operator installation restarts all instrumented workloads in namespaces with
+    # instrumentWorkloads.mode=all.
+
+    # .NET auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableDotnetAutoInstrumentation: true
+
+    # JVM auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableJvmAutoInstrumentation: true
+
+    # Node.js auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableNodeJsAutoInstrumentation: true
+
     # Python auto-instrumentation is enabled by default. Set this to false to disable it.
     enablePythonAutoInstrumentation: true
 

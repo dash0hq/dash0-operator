@@ -189,29 +189,6 @@ func installNodeJsStatefulSet(namespace string) error {
 	)
 }
 
-//nolint:unparam
-func installPythonDeployment(namespace string) error {
-	return installTestAppWorkload(
-		runtimeTypePython,
-		workloadTypeDeployment,
-		namespace,
-		"",
-		nil,
-		nil,
-	)
-}
-
-func installRubyDeployment(namespace string) error {
-	return installTestAppWorkload(
-		runtimeTypeRuby,
-		workloadTypeDeployment,
-		namespace,
-		"",
-		nil,
-		nil,
-	)
-}
-
 // sendMetricToSignalControlCollector sends a gauge with the given name via OTLP/HTTP directly to the Signal Control
 // collector service, from a short-lived pod that runs the Node.js test app image.
 func sendMetricToSignalControlCollector(namespace string, metricName string) error {

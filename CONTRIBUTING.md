@@ -295,6 +295,13 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     `test-resources/customresources/dash0signaltometrics` to deploy a signal-to-metrics resource that will be
     synchronized to Dash0 via the Dash0 API. E.g. `DEPLOY_SIGNAL_TO_METRICS=spans` will deploy `spans.yaml`.
     This defaults to being empty, which means no resource will be deployed.
+    * `ENABLE_DOTNET_AUTO_INSTRUMENTATION`: Set this to "false" to disable .NET auto-instrumentation. This corresponds
+      to the Helm setting `operator.instrumentation.enableDotnetAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_JVM_AUTO_INSTRUMENTATION`: Set this to "false" to disable JVM auto-instrumentation. This corresponds to
+      the Helm setting `operator.instrumentation.enableJvmAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_NODEJS_AUTO_INSTRUMENTATION`: Set this to "false" to disable Node.js auto-instrumentation. This
+      corresponds to the Helm setting `operator.instrumentation.enableNodeJsAutoInstrumentation=false`. This defaults
+      to "true".
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
       corresponds to the Helm setting `operator.instrumentation.enablePythonAutoInstrumentation=false`. This defaults
       to "true".

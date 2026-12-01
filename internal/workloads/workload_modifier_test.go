@@ -44,8 +44,7 @@ var (
 		dash0v1alpha1.InstrumentationDeliveryInitContainer,
 		nil,
 		false,
-		false,
-		false,
+		nil,
 		true,
 		true,
 	)
@@ -58,8 +57,7 @@ var (
 		dash0v1alpha1.InstrumentationDeliveryImageVolume,
 		nil,
 		false,
-		false,
-		false,
+		nil,
 		true,
 		true,
 	)
@@ -72,18 +70,16 @@ var (
 		dash0v1alpha1.InstrumentationDeliveryInitContainer,
 		nil,
 		false,
-		false,
-		false,
+		nil,
 		true,
 		true,
 	)
 )
 
-// clusterInstrumentationConfigWithOptIns creates a cluster instrumentation config with the given auto-instrumentation
-// opt-ins, all other settings are defaults.
-func clusterInstrumentationConfigWithOptIns(
-	enablePythonAutoInstrumentation bool,
-	enableRubyAutoInstrumentation bool,
+// clusterInstrumentationConfigWithDisabledRuntimes creates a cluster instrumentation config with auto-instrumentation
+// disabled for the given runtimes, all other settings are defaults.
+func clusterInstrumentationConfigWithDisabledRuntimes(
+	disabledRuntimes ...util.AutoInstrumentationRuntime,
 ) *util.ClusterInstrumentationConfig {
 	return util.NewClusterInstrumentationConfig(
 		TestImages,
@@ -93,8 +89,7 @@ func clusterInstrumentationConfigWithOptIns(
 		dash0v1alpha1.InstrumentationDeliveryInitContainer,
 		nil,
 		false,
-		enablePythonAutoInstrumentation,
-		enableRubyAutoInstrumentation,
+		disabledRuntimes,
 		true,
 		true,
 	)
@@ -167,8 +162,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 						dash0v1alpha1.InstrumentationDeliveryInitContainer,
 						nil,
 						false,
-						false,
-						false,
+						nil,
 						true,
 						true,
 					),
@@ -500,8 +494,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				dash0v1alpha1.InstrumentationDeliveryInitContainer,
 				nil,
 				false,
-				false,
-				false,
+				nil,
 				true,
 				true,
 			)
@@ -988,8 +981,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				dash0v1alpha1.InstrumentationDeliveryInitContainer,
 				nil,
 				false,
-				false,
-				false,
+				nil,
 				true,
 				true,
 			)
@@ -1019,8 +1011,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				dash0v1alpha1.InstrumentationDeliveryInitContainer,
 				nil,
 				false,
-				false,
-				false,
+				nil,
 				true,
 				true,
 			)
@@ -3635,15 +3626,24 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			}),
 		)
 
-		type autoInstrumentationOptInTest struct {
+		type disabledRuntimesTest struct {
 			existingEnvVars                       []corev1.EnvVar
 			clusterInstrumentationConfig          *util.ClusterInstrumentationConfig
 			expectedPreInstrumentationCheckResult bool
-			expectedEnvVars                       map[string]*EnvVarExpectation
+			expectedConfigFile                    string
 		}
 
-		DescribeTable("should update the injector config file for the runtime auto-instrumentation opt-ins",
-			func(testConfig autoInstrumentationOptInTest) {
+		const (
+			injectorConfigFileWithoutJvm               = "/__otel_auto_instrumentation/injector/injector-without-jvm.conf"
+			injectorConfigFileWithoutPython            = "/__otel_auto_instrumentation/injector/injector-without-python.conf"
+			injectorConfigFileWithoutPythonAndRuby     = "/__otel_auto_instrumentation/injector/injector-without-python-ruby.conf"
+			injectorConfigFileWithoutDotnetJvmNodeJs   = "/__otel_auto_instrumentation/injector/injector-without-dotnet-jvm-nodejs.conf"
+			legacyInjectorConfigFilePythonAndRuby      = "/__otel_auto_instrumentation/injector/injector-with-python-and-ruby.conf"
+			legacyInjectorConfigFilePythonRubyDisabled = "/__otel_auto_instrumentation/injector/injector.conf"
+		)
+
+		DescribeTable("should update the injector config file for the runtimes disabled cluster-wide",
+			func(testConfig disabledRuntimesTest) {
 				container := &corev1.Container{}
 				if testConfig.existingEnvVars != nil {
 					container.Env = testConfig.existingEnvVars
@@ -3665,54 +3665,109 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					&metav1.ObjectMeta{},
 				)
 
-				envVars := container.Env
-				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
+				VerifyEnvVarsFromMap(map[string]*EnvVarExpectation{
+					envVarOtelInjectorConfigFileName: {Value: testConfig.expectedConfigFile},
+				}, container.Env)
 			},
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector-with-python.conf when enabling Python auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, false),
+			Entry("should set injector.conf if the env var does not exist and all runtimes are enabled", disabledRuntimesTest{
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
 				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonEnabledValue},
-				},
+				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
 			}),
-			Entry("should do nothing if Python auto-instrumentation is already enabled for the container", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFilePythonEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, false),
-				expectedPreInstrumentationCheckResult: false,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonEnabledValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector.conf when disabling Python auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFilePythonEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, false),
+			Entry("should set injector-without-python.conf if the env var does not exist and Python is disabled", disabledRuntimesTest{
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimePython),
 				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
-				},
+				expectedConfigFile:                    injectorConfigFileWithoutPython,
 			}),
-			Entry("should do nothing if Python auto-instrumentation is already disabled for the container", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, false),
+			Entry("should set injector.conf if the existing env var is empty", disabledRuntimesTest{
+				existingEnvVars:                       []corev1.EnvVar{{Name: envVarOtelInjectorConfigFileName, Value: ""}},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
+			}),
+			Entry("should do nothing if all runtimes are enabled and the container already uses injector.conf", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
+				},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
 				expectedPreInstrumentationCheckResult: false,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
-				},
+				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
 			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector-with-python.conf if the existing env var uses ValueFrom", autoInstrumentationOptInTest{
+			Entry("should change to injector-without-jvm.conf when disabling JVM auto-instrumentation", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
+				},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    injectorConfigFileWithoutJvm,
+			}),
+			Entry("should do nothing if JVM auto-instrumentation is already disabled for the container", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutJvm},
+				},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+				expectedPreInstrumentationCheckResult: false,
+				expectedConfigFile:                    injectorConfigFileWithoutJvm,
+			}),
+			Entry("should change to injector.conf when enabling JVM auto-instrumentation again", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutJvm},
+				},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
+			}),
+			Entry("should list the disabled runtimes in alphabetical order", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
+				},
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
+					util.AutoInstrumentationRuntimeNodeJs,
+					util.AutoInstrumentationRuntimeDotnet,
+					util.AutoInstrumentationRuntimeJvm,
+				),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    injectorConfigFileWithoutDotnetJvmNodeJs,
+			}),
+			Entry("should list a runtime that is disabled twice only once", disabledRuntimesTest{
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
+					util.AutoInstrumentationRuntimeJvm,
+					util.AutoInstrumentationRuntimeJvm,
+				),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    injectorConfigFileWithoutJvm,
+			}),
+			Entry("should change to injector-without-python-ruby.conf when additionally disabling Ruby", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutPython},
+				},
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
+					util.AutoInstrumentationRuntimePython,
+					util.AutoInstrumentationRuntimeRuby,
+				),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    injectorConfigFileWithoutPythonAndRuby,
+			}),
+			Entry("should replace the legacy injector-with-python-and-ruby.conf", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: legacyInjectorConfigFilePythonAndRuby},
+				},
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
+			}),
+			Entry("should replace the legacy injector.conf that disabled Python and Ruby", disabledRuntimesTest{
+				existingEnvVars: []corev1.EnvVar{
+					{Name: envVarOtelInjectorConfigFileName, Value: legacyInjectorConfigFilePythonRubyDisabled},
+				},
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
+					util.AutoInstrumentationRuntimePython,
+					util.AutoInstrumentationRuntimeRuby,
+				),
+				expectedPreInstrumentationCheckResult: true,
+				expectedConfigFile:                    injectorConfigFileWithoutPythonAndRuby,
+			}),
+			Entry("should replace an existing env var that uses ValueFrom", disabledRuntimesTest{
 				existingEnvVars: []corev1.EnvVar{{
 					Name: envVarOtelInjectorConfigFileName,
 					ValueFrom: &corev1.EnvVarSource{
@@ -3721,121 +3776,9 @@ var _ = Describe("Dash0 Workload Modification", func() {
 						},
 					},
 				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, false),
+				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
 				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonEnabledValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector.conf if the existing env var uses ValueFrom", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name: envVarOtelInjectorConfigFileName,
-					ValueFrom: &corev1.EnvVarSource{
-						FieldRef: &corev1.ObjectFieldSelector{
-							FieldPath: "whatever",
-						},
-					},
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, false),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
-				},
-			}),
-			Entry("should set OTEL_INJECTOR_CONFIG_FILE to injector-with-python.conf if the env var does not exist", autoInstrumentationOptInTest{
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, false),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonEnabledValue},
-				},
-			}),
-			Entry("should set OTEL_INJECTOR_CONFIG_FILE to injector.conf if the existing env var is empty", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: "",
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, false),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector-with-ruby.conf when enabling Ruby auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, true),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileRubyEnabledValue},
-				},
-			}),
-			Entry("should do nothing if Ruby auto-instrumentation is already enabled for the container", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileRubyEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, true),
-				expectedPreInstrumentationCheckResult: false,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileRubyEnabledValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector.conf when disabling Ruby auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileRubyEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, false),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
-				},
-			}),
-			Entry("should set OTEL_INJECTOR_CONFIG_FILE to injector-with-python-and-ruby.conf when enabling both Python and Ruby auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFileValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, true),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonAndRubyEnabledValue},
-				},
-			}),
-			Entry("should do nothing if both Python and Ruby auto-instrumentation are already enabled for the container", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFilePythonAndRubyEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, true),
-				expectedPreInstrumentationCheckResult: false,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonAndRubyEnabledValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE from injector-with-python.conf to injector-with-python-and-ruby.conf when additionally enabling Ruby auto-instrumentation", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFilePythonEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(true, true),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFilePythonAndRubyEnabledValue},
-				},
-			}),
-			Entry("should change OTEL_INJECTOR_CONFIG_FILE to injector-with-ruby.conf when disabling Python auto-instrumentation while Ruby auto-instrumentation stays enabled", autoInstrumentationOptInTest{
-				existingEnvVars: []corev1.EnvVar{{
-					Name:  envVarOtelInjectorConfigFileName,
-					Value: envVarOtelInjectorConfigFilePythonAndRubyEnabledValue,
-				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithOptIns(false, true),
-				expectedPreInstrumentationCheckResult: true,
-				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileRubyEnabledValue},
-				},
+				expectedConfigFile:                    injectorConfigFileWithoutJvm,
 			}),
 		)
 

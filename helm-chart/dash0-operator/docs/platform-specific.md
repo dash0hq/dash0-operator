@@ -296,6 +296,7 @@ Environment variable definitions in pod spec templates are the most likely sourc
 * `LD_PRELOAD`
 * `DASH0_NODE_IP`
 * `DASH0_OTEL_COLLECTOR_BASE_URL`
+* `OTEL_INJECTOR_CONFIG_FILE`
 * `OTEL_INJECTOR_K8S_NAMESPACE_NAME`
 * `OTEL_INJECTOR_K8S_POD_NAME`
 * `OTEL_INJECTOR_K8S_POD_UID`

@@ -5,6 +5,7 @@ package util
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -274,6 +275,18 @@ type PossibleCollectorUrls struct {
 	ServiceBaseUrl   string
 }
 
+// AutoInstrumentationRuntime is a runtime the OpenTelemetry injector can auto-instrument, named as in the injector's
+// auto_instrumentation_disabled setting.
+type AutoInstrumentationRuntime string
+
+const (
+	AutoInstrumentationRuntimeDotnet AutoInstrumentationRuntime = "dotnet"
+	AutoInstrumentationRuntimeJvm    AutoInstrumentationRuntime = "jvm"
+	AutoInstrumentationRuntimeNodeJs AutoInstrumentationRuntime = "nodejs"
+	AutoInstrumentationRuntimePython AutoInstrumentationRuntime = "python"
+	AutoInstrumentationRuntimeRuby   AutoInstrumentationRuntime = "ruby"
+)
+
 // ClusterInstrumentationConfig holds configuration values relevant for instrumenting workloads which apply to the whole
 // cluster, e.g. settings from the helm chart or the operator configuration resource.
 type ClusterInstrumentationConfig struct {
@@ -302,11 +315,14 @@ type ClusterInstrumentationConfig struct {
 	// precedence over ExtraConfig.InstrumentationInitContainerResources.
 	instrumentationInitContainerResources atomic.Pointer[corev1.ResourceRequirements]
 
-	InstrumentationDelays           *DelayConfig
-	InstrumentationDebug            bool
-	EnablePythonAutoInstrumentation bool
-	EnableRubyAutoInstrumentation   bool
-	IsOpenShift                     bool
+	InstrumentationDelays *DelayConfig
+	InstrumentationDebug  bool
+	IsOpenShift           bool
+
+	// DisabledAutoInstrumentationRuntimes lists the runtimes for which auto-instrumentation has been disabled
+	// cluster-wide via the Helm values operator.instrumentation.enable*AutoInstrumentation, sorted alphabetically and
+	// without duplicates. It is empty if auto-instrumentation is enabled for all runtimes.
+	DisabledAutoInstrumentationRuntimes []AutoInstrumentationRuntime
 
 	// TelemetryCollectionEnabledViaHelm is false if telemetry collection has been disabled via the Helm value
 	// operator.telemetryCollectionEnabled=false. This also disables workload instrumentation, that is,
@@ -340,21 +356,19 @@ func NewClusterInstrumentationConfig(
 	requestedInstrumentationDelivery dash0v1alpha1.InstrumentationDelivery,
 	instrumentationDelays *DelayConfig,
 	instrumentationDebug bool,
-	enablePythonAutoInstrumentation bool,
-	enableRubyAutoInstrumentation bool,
+	disabledAutoInstrumentationRuntimes []AutoInstrumentationRuntime,
 	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
 ) *ClusterInstrumentationConfig {
 	c := &ClusterInstrumentationConfig{
-		Images:                            images,
-		PossibleCollectorUrls:             possibleCollectorUrls,
-		OTelCollectorBaseUrl:              oTelCollectorBaseUrl,
-		InstrumentationDelays:             instrumentationDelays,
-		InstrumentationDebug:              instrumentationDebug,
-		EnablePythonAutoInstrumentation:   enablePythonAutoInstrumentation,
-		EnableRubyAutoInstrumentation:     enableRubyAutoInstrumentation,
-		TelemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
-		InstrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
+		Images:                              images,
+		PossibleCollectorUrls:               possibleCollectorUrls,
+		OTelCollectorBaseUrl:                oTelCollectorBaseUrl,
+		InstrumentationDelays:               instrumentationDelays,
+		InstrumentationDebug:                instrumentationDebug,
+		DisabledAutoInstrumentationRuntimes: slices.Compact(slices.Sorted(slices.Values(disabledAutoInstrumentationRuntimes))),
+		TelemetryCollectionEnabledViaHelm:   telemetryCollectionEnabledViaHelm,
+		InstrumentationEnabledViaHelm:       instrumentationEnabledViaHelm,
 	}
 	c.ExtraConfig.Store(&extraConfig)
 	c.requestedInstrumentationDelivery.Store(&requestedInstrumentationDelivery)

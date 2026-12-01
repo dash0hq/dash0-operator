@@ -45,8 +45,7 @@ var _ = Describe("instrumentation setup", func() {
 			dash0v1alpha1.InstrumentationDeliveryInitContainer,
 			nil,
 			false,
-			false,
-			false,
+			nil,
 			true,
 			instrumentationEnabledViaHelm,
 		)

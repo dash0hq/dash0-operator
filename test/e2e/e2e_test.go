@@ -4064,7 +4064,6 @@ spec:
 			})
 		})
 
-		//nolint:dupl
 		Describe("with Python auto-instrumentation disabled", func() {
 			BeforeAll(func() {
 				By("deploying the Dash0 operator")
@@ -4092,46 +4091,11 @@ spec:
 			})
 
 			It("should not instrument Python if Python auto-instrumentation is disabled", func() {
-				testId := generateNewTestId(runtimeTypePython, workloadTypeDeployment)
-				query := fmt.Sprintf("id=%s", testId)
-				By("installing the Python deployment")
-				Expect(installPythonDeployment(applicationUnderTestNamespace)).To(Succeed())
-
-				By("waiting for the Python deployment to get modified (polling its labels and events to check)")
-				Eventually(func(g Gomega) {
-					verifyLabels(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypePython,
-						workloadTypeDeployment,
-						true,
-						images,
-						"webhook",
-					)
-					verifySuccessfulInstrumentationEvent(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypePython,
-						workloadTypeDeployment,
-						"webhook",
-					)
-				}, labelChangeTimeout, pollingInterval).Should(Succeed())
-
-				waitForApplicationToBecomeResponsive(
+				installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+					applicationUnderTestNamespace,
 					runtimeTypePython,
-					workloadTypeDeployment,
-					testEndpoint,
-					query,
+					images,
 				)
-				secondsToCheckForSpans := 20
-				By(
-					fmt.Sprintf("verifying that no spans are produced (checking for %d seconds)",
-						secondsToCheckForSpans,
-					))
-				timestampLowerBound := time.Now()
-				Consistently(func(g Gomega) {
-					verifyNoSpans(g, runtimeTypePython, workloadTypeDeployment, testEndpoint, query, timestampLowerBound)
-				}, time.Duration(secondsToCheckForSpans)*time.Second, 1*time.Second).Should(Succeed())
 			})
 		})
 
@@ -4208,7 +4172,6 @@ spec:
 			})
 		})
 
-		//nolint:dupl
 		Describe("with Ruby auto-instrumentation disabled", func() {
 			BeforeAll(func() {
 				By("deploying the Dash0 operator")
@@ -4236,46 +4199,74 @@ spec:
 			})
 
 			It("should not instrument Ruby if Ruby auto-instrumentation is disabled", func() {
-				testId := generateNewTestId(runtimeTypeRuby, workloadTypeDeployment)
-				query := fmt.Sprintf("id=%s", testId)
-				By("installing the Ruby deployment")
-				Expect(installRubyDeployment(applicationUnderTestNamespace)).To(Succeed())
-
-				By("waiting for the Ruby deployment to get modified (polling its labels and events to check)")
-				Eventually(func(g Gomega) {
-					verifyLabels(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypeRuby,
-						workloadTypeDeployment,
-						true,
-						images,
-						"webhook",
-					)
-					verifySuccessfulInstrumentationEvent(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypeRuby,
-						workloadTypeDeployment,
-						"webhook",
-					)
-				}, labelChangeTimeout, pollingInterval).Should(Succeed())
-
-				waitForApplicationToBecomeResponsive(
+				installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+					applicationUnderTestNamespace,
 					runtimeTypeRuby,
-					workloadTypeDeployment,
-					testEndpoint,
-					query,
+					images,
 				)
-				secondsToCheckForSpans := 20
-				By(
-					fmt.Sprintf("verifying that no spans are produced (checking for %d seconds)",
-						secondsToCheckForSpans,
-					))
-				timestampLowerBound := time.Now()
-				Consistently(func(g Gomega) {
-					verifyNoSpans(g, runtimeTypeRuby, workloadTypeDeployment, testEndpoint, query, timestampLowerBound)
-				}, time.Duration(secondsToCheckForSpans)*time.Second, 1*time.Second).Should(Succeed())
+			})
+		})
+
+		Describe("with .NET, JVM and Node.js auto-instrumentation disabled", func() {
+			BeforeAll(func() {
+				By("deploying the Dash0 operator")
+				deployOperatorWithDefaultAutoOperationConfiguration(
+					operatorNamespace,
+					operatorHelmChart,
+					operatorHelmChartUrl,
+					"",
+					&images,
+					true,
+					map[string]string{
+						"operator.instrumentation.enableDotnetAutoInstrumentation": "false",
+						"operator.instrumentation.enableJvmAutoInstrumentation":    "false",
+						"operator.instrumentation.enableNodeJsAutoInstrumentation": "false",
+					},
+				)
+				deployDash0MonitoringResourceWithRetry(
+					applicationUnderTestNamespace,
+					dash0MonitoringValuesDefault,
+					operatorNamespace,
+				)
+			})
+
+			AfterAll(func() {
+				undeployDash0MonitoringResource(applicationUnderTestNamespace)
+				undeployOperator(operatorNamespace)
+			})
+
+			DescribeTable("should not instrument a runtime for which auto-instrumentation is disabled",
+				func(runtime runtimeType) {
+					installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+						applicationUnderTestNamespace,
+						runtime,
+						images,
+					)
+				},
+				Entry("should not instrument .NET", runtimeTypeDotnet),
+				Entry("should not instrument the JVM", runtimeTypeJvm),
+				Entry("should not instrument Node.js", runtimeTypeNodeJs),
+			)
+
+			It("should still instrument runtimes for which auto-instrumentation is enabled", func() {
+				testId := generateNewTestId(runtimeTypePython, workloadTypeDeployment)
+				By("installing the Python deployment")
+				Expect(installTestAppWorkload(
+					runtimeTypePython,
+					workloadTypeDeployment,
+					applicationUnderTestNamespace,
+					testId,
+					nil,
+					nil,
+				)).To(Succeed())
+				verifyThatWorkloadHasBeenInstrumented(
+					applicationUnderTestNamespace,
+					runtimeTypePython,
+					workloadTypeDeployment,
+					testId,
+					images,
+					"webhook",
+				)
 			})
 		})
 

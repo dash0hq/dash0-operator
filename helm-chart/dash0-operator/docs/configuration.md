@@ -1200,6 +1200,17 @@ Set `DISALLOWED_LIB_PATH=google-protobuf` on the container to make the distribut
 instead; if that copy is outside the range the OTLP exporter supports, the distribution deactivates itself safely rather
 than break the application.
 
+### Disabling Auto-Instrumentation for a Runtime
+
+Auto-instrumentation is enabled for all [supported runtimes](../README.md#supported-runtimes) by default.
+To disable it for one or more runtimes in the whole cluster, set the matching Helm values to `false`:
+`operator.instrumentation.enableDotnetAutoInstrumentation`, `operator.instrumentation.enableJvmAutoInstrumentation`,
+`operator.instrumentation.enableNodeJsAutoInstrumentation`, `operator.instrumentation.enablePythonAutoInstrumentation`
+or `operator.instrumentation.enableRubyAutoInstrumentation`.
+See
+[Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster)
+for details.
+
 ### Using a Kubernetes Secret for the Dash0 Authorization Token
 
 If you want to provide the Dash0 authorization token via a Kubernetes secret instead of providing the token as a string,

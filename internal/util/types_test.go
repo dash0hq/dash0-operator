@@ -149,7 +149,7 @@ var _ = Describe("the cluster instrumentation config", func() {
 			extraConfig.InstrumentationInitContainerResources = extraConfigResources
 			return NewClusterInstrumentationConfig(
 				Images{}, PossibleCollectorUrls{}, "", extraConfig, dash0v1alpha1.InstrumentationDeliveryAuto,
-				nil, false, false, false, true, true,
+				nil, false, nil, true, true,
 			)
 		}
 
@@ -206,8 +206,7 @@ func newTestClusterInstrumentationConfig(
 		requestedInstrumentationDelivery,
 		nil,
 		false,
-		false,
-		false,
+		nil,
 		true,
 		true,
 	)
