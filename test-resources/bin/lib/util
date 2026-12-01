@@ -900,6 +900,15 @@ run_helm() {
     if [[ "${AUTO_MONITOR_NAMESPACES_ENABLED:-}" = "true" ]]; then
       helm_install_command+=" --set operator.autoMonitorNamespaces.enabled=true"
     fi
+    if [[ "${ENABLE_DOTNET_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableDotnetAutoInstrumentation=false"
+    fi
+    if [[ "${ENABLE_JVM_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableJvmAutoInstrumentation=false"
+    fi
+    if [[ "${ENABLE_NODEJS_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableNodeJsAutoInstrumentation=false"
+    fi
     if [[ "${ENABLE_PYTHON_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
       helm_install_command+=" --set operator.instrumentation.enablePythonAutoInstrumentation=false"
     fi

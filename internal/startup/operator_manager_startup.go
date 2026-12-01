@@ -136,8 +136,7 @@ type environmentVariables struct {
 	kubeletStatsAutoDetectEndpoint              bool
 	kubeletStatsReceiverConfig                  *util.KubeletStatsReceiverConfig
 	instrumentationDebug                        bool
-	enablePythonAutoInstrumentation             bool
-	enableRubyAutoInstrumentation               bool
+	disabledAutoInstrumentationRuntimes         []util.AutoInstrumentationRuntime
 	debugVerbosityDetailed                      bool
 	disableCollectorResourceWatches             bool
 	enablePprofExtension                        bool
@@ -271,6 +270,9 @@ const (
 
 	developmentModeEnvVarName                        = "DASH0_DEVELOPMENT_MODE"
 	instrumentationDebugEnvVarName                   = "DASH0_INSTRUMENTATION_DEBUG"
+	enableDotnetAutoInstrumentationEnvVarName        = "DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION"
+	enableJvmAutoInstrumentationEnvVarName           = "DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION"
+	enableNodeJsAutoInstrumentationEnvVarName        = "DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION"
 	enablePythonAutoInstrumentationEnvVarName        = "DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION"
 	enableRubyAutoInstrumentationEnvVarName          = "DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION"
 	disableCollectorResourceWatchesEnvVarName        = "DASH0_DISABLE_COLLECTOR_RESOURCE_WATCHES"
@@ -1122,10 +1124,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	}
 
 	instrumentationDebug := readBooleanEnvVar(instrumentationDebugEnvVarName)
-	enablePythonAutoInstrumentation :=
-		readOptionalBoolFromEnvironmentVariable(enablePythonAutoInstrumentationEnvVarName, true)
-	enableRubyAutoInstrumentation :=
-		readOptionalBoolFromEnvironmentVariable(enableRubyAutoInstrumentationEnvVarName, true)
+	disabledAutoInstrumentationRuntimes := readDisabledAutoInstrumentationRuntimes()
 
 	debugVerbosityDetailed := readBooleanEnvVar(debugVerbosityDetailedEnvVarName)
 
@@ -1243,8 +1242,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		kubeletStatsAutoDetectEndpoint:              kubeletStatsAutoDetectEndpoint,
 		kubeletStatsReceiverConfig:                  kubeletStatsReceiverConfig,
 		instrumentationDebug:                        instrumentationDebug,
-		enablePythonAutoInstrumentation:             enablePythonAutoInstrumentation,
-		enableRubyAutoInstrumentation:               enableRubyAutoInstrumentation,
+		disabledAutoInstrumentationRuntimes:         disabledAutoInstrumentationRuntimes,
 		debugVerbosityDetailed:                      debugVerbosityDetailed,
 		disableCollectorResourceWatches:             disableCollectorResourceWatches,
 		enablePprofExtension:                        enablePprofExtension,
@@ -1352,6 +1350,28 @@ func readOptionalBoolFromEnvironmentVariable(envVarName string, defaultValue boo
 		return defaultValue
 	}
 	return strings.ToLower(raw) == envVarValueTrue
+}
+
+// readDisabledAutoInstrumentationRuntimes returns the runtimes for which auto-instrumentation has been disabled via the
+// environment variables DASH0_ENABLE_<RUNTIME>_AUTO_INSTRUMENTATION. Auto-instrumentation is enabled for a runtime if
+// its environment variable is unset.
+func readDisabledAutoInstrumentationRuntimes() []util.AutoInstrumentationRuntime {
+	var disabledRuntimes []util.AutoInstrumentationRuntime
+	for _, runtimeEnvVar := range []struct {
+		runtime    util.AutoInstrumentationRuntime
+		envVarName string
+	}{
+		{util.AutoInstrumentationRuntimeDotnet, enableDotnetAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeJvm, enableJvmAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeNodeJs, enableNodeJsAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimePython, enablePythonAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeRuby, enableRubyAutoInstrumentationEnvVarName},
+	} {
+		if !readOptionalBoolFromEnvironmentVariable(runtimeEnvVar.envVarName, true) {
+			disabledRuntimes = append(disabledRuntimes, runtimeEnvVar.runtime)
+		}
+	}
+	return disabledRuntimes
 }
 
 // readOptionalDurationFromEnvironmentVariable reads a Go duration string (as understood by time.ParseDuration, e.g.
@@ -1890,10 +1910,8 @@ func startOperatorManager(
 		envVars.compressConfigMaps,
 		"instrumentation debug",
 		envVars.instrumentationDebug,
-		"Python auto-instrumentation enabled",
-		envVars.enablePythonAutoInstrumentation,
-		"Ruby auto-instrumentation enabled",
-		envVars.enableRubyAutoInstrumentation,
+		"runtimes with auto-instrumentation disabled",
+		envVars.disabledAutoInstrumentationRuntimes,
 		"watch collector resources",
 		!envVars.disableCollectorResourceWatches,
 		"Kubernetes API server version",
@@ -2044,8 +2062,7 @@ func startDash0Controllers(
 		cliArgs.operatorConfigurationInstrumentationDelivery,
 		cliArgs.instrumentationDelays,
 		envVars.instrumentationDebug,
-		envVars.enablePythonAutoInstrumentation,
-		envVars.enableRubyAutoInstrumentation,
+		envVars.disabledAutoInstrumentationRuntimes,
 		cliArgs.telemetryCollectionEnabled,
 		cliArgs.instrumentationEnabled,
 	)

@@ -246,6 +246,9 @@ OLM restarts the operator manager when the `Subscription` changes, and keeps the
 | `operator.instrumentation.delayAfterEachWorkloadMillis`                                                                                       | `DASH0_INSTRUMENTATION_DELAY_AFTER_EACH_WORKLOAD_MILLIS`                                                                                                                   |
 | `operator.instrumentation.delayAfterEachNamespaceMillis`                                                                                      | `DASH0_INSTRUMENTATION_DELAY_AFTER_EACH_NAMESPACE_MILLIS`                                                                                                                  |
 | `operator.instrumentation.debug`                                                                                                              | `DASH0_INSTRUMENTATION_DEBUG`                                                                                                                                              |
+| `operator.instrumentation.enableDotnetAutoInstrumentation`                                                                                    | `DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION`                                                                                                                                 |
+| `operator.instrumentation.enableJvmAutoInstrumentation`                                                                                       | `DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION`                                                                                                                                    |
+| `operator.instrumentation.enableNodeJsAutoInstrumentation`                                                                                    | `DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION`                                                                                                                                 |
 | `operator.instrumentation.enablePythonAutoInstrumentation`                                                                                    | `DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION`                                                                                                                                 |
 | `operator.instrumentation.enableRubyAutoInstrumentation`                                                                                      | `DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION`                                                                                                                                   |
 | `operator.ebpfProfilerEnabled`                                                                                                                | `DASH0_EBPF_PROFILER_ENABLED`, see [Optional Features](#optional-features)                                                                                                 |
@@ -394,11 +397,11 @@ The following features are switched off by default and are switched on via the `
   The profiler runs as a privileged container, which the namespace label from
   [Creating the Operator Namespace](#creating-the-operator-namespace) allows.
 
-Python and Ruby auto-instrumentation are enabled by default.
-To disable them, set `DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION` or `DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION` to `false`
-in the `Subscription`, see
-[Python Auto-Instrumentation](../../helm-chart/dash0-operator/docs/configuration.md#python-auto-instrumentation) and
-[Ruby Auto-Instrumentation](../../helm-chart/dash0-operator/docs/configuration.md#ruby-auto-instrumentation).
+Auto-instrumentation is enabled for all supported runtimes by default.
+To disable it for one or more runtimes, set `DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION`, `DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION`,
+`DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION`, `DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION` or
+`DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION` to `false` in the `Subscription`, see
+[Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](../../helm-chart/dash0-operator/docs/auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster).
 
 Signal Control needs no setting in the `Subscription`. It is switched on by creating a `Dash0SignalControl` resource,
 see [Signal Control](../../helm-chart/dash0-operator/docs/signal-control-edge.md).

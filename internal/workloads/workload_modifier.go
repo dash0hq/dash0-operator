@@ -44,10 +44,8 @@ const (
 	envVarLdPreloadName                                                 = "LD_PRELOAD"
 	envVarLdPreloadValue                                                = "/__otel_auto_instrumentation/injector/libotelinject.so"
 	envVarOtelInjectorConfigFileName                                    = "OTEL_INJECTOR_CONFIG_FILE"
-	envVarOtelInjectorConfigFileValue                                   = "/__otel_auto_instrumentation/injector/injector.conf"
-	envVarOtelInjectorConfigFilePythonEnabledValue                      = "/__otel_auto_instrumentation/injector/injector-with-python.conf"
-	envVarOtelInjectorConfigFileRubyEnabledValue                        = "/__otel_auto_instrumentation/injector/injector-with-ruby.conf"
-	envVarOtelInjectorConfigFilePythonAndRubyEnabledValue               = "/__otel_auto_instrumentation/injector/injector-with-python-and-ruby.conf"
+	otelInjectorDirectory                                               = "/__otel_auto_instrumentation/injector"
+	envVarOtelInjectorConfigFileValue                                   = otelInjectorDirectory + "/injector.conf"
 	envVarOtelJavaagentConfigurationFileName                            = "OTEL_JAVAAGENT_CONFIGURATION_FILE"
 	envVarOtelJavaagentConfigurationFileValue                           = "/__otel_auto_instrumentation/agents/jvm/otel-javaagent-defaults.properties"
 	envVarOtelExporterOtlpEndpointName                                  = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -1368,20 +1366,19 @@ func captureSqlQueryParametersCanBeUpdatedForContainer(
 }
 
 // otelInjectorConfigFileFor returns the value for the OTEL_INJECTOR_CONFIG_FILE environment variable, that is, the
-// injector configuration file matching the runtimes that are enabled via opt-in. The instrumentation image ships one
-// configuration file per combination.
+// injector configuration file that disables auto-instrumentation for the runtimes that have been disabled cluster-wide.
+// The instrumentation image ships one configuration file per combination of disabled runtimes, see
+// images/instrumentation/opentelemetry-injector/generate-injector-configs.sh.
 func otelInjectorConfigFileFor(clusterInstrumentationConfig *util.ClusterInstrumentationConfig) string {
-	switch {
-	case clusterInstrumentationConfig.EnablePythonAutoInstrumentation &&
-		clusterInstrumentationConfig.EnableRubyAutoInstrumentation:
-		return envVarOtelInjectorConfigFilePythonAndRubyEnabledValue
-	case clusterInstrumentationConfig.EnablePythonAutoInstrumentation:
-		return envVarOtelInjectorConfigFilePythonEnabledValue
-	case clusterInstrumentationConfig.EnableRubyAutoInstrumentation:
-		return envVarOtelInjectorConfigFileRubyEnabledValue
-	default:
+	disabledRuntimes := clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes
+	if len(disabledRuntimes) == 0 {
 		return envVarOtelInjectorConfigFileValue
 	}
+	disabledRuntimeNames := make([]string, 0, len(disabledRuntimes))
+	for _, runtime := range disabledRuntimes {
+		disabledRuntimeNames = append(disabledRuntimeNames, string(runtime))
+	}
+	return fmt.Sprintf("%s/injector-without-%s.conf", otelInjectorDirectory, strings.Join(disabledRuntimeNames, "-"))
 }
 
 func otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(
