@@ -4181,15 +4181,17 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			To(Equal(expectedSignalControlMiB))
 	},
 		// memory_limiter soft limits: 500Mi -> 372 MiB, 1Gi -> 871 MiB, 2Gi -> 1742 MiB; the queues get 20% of it.
-		Entry("with the default memory limits", "500Mi", "500Mi", "1Gi", nil, false, 74, 174),
+		Entry("with the default memory limits", "500Mi", "500Mi", "1Gi", nil, false, 74, 74),
 		Entry("with the default queue capacity if the collectors have no memory limit", "", "", "", nil, false, 64, 64),
 		Entry("with the configured queue capacity", "500Mi", "500Mi", "1Gi", ptr.To(uint32(100)), false, 100, 100),
-		Entry("with the daemonset's queue capacity if it exceeds the Signal Control collector's",
-			"2Gi", "500Mi", "1Gi", nil, false, 348, 348),
-		Entry("with the deployment's queue capacity if it exceeds the Signal Control collector's",
-			"500Mi", "2Gi", "1Gi", nil, false, 74, 348),
-		Entry("with only the Signal Control collector's own queue capacity in SCE-only mode",
-			"2Gi", "2Gi", "1Gi", nil, true, 348, 174),
+		Entry("with the largest producer queue capacity for the Signal Control collector",
+			"500Mi", "1Gi", "2Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity if the daemonset's exceeds it",
+			"2Gi", "500Mi", "1Gi", nil, false, 348, 174),
+		Entry("with the Signal Control collector's own queue capacity if the deployment's exceeds it",
+			"500Mi", "2Gi", "1Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity in SCE-only mode",
+			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
 	)
 
 	DescribeTable("should keep the queues of exporters to other backends than Dash0 draining", func(
