@@ -34,19 +34,19 @@ Metering: the mark a dash0metering processor stamps is what settles Signal Contr
 enforcement on for an organization it is also what every Signal Control component requires before it acts.
 
 Processor order: every SC branch runs the Signal Control processors in the order Dash0 runs them: metering, the ingress
-filter, redaction, transform, dash0resource, then signal-to-metrics; RED metrics, operation naming, log enrichment and the
-egress filter follow in a post-filter pipeline. The one intended difference is the position of dash0resource: Dash0 runs
-it after the metric-deriving connectors, here it runs before them, because it stamps dash0.edge.origin and the connectors
-copy the resource of the telemetry they derive metrics from; without the marker Dash0 does not treat these metrics as
-processed on the edge. Running after transform, dash0resource also hashes the transformed resource.
+filter, redaction, transform, dash0resource, then signal-to-metrics; RED metrics, operation naming, log enrichment and
+the egress filter follow in a post-filter pipeline. The one intended difference is the position of dash0resource: Dash0
+runs it after the metric-deriving connectors, here it runs before them, because it stamps dash0.edge.origin and the
+connectors copy the resource of the telemetry they derive metrics from; without the marker Dash0 does not treat these
+metrics as processed on the edge. Running after transform, dash0resource also hashes the transformed resource.
 
-Filter stages: with the spam filter enabled, every SC branch runs dash0filter twice, as Dash0 does: with the ingress role
-before the components that derive metrics from the telemetry, and with the egress role after them. The ingress stage
-only applies positive filters (apply_positive_filters_only), so rules with a negative match or one on what log enrichment
-adds only take effect in the egress stage. Filters that only apply after the metrics are derived (postFilterOnly), such
-as the drop filters of signal-to-metrics rules with dropMatched, are skipped in the ingress stage as well. Metrics derive
-nothing, so their two stages run in one pipeline. signal_control_modes reports the two stages as pre-filter and
-post-filter.
+Filter stages: with the spam filter enabled, every SC branch runs dash0filter twice, as Dash0 does: with the ingress
+role before the components that derive metrics from the telemetry, and with the egress role after them. The ingress
+stage only applies positive filters (apply_positive_filters_only), so rules with a negative match or one on what log
+enrichment adds only take effect in the egress stage. Filters that only apply after the metrics are derived
+(postFilterOnly), such as the drop filters of signal-to-metrics rules with dropMatched, are skipped in the ingress stage
+as well. Metrics derive nothing, so their two stages run in one pipeline. signal_control_modes reports the two stages as
+pre-filter and post-filter.
 */}}
 {{- $scDefault := gt (len .Exporters.DefaultDash0Exporters) 0 -}}
 {{- $hasNamespacedDash0 := .Exporters.HasNamespacedDash0Exporters -}}
@@ -419,6 +419,7 @@ processors:
     signal_control_modes: true
     apply_positive_filters_only: true
     metric_recorder: dash0metricrecorder
+    default_dataset: {{ .SignalControl.Dataset }}
 {{- if .SignalControl.SpamFilterCacheExpiration }}
     cache_expiration: {{ .SignalControl.SpamFilterCacheExpiration }}
 {{- end }}
@@ -429,6 +430,7 @@ processors:
     signal_control_role: egress
     signal_control_modes: true
     metric_recorder: dash0metricrecorder
+    default_dataset: {{ .SignalControl.Dataset }}
 {{- if .SignalControl.SpamFilterCacheExpiration }}
     cache_expiration: {{ .SignalControl.SpamFilterCacheExpiration }}
 {{- end }}
@@ -444,6 +446,7 @@ processors:
     signal_control_modes: true
     apply_positive_filters_only: true
     metric_recorder: dash0metricrecorder/ns/{{ $ns }}/{{ $b.DatasetIndex }}
+    default_dataset: {{ $b.Dataset }}
 {{- if $.SignalControl.SpamFilterCacheExpiration }}
     cache_expiration: {{ $.SignalControl.SpamFilterCacheExpiration }}
 {{- end }}
@@ -454,6 +457,7 @@ processors:
     signal_control_role: egress
     signal_control_modes: true
     metric_recorder: dash0metricrecorder/ns/{{ $ns }}/{{ $b.DatasetIndex }}
+    default_dataset: {{ $b.Dataset }}
 {{- if $.SignalControl.SpamFilterCacheExpiration }}
     cache_expiration: {{ $.SignalControl.SpamFilterCacheExpiration }}
 {{- end }}
@@ -883,7 +887,8 @@ Dash0-Dataset header and the accountant sums what arrives, so a second delivery 
         {{- end }}
       processors:
         - resource/signal_control_attributes
-        {{- if or .SignalControl.SpamFilterEnabled .SignalControl.SignalToMetricsEnabled .SignalControl.TransformEnabled }}
+        {{- if or .SignalControl.SpamFilterEnabled .SignalControl.SignalToMetricsEnabled
+          .SignalControl.TransformEnabled }}
         - dash0metering
         {{- end }}
         {{- if .SignalControl.SpamFilterEnabled }}
@@ -941,7 +946,8 @@ Dash0-Dataset header and the accountant sums what arrives, so a second delivery 
         - routing/logs
       processors:
         - resource/signal_control_attributes/ns/{{ $ns }}/{{ $b.DatasetIndex }}
-        {{- if or $.SignalControl.SpamFilterEnabled $.SignalControl.SignalToMetricsEnabled $.SignalControl.TransformEnabled }}
+        {{- if or $.SignalControl.SpamFilterEnabled $.SignalControl.SignalToMetricsEnabled
+          $.SignalControl.TransformEnabled }}
         - dash0metering/ns/{{ $ns }}/{{ $b.DatasetIndex }}
         {{- end }}
         {{- if $.SignalControl.SpamFilterEnabled }}

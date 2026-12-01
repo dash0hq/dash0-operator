@@ -3092,11 +3092,13 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"signal_control_modes":        true,
 				"apply_positive_filters_only": true,
 				"metric_recorder":             "dash0metricrecorder",
+				"default_dataset":             "default",
 			}), "dash0filter/ingress should carry no tunables when none are set")
 			Expect(processors["dash0filter/egress"]).To(Equal(map[string]interface{}{
 				"signal_control_role":  "egress",
 				"signal_control_modes": true,
 				"metric_recorder":      "dash0metricrecorder",
+				"default_dataset":      "default",
 			}))
 			Expect(processors).ToNot(HaveKey("dash0filter"))
 
@@ -3280,9 +3282,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			// With a default Dash0 exporter and infrastructure metrics enabled the metric recorder is active, so
 			// dash0filter always carries the metric_recorder wiring even when no spam-filter tunables are set.
 			Expect(webFilter).To(HaveKeyWithValue("metric_recorder", "dash0metricrecorder"))
-			Expect(webFilter).To(HaveLen(4),
-				"dash0filter/ingress should carry only its role, signal_control_modes, apply_positive_filters_only and "+
-					"metric_recorder when no tunables set")
+			Expect(webFilter).To(HaveKeyWithValue("default_dataset", "default"))
+			Expect(webFilter).To(HaveLen(5),
+				"dash0filter/ingress should carry only its role, signal_control_modes, apply_positive_filters_only, "+
+					"metric_recorder and default_dataset when no tunables set")
 
 			extensions := collectorConfig["extensions"].(map[string]interface{})
 			Expect(extensions).To(HaveKey("dash0settingsonedgeextension"))
@@ -7607,11 +7610,13 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"signal_control_modes":        true,
 				"apply_positive_filters_only": true,
 				"metric_recorder":             "dash0metricrecorder/ns/" + b0,
+				"default_dataset":             "ds-a",
 			}))
 			Expect(processors["dash0filter/ns/"+b0+"/egress"]).To(Equal(map[string]interface{}{
 				"signal_control_role":  "egress",
 				"signal_control_modes": true,
 				"metric_recorder":      "dash0metricrecorder/ns/" + b0,
+				"default_dataset":      "ds-a",
 			}))
 
 			assertCollectorConfigStructurallyValid(collectorConfig, "deployment/ns-multi-dataset")
