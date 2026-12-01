@@ -317,6 +317,13 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when Signal Control is
       enabled.
       This defaults to being empty, which means no resource will be deployed.
+    * `ENABLE_DOTNET_AUTO_INSTRUMENTATION`: Set this to "false" to disable .NET auto-instrumentation. This corresponds
+      to the Helm setting `operator.instrumentation.enableDotnetAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_JVM_AUTO_INSTRUMENTATION`: Set this to "false" to disable JVM auto-instrumentation. This corresponds to
+      the Helm setting `operator.instrumentation.enableJvmAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_NODEJS_AUTO_INSTRUMENTATION`: Set this to "false" to disable Node.js auto-instrumentation. This
+      corresponds to the Helm setting `operator.instrumentation.enableNodeJsAutoInstrumentation=false`. This defaults
+      to "true".
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
       corresponds to the Helm setting `operator.instrumentation.enablePythonAutoInstrumentation=false`. This defaults
       to "true".

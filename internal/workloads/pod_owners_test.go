@@ -366,8 +366,7 @@ var _ = Describe("Modifying a pod with owners", func() {
 			dash0v1alpha1.InstrumentationDeliveryInitContainer,
 			nil,
 			false,
-			false,
-			false,
+			nil,
 			true,
 			true,
 		)
