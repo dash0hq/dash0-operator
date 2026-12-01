@@ -2162,6 +2162,19 @@ tests:
       - failedTemplate:
           errorMessage: "Error: operator.monitoringTemplate.spec.exports: Providing custom export settings in the monitoring template is not allowed, please remove the field."
 
+  - it: should disallow dash0Api in the monitoring template
+    set:
+      operator:
+        monitoringTemplate:
+          spec:
+            dash0Api:
+              - endpoint: https://api.example.com
+                authorization:
+                  token: token
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.dash0Api: Providing custom Dash0 API settings in the monitoring template is not allowed, please remove the field and use operator.dash0Export.apiEndpoint instead."
+
   - it: should disallow monitoringTemplate nested under autoMonitorNamespaces
     set:
       operator:
