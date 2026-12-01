@@ -524,6 +524,7 @@ var _ = Describe(
 					operatorManagerOnlyWarning    = "has a format that only the operator manager supports"
 					missingSlashError             = "Probably a slash is missing, use dns:///" + EndpointGrpcTest + " instead"
 					ignoredSkipVerifyWarning      = "sets insecureSkipVerify, which only the operator manager supports"
+					ignoredTlsWarning             = "has tls settings, which are not used for self-monitoring telemetry"
 					noWarning                     = ""
 					endpointWithUnsupportedScheme = "dns://dns-server/endpoint.backend.com:4317"
 				)
@@ -797,6 +798,36 @@ var _ = Describe(
 							Endpoint:           "HTTP://endpoint.backend.com:4318",
 							Encoding:           dash0common.Proto,
 							InsecureSkipVerify: new(true),
+						}},
+						noWarning,
+					),
+					Entry("gRPC, tls without scheme",
+						dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: EndpointGrpcTest,
+							Tls:      tlsWithCa(),
+						}},
+						ignoredTlsWarning,
+					),
+					Entry("gRPC, tls with http",
+						dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: "http://" + EndpointGrpcTest,
+							Tls:      tlsWithCa(),
+						}},
+						noWarning,
+					),
+					Entry("HTTP, tls with https",
+						dash0common.Export{Http: &dash0common.HttpConfiguration{
+							Endpoint: EndpointHttpTest,
+							Encoding: dash0common.Proto,
+							Tls:      tlsWithCa(),
+						}},
+						ignoredTlsWarning,
+					),
+					Entry("HTTP, tls with http",
+						dash0common.Export{Http: &dash0common.HttpConfiguration{
+							Endpoint: "http://endpoint.backend.com:4318",
+							Encoding: dash0common.Proto,
+							Tls:      tlsWithCa(),
 						}},
 						noWarning,
 					),
@@ -2387,3 +2418,11 @@ var _ = Describe("redacting the OTel SDK config for logging", func() {
 		Expect(redactOTelSdkConfigForLogging(nil)).To(BeNil())
 	})
 })
+
+func tlsWithCa() *dash0common.TlsConfiguration {
+	return &dash0common.TlsConfiguration{
+		Ca: &dash0common.CertificateSource{
+			ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+		},
+	}
+}

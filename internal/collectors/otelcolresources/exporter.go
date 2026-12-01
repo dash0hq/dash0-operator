@@ -5,6 +5,7 @@ package otelcolresources
 
 import (
 	"fmt"
+	"path"
 	"sort"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -25,12 +26,56 @@ type otlpExporter struct {
 	Encoding           string
 	Insecure           bool
 	InsecureSkipVerify bool
-	Keepalive          *dash0common.KeepaliveClientConfig
-	BalancerName       string
+	// Tls holds the certificate files of a gRPC or HTTP exporter that uses TLS and has tls settings, otherwise it is nil.
+	Tls          *exporterTls
+	Keepalive    *dash0common.KeepaliveClientConfig
+	BalancerName string
 	// Dataset is the Dash0 dataset this exporter targets. It is only meaningful for Dash0 exporters
 	// (IsDash0 == true); for generic gRPC/HTTP exporters it is empty. An empty value on a Dash0 exporter
 	// means no Dash0-Dataset header is sent; Signal Control treats it as the default dataset.
 	Dataset string
+}
+
+// exporterTls holds the certificate files of an exporter. Cert and Key are either both set or both nil.
+type exporterTls struct {
+	Ca   *exporterTlsFile
+	Cert *exporterTlsFile
+	Key  *exporterTlsFile
+}
+
+// exporterTlsFile links a file in the export TLS volume to the secret or config map key it is projected from. Exactly
+// one of SecretKeyRef and ConfigMapKeyRef is set. The collector configuration references the file via the environment
+// variable EnvVarName, which is only set in pods that mount the volume, so that pods which have been created before the
+// file was added load the configuration without the file instead of failing to start the exporter.
+type exporterTlsFile struct {
+	// Path is relative to exportTlsVolumeDir.
+	Path            string
+	EnvVarName      string
+	SecretKeyRef    *dash0common.SecretKeySelector
+	ConfigMapKeyRef *dash0common.ConfigMapKeySelector
+}
+
+func newExporterTlsFile(
+	filePath string,
+	secretKeyRef *dash0common.SecretKeySelector,
+	configMapKeyRef *dash0common.ConfigMapKeySelector,
+) *exporterTlsFile {
+	return &exporterTlsFile{
+		Path:            filePath,
+		EnvVarName:      exporters.TlsFileEnvVarName(filePath),
+		SecretKeyRef:    secretKeyRef,
+		ConfigMapKeyRef: configMapKeyRef,
+	}
+}
+
+func (t *exporterTls) files() []exporterTlsFile {
+	var files []exporterTlsFile
+	for _, file := range []*exporterTlsFile{t.Ca, t.Cert, t.Key} {
+		if file != nil {
+			files = append(files, *file)
+		}
+	}
+	return files
 }
 
 // IsDash0 reports whether this is a Dash0 exporter (as opposed to a generic gRPC/HTTP exporter). Only Dash0
@@ -222,6 +267,7 @@ func getNamespacedOtlpExporters(
 	logger logd.Logger,
 ) namespacedOtlpExporters {
 	nsExporters := make(map[string][]otlpExporter, len(allMonitoringResources))
+monitoringResources:
 	for _, monitoringResource := range allMonitoringResources {
 		if !monitoringResource.HasExportsConfigured() {
 			continue
@@ -234,7 +280,7 @@ func getNamespacedOtlpExporters(
 			if err != nil {
 				logger.ErrorTelemetryCollectionIssue(err, fmt.Sprintf("Custom exporters for namespace %s could not be applied. "+
 					"Default exporters will be used for this namespace.", ns))
-				break
+				continue monitoringResources
 			} else {
 				exporters = append(exporters, exp...)
 			}
@@ -369,6 +415,14 @@ func convertGrpcExporterToOtlpExporter(grpc *dash0common.GrpcConfiguration, name
 		setGrpcTlsFromPrefix(grpc.Endpoint, &grpcExporter)
 	}
 	setInsecureSkipVerify(grpc.Endpoint, grpc.InsecureSkipVerify, &grpcExporter)
+	// The collector uses TLS for a gRPC exporter with insecure: true as soon as it has a CA certificate, so the
+	// certificate files are only set for exporters that are supposed to use TLS. An http:// endpoint without an explicit
+	// insecure setting has been made insecure above, with an explicit insecure: false the collector uses TLS for it.
+	if !grpcExporter.Insecure {
+		if grpcExporter.Tls, err = convertTlsSettings(grpc.Tls, "grpc", nameSuffix); err != nil {
+			return nil, err
+		}
+	}
 	return &grpcExporter, nil
 }
 
@@ -392,12 +446,77 @@ func convertHttpExporterToOtlpExporter(http *dash0common.HttpConfiguration, name
 		Encoding:      encoding,
 	}
 	setInsecureSkipVerify(http.Endpoint, http.InsecureSkipVerify, &httpExporter)
+	if !hasNonTlsPrefix(http.Endpoint) {
+		if httpExporter.Tls, err = convertTlsSettings(http.Tls, "http", nameSuffix); err != nil {
+			return nil, err
+		}
+	}
 	return &httpExporter, nil
 }
 
 func setInsecureSkipVerify(endpoint string, insecureSkipVerify *bool, exporter *otlpExporter) {
 	if !hasNonTlsPrefix(endpoint) && pointers.ReadBoolPointerWithDefault(insecureSkipVerify, false) {
 		exporter.InsecureSkipVerify = true
+	}
+}
+
+// convertTlsSettings maps the tls settings of a gRPC or HTTP export to files in the export TLS volume. The protocol
+// ("grpc" or "http") and the exporter's nameSuffix make up a directory that is unique per exporter, since one export
+// can define both a gRPC and an HTTP exporter with the same nameSuffix.
+func convertTlsSettings(
+	tlsConfig *dash0common.TlsConfiguration,
+	protocol string,
+	nameSuffix string,
+) (*exporterTls, error) {
+	if tlsConfig == nil || (tlsConfig.Ca == nil && tlsConfig.Cert == nil && tlsConfig.Key == nil) {
+		return nil, nil
+	}
+	if (tlsConfig.Cert == nil) != (tlsConfig.Key == nil) {
+		return nil, fmt.Errorf("%s the tls settings of the %s export %s must provide cert and key together",
+			commonExportErrorPrefix, protocol, nameSuffix)
+	}
+	directory := path.Join(protocol, nameSuffix)
+	result := &exporterTls{}
+	var err error
+	if tlsConfig.Ca != nil {
+		if result.Ca, err = certificateFile(
+			tlsConfig.Ca, path.Join(directory, exportTlsCaFileName), "ca", nameSuffix,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if tlsConfig.Cert != nil {
+		if result.Cert, err = certificateFile(
+			tlsConfig.Cert, path.Join(directory, exportTlsCertFileName), "cert", nameSuffix,
+		); err != nil {
+			return nil, err
+		}
+		keyRef := tlsConfig.Key.SecretKeyRef
+		if keyRef == nil || keyRef.Name == "" || keyRef.Key == "" {
+			return nil, fmt.Errorf("%s tls.key of the export %s must reference a secret name and key",
+				commonExportErrorPrefix, nameSuffix)
+		}
+		result.Key = newExporterTlsFile(path.Join(directory, exportTlsKeyFileName), keyRef, nil)
+	}
+	return result, nil
+}
+
+func certificateFile(
+	source *dash0common.CertificateSource,
+	filePath string,
+	fieldName string,
+	nameSuffix string,
+) (*exporterTlsFile, error) {
+	secretKeyRef := source.SecretKeyRef
+	configMapKeyRef := source.ConfigMapKeyRef
+	switch {
+	case secretKeyRef != nil && configMapKeyRef == nil && secretKeyRef.Name != "" && secretKeyRef.Key != "":
+		return newExporterTlsFile(filePath, secretKeyRef, nil), nil
+	case configMapKeyRef != nil && secretKeyRef == nil && configMapKeyRef.Name != "" && configMapKeyRef.Key != "":
+		return newExporterTlsFile(filePath, nil, configMapKeyRef), nil
+	default:
+		return nil, fmt.Errorf("%s tls.%s of the export %s must reference exactly one secret or config map with name "+
+			"and key", commonExportErrorPrefix, fieldName, nameSuffix)
 	}
 }
 

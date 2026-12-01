@@ -188,6 +188,11 @@ type oTelColConfig struct {
 	// mTLS is disabled. It is added to the daemonset collector's pod template, so that the collector pods are restarted
 	// when the CA changes; the collector reloads the client certificate and key at runtime, but not the CA.
 	TargetAllocatorMtlsCaSha string
+	// ExportTlsCaSha is a hash of the CA certificates that the tls settings of the exporters reference, empty if there
+	// are none. It is added to the pod templates of the collector daemonset and the cluster metrics collector, which
+	// read the CA certificates only when they start or reload their configuration. The Signal Control collector only uses
+	// Dash0 exporters, which have no tls settings.
+	ExportTlsCaSha string
 }
 
 func (c *oTelColConfig) usesOffsetStorageVolume() bool {
@@ -375,6 +380,13 @@ const (
 	targetAllocatorCertsVolumeName     = "ta-mtls-certs"
 	targetAllocatorCertsVolumeDir      = "/etc/certs/ta-client"
 	targetAllocatorMtlsCaShaAnnotation = "ta-mtls-ca-sha"
+
+	exportTlsVolumeName      = "export-tls-certs"
+	exportTlsVolumeDir       = "/etc/certs/exports"
+	exportTlsCaFileName      = "ca.crt"
+	exportTlsCertFileName    = "tls.crt"
+	exportTlsKeyFileName     = "tls.key"
+	exportTlsCaShaAnnotation = "export-tls-ca-sha"
 )
 
 // TargetAllocatorMtlsCaCertKey is the key of the CA certificate in the target-allocator mTLS client cert secret.
@@ -1079,10 +1091,89 @@ func assembleCollectorDaemonSet(config *oTelColConfig, extraConfig util.ExtraCon
 }
 
 func daemonSetPodTemplateAnnotations(config *oTelColConfig) map[string]string {
-	if config.TargetAllocatorMtlsCaSha == "" {
+	annotations := exportTlsPodTemplateAnnotations(config)
+	if config.TargetAllocatorMtlsCaSha != "" {
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[targetAllocatorMtlsCaShaAnnotation] = config.TargetAllocatorMtlsCaSha
+	}
+	return annotations
+}
+
+func exportTlsPodTemplateAnnotations(config *oTelColConfig) map[string]string {
+	if config.ExportTlsCaSha == "" {
 		return nil
 	}
-	return map[string]string{targetAllocatorMtlsCaShaAnnotation: config.TargetAllocatorMtlsCaSha}
+	return map[string]string{exportTlsCaShaAnnotation: config.ExportTlsCaSha}
+}
+
+// exportTlsFiles returns the certificate and key files of all exporters that have tls settings.
+func exportTlsFiles(config *oTelColConfig) []exporterTlsFile {
+	var files []exporterTlsFile
+	for _, exporter := range config.Exporters.allExporters() {
+		if exporter.Tls != nil {
+			files = append(files, exporter.Tls.files()...)
+		}
+	}
+	return files
+}
+
+// exportTlsVolume returns the projected volume with the certificate files of all exporters that have tls settings, or
+// nil if there are none.
+func exportTlsVolume(config *oTelColConfig) *corev1.Volume {
+	files := exportTlsFiles(config)
+	if len(files) == 0 {
+		return nil
+	}
+	sources := make([]corev1.VolumeProjection, 0, len(files))
+	for _, file := range files {
+		if file.SecretKeyRef != nil {
+			sources = append(sources, corev1.VolumeProjection{
+				Secret: &corev1.SecretProjection{
+					LocalObjectReference: corev1.LocalObjectReference{Name: file.SecretKeyRef.Name},
+					Items:                []corev1.KeyToPath{{Key: file.SecretKeyRef.Key, Path: file.Path}},
+				},
+			})
+		} else if file.ConfigMapKeyRef != nil {
+			sources = append(sources, corev1.VolumeProjection{
+				ConfigMap: &corev1.ConfigMapProjection{
+					LocalObjectReference: corev1.LocalObjectReference{Name: file.ConfigMapKeyRef.Name},
+					Items:                []corev1.KeyToPath{{Key: file.ConfigMapKeyRef.Key, Path: file.Path}},
+				},
+			})
+		}
+	}
+	return &corev1.Volume{
+		Name: exportTlsVolumeName,
+		VolumeSource: corev1.VolumeSource{
+			Projected: &corev1.ProjectedVolumeSource{Sources: sources},
+		},
+	}
+}
+
+var exportTlsVolumeMount = corev1.VolumeMount{
+	Name:      exportTlsVolumeName,
+	MountPath: exportTlsVolumeDir,
+	ReadOnly:  true,
+}
+
+// addExportTlsFiles mounts the volume from exportTlsVolume into a collector container and adds the environment variables
+// with the file paths that the collector configuration references. Only use it for pods that have this volume.
+func addExportTlsFiles(
+	config *oTelColConfig,
+	volumeMounts []corev1.VolumeMount,
+	env []corev1.EnvVar,
+) ([]corev1.VolumeMount, []corev1.EnvVar) {
+	files := exportTlsFiles(config)
+	if len(files) == 0 {
+		return volumeMounts, env
+	}
+	volumeMounts = append(volumeMounts, exportTlsVolumeMount)
+	for _, file := range files {
+		env = append(env, corev1.EnvVar{Name: file.EnvVarName, Value: filepath.Join(exportTlsVolumeDir, file.Path)})
+	}
+	return volumeMounts, env
 }
 
 func assembleFileLogOffsetSyncContainer(
@@ -1265,6 +1356,10 @@ func assembleCollectorDaemonSetVolumes(
 				},
 			},
 		})
+	}
+
+	if tlsVolume := exportTlsVolume(config); tlsVolume != nil {
+		volumes = append(volumes, *tlsVolume)
 	}
 
 	return volumes, filelogOffsetsVolume
@@ -1456,6 +1551,7 @@ func assembleDaemonSetCollectorContainer(
 	if err != nil {
 		return corev1.Container{}, err
 	}
+	collectorVolumeMounts, collectorEnv = addExportTlsFiles(config, collectorVolumeMounts, collectorEnv)
 
 	collectorResources := resourceRequirements.ToResourceRequirements()
 
@@ -1981,6 +2077,15 @@ func assembleCollectorDeployment(
 		return nil, err
 	}
 
+	volumes := assembleCollectorDeploymentVolumes(
+		config,
+		DeploymentCollectorConfigConfigMapName(config.NamePrefix),
+		configMapItems,
+	)
+	if tlsVolume := exportTlsVolume(config); tlsVolume != nil {
+		volumes = append(volumes, *tlsVolume)
+	}
+
 	podSpec := corev1.PodSpec{
 		Tolerations:        extraConfig.DeploymentTolerations,
 		ServiceAccountName: deploymentServiceAccountName(config.NamePrefix),
@@ -2005,11 +2110,7 @@ func assembleCollectorDeployment(
 				extraConfig.CollectorDeploymentConfigurationReloaderContainerResources,
 			),
 		},
-		Volumes: assembleCollectorDeploymentVolumes(
-			config,
-			DeploymentCollectorConfigConfigMapName(config.NamePrefix),
-			configMapItems,
-		),
+		Volumes:     volumes,
 		HostNetwork: false,
 	}
 
@@ -2047,7 +2148,7 @@ func assembleCollectorDeployment(
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels:      util.MergeMaps(templateLabels, extraConfig.CollectorDeploymentPodLabels),
-					Annotations: util.MergeMaps(nil, extraConfig.CollectorDeploymentPodAnnotations),
+					Annotations: util.MergeMaps(exportTlsPodTemplateAnnotations(config), extraConfig.CollectorDeploymentPodAnnotations),
 				},
 				Spec: podSpec,
 			},
@@ -2151,6 +2252,7 @@ func assembleDeploymentCollectorContainer(
 	if err != nil {
 		return corev1.Container{}, err
 	}
+	collectorVolumeMounts, collectorEnv = addExportTlsFiles(config, collectorVolumeMounts, collectorEnv)
 
 	var featureGates []string
 	if config.K8sAttributesShareProcessor {

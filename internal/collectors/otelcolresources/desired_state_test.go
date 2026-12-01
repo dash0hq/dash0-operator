@@ -2634,6 +2634,131 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(getDaemonSet(desiredState).Spec.Template.Annotations).To(BeNil())
 	})
 
+	It("should mount the certificates of the exporters with tls settings into the daemonset and the cluster metrics "+
+		"collector, but not into the Signal Control collector", func() {
+		exporters := cmTestExportersWithTls()
+		exporters.Default = append(defaultDash0ExportersWithToken().Default, exporters.Default...)
+		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
+			OperatorNamespace: OperatorNamespace,
+			NamePrefix:        namePrefix,
+			Exporters:         exporters,
+			Images:            TestImages,
+			ExportTlsCaSha:    "export-ca-sha",
+			SignalControl: SignalControlConfig{
+				Enabled:     true,
+				Endpoint:    "decision-maker.example.com:443",
+				ApiEndpoint: "https://control-plane-api.dash0.com",
+				Dataset:     "default",
+			},
+			KubernetesInfrastructureMetricsCollectionEnabled: true,
+		}, nil, util.ExtraConfig{
+			CollectorDeploymentPodAnnotations: map[string]string{
+				"deployment-pod-annotation": "deployment-pod-annotation-value",
+				exportTlsCaShaAnnotation:    "user-value",
+			},
+		})
+		Expect(err).ToNot(HaveOccurred())
+
+		expectedVolume := corev1.Volume{
+			Name: exportTlsVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				Projected: &corev1.ProjectedVolumeSource{
+					Sources: []corev1.VolumeProjection{
+						{Secret: &corev1.SecretProjection{
+							LocalObjectReference: corev1.LocalObjectReference{Name: "ca-secret"},
+							Items:                []corev1.KeyToPath{{Key: "ca.crt", Path: "grpc/default_0/ca.crt"}},
+						}},
+						{Secret: &corev1.SecretProjection{
+							LocalObjectReference: corev1.LocalObjectReference{Name: "client-cert"},
+							Items:                []corev1.KeyToPath{{Key: "tls.crt", Path: "grpc/default_0/tls.crt"}},
+						}},
+						{Secret: &corev1.SecretProjection{
+							LocalObjectReference: corev1.LocalObjectReference{Name: "client-cert"},
+							Items:                []corev1.KeyToPath{{Key: "tls.key", Path: "grpc/default_0/tls.key"}},
+						}},
+						{ConfigMap: &corev1.ConfigMapProjection{
+							LocalObjectReference: corev1.LocalObjectReference{Name: "ca-bundle"},
+							Items: []corev1.KeyToPath{
+								{Key: "ca.crt", Path: "http/ns/" + namespace1 + "_0/ca.crt"},
+							},
+						}},
+					},
+				},
+			},
+		}
+		expectedVolumeMount := corev1.VolumeMount{
+			Name:      exportTlsVolumeName,
+			MountPath: "/etc/certs/exports",
+			ReadOnly:  true,
+		}
+		expectedEnvVars := []corev1.EnvVar{
+			{Name: "DASH0_EXPORT_TLS_GRPC_DEFAULT_0_CA_CRT", Value: "/etc/certs/exports/grpc/default_0/ca.crt"},
+			{Name: "DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_CRT", Value: "/etc/certs/exports/grpc/default_0/tls.crt"},
+			{Name: "DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_KEY", Value: "/etc/certs/exports/grpc/default_0/tls.key"},
+			{
+				Name:  "DASH0_EXPORT_TLS_HTTP_NS_NAMESPACE_1_0_CA_CRT",
+				Value: "/etc/certs/exports/http/ns/" + namespace1 + "_0/ca.crt",
+			},
+		}
+		hasExportTlsEnvVar := func(container corev1.Container) bool {
+			return slices.ContainsFunc(container.Env, func(envVar corev1.EnvVar) bool {
+				return strings.HasPrefix(envVar.Name, "DASH0_EXPORT_TLS_")
+			})
+		}
+
+		for _, podTemplate := range []corev1.PodTemplateSpec{
+			getDaemonSet(desiredState).Spec.Template,
+			getDeployment(desiredState).Spec.Template,
+		} {
+			Expect(FindVolumeByName(podTemplate.Spec.Volumes, exportTlsVolumeName)).To(Equal(&expectedVolume))
+			collectorContainer := podTemplate.Spec.Containers[0]
+			Expect(collectorContainer.Name).To(Equal(openTelemetryCollector))
+			Expect(FindVolumeMountByName(collectorContainer.VolumeMounts, exportTlsVolumeName)).
+				To(Equal(&expectedVolumeMount))
+			Expect(collectorContainer.Env).To(ContainElements(expectedEnvVars))
+			for _, container := range podTemplate.Spec.Containers[1:] {
+				Expect(FindVolumeMountByName(container.VolumeMounts, exportTlsVolumeName)).To(BeNil())
+				Expect(hasExportTlsEnvVar(container)).To(BeFalse())
+			}
+			Expect(podTemplate.Annotations).To(HaveKeyWithValue(exportTlsCaShaAnnotation, "export-ca-sha"))
+		}
+		Expect(getDeployment(desiredState).Spec.Template.Annotations).
+			To(HaveKeyWithValue("deployment-pod-annotation", "deployment-pod-annotation-value"))
+
+		signalControlCollector := getSignalControlCollector(desiredState).Spec.Template
+		Expect(FindVolumeByName(signalControlCollector.Spec.Volumes, exportTlsVolumeName)).To(BeNil())
+		for _, container := range signalControlCollector.Spec.Containers {
+			Expect(FindVolumeMountByName(container.VolumeMounts, exportTlsVolumeName)).To(BeNil())
+			Expect(hasExportTlsEnvVar(container)).To(BeFalse())
+		}
+		Expect(signalControlCollector.Annotations).ToNot(HaveKey(exportTlsCaShaAnnotation))
+	})
+
+	It("should neither add the export TLS volume nor the CA hash if no exporter has tls settings", func() {
+		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
+			OperatorNamespace: OperatorNamespace,
+			NamePrefix:        namePrefix,
+			Exporters:         defaultDash0ExportersWithToken(),
+			Images:            TestImages,
+			KubernetesInfrastructureMetricsCollectionEnabled: true,
+		}, nil, util.ExtraConfig{})
+		Expect(err).ToNot(HaveOccurred())
+
+		for _, podTemplate := range []corev1.PodTemplateSpec{
+			getDaemonSet(desiredState).Spec.Template,
+			getDeployment(desiredState).Spec.Template,
+		} {
+			Expect(FindVolumeByName(podTemplate.Spec.Volumes, exportTlsVolumeName)).To(BeNil())
+			for _, container := range podTemplate.Spec.Containers {
+				Expect(FindVolumeMountByName(container.VolumeMounts, exportTlsVolumeName)).To(BeNil())
+				for _, envVar := range container.Env {
+					Expect(envVar.Name).ToNot(HavePrefix("DASH0_EXPORT_TLS_"))
+				}
+			}
+			Expect(podTemplate.Annotations).ToNot(HaveKey(exportTlsCaShaAnnotation))
+		}
+	})
+
 	It("should omit the filelog offset container but add the volume ownership container if a PVC volume is provided for filelog offset storage", func() {
 		offsetStorageVolume := corev1.Volume{
 			Name: "filelogreceiver-offsets",

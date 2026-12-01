@@ -71,6 +71,10 @@ const ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure = "The provided
 	"explicitly enabled for the GRPC export. This is an invalid combination. " +
 	"Please set at most one of these two flags to true."
 
+const ErrorMessageOperatorConfigurationGrpcExportInsecureWithTls = "The provided Dash0 operator configuration resource " +
+	"has both insecure=true and tls settings for the GRPC export. This is an invalid combination. " +
+	"Please either remove insecure=true or the tls settings."
+
 const ErrorMessageOperatorConfigurationExportAndExportsAreMutuallyExclusive = "The provided Dash0 operator configuration resource has both the " +
 	"deprecated `export` and the `exports` field set. These fields are mutually exclusive. Please use only the " +
 	"`exports` field and remove the `export` field."
@@ -245,11 +249,8 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
-	for _, export := range spec.Exports {
-		if !validateGrpcExportInsecureFlags(&export) {
-			logger.Warn(ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure)
-			return admission.Denied(ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure)
-		}
+	if response, denied := validateGrpcExportsOfOperatorConfiguration(spec.Exports, logger); denied {
+		return response
 	}
 
 	if response, denied := h.validateMonitoringTemplate(spec.MonitoringTemplate, request, logger); denied {
@@ -596,6 +597,26 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker
 	}
 	logger.Warn(ErrorMessageSyntheticsWorkerEnabledWithoutInstances)
 	return admission.Denied(ErrorMessageSyntheticsWorkerEnabledWithoutInstances), true
+}
+
+// validateGrpcExportsOfOperatorConfiguration rejects GRPC exports that combine insecure=true with
+// insecureSkipVerify=true or with tls settings. It returns denied=true together with the denial response when such an
+// invalid combination is detected.
+func validateGrpcExportsOfOperatorConfiguration(
+	exports []dash0common.Export,
+	logger logd.Logger,
+) (admission.Response, bool) {
+	for _, export := range exports {
+		if !validateGrpcExportInsecureFlags(&export) {
+			logger.Warn(ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure)
+			return admission.Denied(ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure), true
+		}
+		if !validateGrpcExportInsecureAndTls(&export) {
+			logger.Warn(ErrorMessageOperatorConfigurationGrpcExportInsecureWithTls)
+			return admission.Denied(ErrorMessageOperatorConfigurationGrpcExportInsecureWithTls), true
+		}
+	}
+	return admission.Response{}, false
 }
 
 // validateTelemetryCollectionDisabledConsistency rejects operator configuration resources that keep individual

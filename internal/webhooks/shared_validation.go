@@ -32,6 +32,15 @@ func validateGrpcExportInsecureFlags(export *common.Export) valid {
 	}
 }
 
+// validateGrpcExportInsecureAndTls validates that the GRPC export config doesn't have both `insecure` enabled and tls
+// settings.
+func validateGrpcExportInsecureAndTls(export *common.Export) valid {
+	if export == nil || export.Grpc == nil {
+		return true
+	}
+	return !pointers.ReadBoolPointerWithDefault(export.Grpc.Insecure, false) || export.Grpc.Tls == nil
+}
+
 // isReachabilityCheck reports whether the request is one of the dry-run requests with which the Helm chart's
 // post-install hook checks that the webhooks are reachable. These requests are allowed right away, without validation
 // or logging; since they are dry-run requests, nothing is persisted.

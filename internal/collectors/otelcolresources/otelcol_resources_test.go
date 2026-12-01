@@ -5,8 +5,15 @@ package otelcolresources
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +31,7 @@ import (
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
+	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/internal/agent0connector/a0cresources"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
@@ -1181,6 +1189,202 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 
 			createOrUpdate(util.ExtraConfigDefaults)
 			Expect(daemonSetPodTemplateAnnotations()).ToNot(HaveKey(targetAllocatorMtlsCaShaAnnotation))
+		})
+	})
+
+	Context("when exports have tls settings", func() {
+		const caConfigMapName = "export-ca-bundle"
+		const clientCertSecretName = "export-client-cert"
+
+		AfterEach(func() {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: clientCertSecretName, Namespace: OperatorNamespace},
+			}))).To(Succeed())
+		})
+
+		operatorConfigurationWithTlsExport := func() *dash0v1alpha1.Dash0OperatorConfiguration {
+			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
+			operatorConfiguration.Spec.Exports = append(
+				slices.Clone(operatorConfiguration.EffectiveExports()),
+				dash0common.Export{
+					Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Tls: &dash0common.TlsConfiguration{
+							Ca: &dash0common.CertificateSource{
+								ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: caConfigMapName, Key: "ca.crt"},
+							},
+							Cert: &dash0common.CertificateSource{
+								SecretKeyRef: &dash0common.SecretKeySelector{Name: clientCertSecretName, Key: "tls.crt"},
+							},
+							Key: &dash0common.PrivateKeySource{
+								SecretKeyRef: &dash0common.SecretKeySelector{Name: clientCertSecretName, Key: "tls.key"},
+							},
+						},
+					},
+				},
+			)
+			return operatorConfiguration
+		}
+
+		createOrUpdate := func(monitoringResources []dash0v1beta1.Dash0Monitoring) error {
+			_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
+				ctx,
+				util.ExtraConfigDefaults,
+				operatorConfigurationWithTlsExport(),
+				monitoringResources,
+				nil,
+				logger,
+			)
+			return err
+		}
+
+		writeCaConfigMap := func(caCert string) {
+			GinkgoHelper()
+			configMap := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: caConfigMapName, Namespace: OperatorNamespace},
+			}
+			_, err := controllerutil.CreateOrUpdate(ctx, k8sClient, configMap, func() error {
+				configMap.Data = map[string]string{"ca.crt": caCert}
+				return nil
+			})
+			Expect(err).ToNot(HaveOccurred())
+		}
+
+		writeClientCertSecret := func(clientCert string, clientKey string) {
+			GinkgoHelper()
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: clientCertSecretName, Namespace: OperatorNamespace},
+			}
+			_, err := controllerutil.CreateOrUpdate(ctx, k8sClient, secret, func() error {
+				secret.Data = map[string][]byte{
+					"tls.crt": []byte(clientCert),
+					"tls.key": []byte(clientKey),
+				}
+				return nil
+			})
+			Expect(err).ToNot(HaveOccurred())
+		}
+
+		sha := func(caCert string) string {
+			return fmt.Sprintf("%x", sha256.Sum256([]byte(caCert+"\x00")))
+		}
+
+		var ca1, ca2, clientCert1, clientKey1, clientCert2, clientKey2 string
+
+		BeforeEach(func() {
+			ca1, _ = selfSignedCertificate("ca-1")
+			ca2, _ = selfSignedCertificate("ca-2")
+			clientCert1, clientKey1 = selfSignedCertificate("client-1")
+			clientCert2, clientKey2 = selfSignedCertificate("client-2")
+		})
+
+		It("should restart the collector pods when the CA changes, but not when only the client certificate changes", func() {
+			writeCaConfigMap(ca1)
+			writeClientCertSecret(clientCert1, clientKey1)
+			Expect(createOrUpdate(nil)).To(Succeed())
+			// adds the self-reference UID env vars
+			Expect(createOrUpdate(nil)).To(Succeed())
+			daemonSet := GetOTelColDaemonSet(ctx, k8sClient, OperatorNamespace)
+			Expect(daemonSet.Spec.Template.Annotations).To(HaveKeyWithValue(exportTlsCaShaAnnotation, sha(ca1)))
+			daemonSetGeneration := daemonSet.Generation
+			deployment := GetOTelColDeployment(ctx, k8sClient, OperatorNamespace)
+			Expect(deployment.Spec.Template.Annotations).To(HaveKeyWithValue(exportTlsCaShaAnnotation, sha(ca1)))
+			deploymentGeneration := deployment.Generation
+
+			writeClientCertSecret(clientCert2, clientKey2)
+			Expect(createOrUpdate(nil)).To(Succeed())
+			Expect(GetOTelColDaemonSet(ctx, k8sClient, OperatorNamespace).Generation).To(Equal(daemonSetGeneration))
+			Expect(GetOTelColDeployment(ctx, k8sClient, OperatorNamespace).Generation).To(Equal(deploymentGeneration))
+
+			writeCaConfigMap(ca2)
+			Expect(createOrUpdate(nil)).To(Succeed())
+			daemonSet = GetOTelColDaemonSet(ctx, k8sClient, OperatorNamespace)
+			Expect(daemonSet.Spec.Template.Annotations).To(HaveKeyWithValue(exportTlsCaShaAnnotation, sha(ca2)))
+			Expect(daemonSet.Generation).To(BeNumerically(">", daemonSetGeneration))
+			deployment = GetOTelColDeployment(ctx, k8sClient, OperatorNamespace)
+			Expect(deployment.Spec.Template.Annotations).To(HaveKeyWithValue(exportTlsCaShaAnnotation, sha(ca2)))
+			Expect(deployment.Generation).To(BeNumerically(">", deploymentGeneration))
+		})
+
+		It("should not create the collector resources while a secret that a default export references is missing", func() {
+			writeCaConfigMap(ca1)
+
+			err := createOrUpdate(nil)
+			Expect(err).To(MatchError(ContainSubstring(
+				fmt.Sprintf("cannot read the secret %s/%s", OperatorNamespace, clientCertSecretName))))
+			Expect(IsExportTlsReferenceError(err)).To(BeTrue())
+			VerifyCollectorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+		})
+
+		It("should not create the collector resources while a key that a default export references is empty", func() {
+			writeCaConfigMap("")
+			writeClientCertSecret(clientCert1, clientKey1)
+
+			err := createOrUpdate(nil)
+			Expect(err).To(MatchError(ContainSubstring(
+				fmt.Sprintf("the config map %s/%s has no value for the key ca.crt", OperatorNamespace, caConfigMapName))))
+			Expect(IsExportTlsReferenceError(err)).To(BeTrue())
+			VerifyCollectorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+		})
+
+		It("should not create the collector resources while the CA certificate of a default export is not PEM-encoded", func() {
+			writeCaConfigMap("not a certificate")
+			writeClientCertSecret(clientCert1, clientKey1)
+
+			err := createOrUpdate(nil)
+			Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
+				"the key ca.crt of the config map %s/%s does not contain a PEM-encoded certificate",
+				OperatorNamespace,
+				caConfigMapName,
+			))))
+			Expect(IsExportTlsReferenceError(err)).To(BeTrue())
+			VerifyCollectorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+		})
+
+		It("should not create the collector resources while the client certificate and key of a default export do not match",
+			func() {
+				writeCaConfigMap(ca1)
+				writeClientCertSecret(clientCert1, clientKey2)
+
+				err := createOrUpdate(nil)
+				Expect(err).To(MatchError(ContainSubstring("are not a valid key pair")))
+				Expect(IsExportTlsReferenceError(err)).To(BeTrue())
+				VerifyCollectorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+			})
+
+		It("should use the default exports for a namespace whose export references a missing config map", func() {
+			writeCaConfigMap(ca1)
+			writeClientCertSecret(clientCert1, clientKey1)
+			monitoringResource := dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{Name: MonitoringResourceName, Namespace: TestNamespaceName},
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					Exports: []dash0common.Export{{
+						Http: &dash0common.HttpConfiguration{
+							Endpoint: EndpointHttpTest,
+							Encoding: dash0common.Proto,
+							Tls: &dash0common.TlsConfiguration{
+								Ca: &dash0common.CertificateSource{
+									ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "missing-ca-bundle", Key: "ca.crt"},
+								},
+							},
+						},
+					}},
+				},
+			}
+
+			Expect(createOrUpdate([]dash0v1beta1.Dash0Monitoring{monitoringResource})).To(Succeed())
+			Expect(GetOTelColDaemonSetConfigMap(ctx, k8sClient, OperatorNamespace).Data["config.yaml"]).
+				ToNot(ContainSubstring("ns/" + TestNamespaceName))
+			tlsVolume := FindVolumeByName(
+				GetOTelColDaemonSet(ctx, k8sClient, OperatorNamespace).Spec.Template.Spec.Volumes,
+				exportTlsVolumeName,
+			)
+			Expect(tlsVolume).ToNot(BeNil())
+			for _, source := range tlsVolume.Projected.Sources {
+				if source.ConfigMap != nil {
+					Expect(source.ConfigMap.Name).To(Equal(caConfigMapName))
+				}
+			}
 		})
 	})
 
@@ -2350,4 +2554,24 @@ func containerNames(containers []corev1.Container) []string {
 		names = append(names, container.Name)
 	}
 	return names
+}
+
+// selfSignedCertificate returns a self-signed certificate and its private key in PEM format.
+func selfSignedCertificate(commonName string) (string, string) {
+	GinkgoHelper()
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	Expect(err).ToNot(HaveOccurred())
+	certificateTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	certificate, err := x509.CreateCertificate(
+		rand.Reader, certificateTemplate, certificateTemplate, &privateKey.PublicKey, privateKey)
+	Expect(err).ToNot(HaveOccurred())
+	key, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	Expect(err).ToNot(HaveOccurred())
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
 }
