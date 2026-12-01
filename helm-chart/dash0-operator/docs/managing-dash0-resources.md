@@ -348,6 +348,9 @@ Status:
   Synchronized At:        2025-09-05T11:47:56Z
 ```
 
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
 > **Note:** If you only want to manage dashboards, check rules, synthetic checks, views, notification channels, spam
 > filters, signal-to-metrics rules and teams via the Dash0 operator, and you do not want it to collect telemetry, you can set
 > `telemetryCollection.enabled` to `false` in the Dash0 operator configuration resource.
@@ -436,6 +439,9 @@ Status:
   Synchronized At:        2025-09-05T11:47:56Z
 ```
 
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
 > **Note:** If you only want to manage dashboards, check rules, synthetic checks, views, notification channels, spam
 > filters, signal-to-metrics rules and teams via the Dash0 operator, and you do not want it to collect telemetry, you can set
 > `telemetryCollection.enabled` to `false` in the Dash0 operator configuration resource.
@@ -492,6 +498,9 @@ Status:
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 #### Supported Notification Channel Types
 
@@ -901,6 +910,9 @@ Status:
   Synchronized At:        2026-05-01T12:00:00Z
 ```
 
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
 ### Managing Dash0 Evals
 
 You can manage your evals (generative AI evaluations) via the Dash0 operator.
@@ -1009,6 +1021,9 @@ Status:
   Synchronization Status: successful
   Synchronized At:        2026-11-10T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing Dash0 Signal-to-Metrics
 
@@ -1121,6 +1136,9 @@ Status:
   Synchronized At:        2026-05-16T12:00:00Z
 ```
 
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
 ### Managing Dash0 Teams
 
 You can manage your Dash0 teams via the Dash0 operator.
@@ -1199,6 +1217,9 @@ Status:
   Synchronization Status: successful
   Synchronized At:        2026-07-16T12:00:00Z
 ```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
 
 ### Managing SLOs
 
@@ -1309,6 +1330,52 @@ Status:
   Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-01-15T10:00:00Z
+```
+
+See [Synchronization Status of Dash0 Resources](#synchronization-status-of-dash0-resources) for the meaning of
+the status fields.
+
+### Synchronization Status of Dash0 Resources
+
+The operator writes the result of each reconciliation to the status of the resource types it owns (synthetic checks,
+views, notification channels, spam filters, evals, signal-to-metrics, time series aggregations, sampling rules, teams
+and SLOs).
+The status has the following fields:
+
+* `observedGeneration`: the `metadata.generation` of the resource that the operator has processed most recently.
+  When it is equal to `metadata.generation`, the status reflects the current spec of the resource.
+  Tools that evaluate the status of Kubernetes resources (for example `kstatus`-based tools like Flux, or
+  `helm install --wait`) use this field to wait until the operator has processed a change.
+* `synchronizationStatus`: one of
+  * `successful`: the resource has been synchronized to all Dash0 API endpoints and datasets,
+  * `partially-successful`: the synchronization failed for some endpoints or datasets,
+  * `failed`: the synchronization failed for all endpoints and datasets, or the resource is invalid (see
+    `validationIssues`),
+  * `not-synchronized`: the operator has not attempted to synchronize the resource, because synchronization is not
+    configured for it (for example, there is no Dash0 monitoring resource in the namespace), a precondition is not met
+    (for example, no Dash0 API config is available), or the operator could not process the resource.
+* `synchronizationSkippedReason`: the reason why the resource has not been synchronized.
+  It is only set when `synchronizationStatus` is `not-synchronized`.
+* `synchronizedAt`: the time of the most recent synchronization.
+  It is absent when the resource has never been synchronized.
+* `synchronizationResults`: the result per Dash0 API endpoint and dataset of the most recent synchronization.
+* `validationIssues`: the reasons why the resource is invalid, if any.
+
+When a synchronization is skipped, `synchronizedAt` and `synchronizationResults` keep the values of the most recent
+synchronization, so they can describe an older generation of the resource than `observedGeneration`.
+When the Dash0 API config is temporarily unavailable (for example, while the operator starts), a status that already
+reflects a synchronization of the current generation is kept.
+
+For example, a view in a namespace without a Dash0 monitoring resource has the following status:
+
+```yaml
+Kind: Dash0View
+...
+Status:
+  Observed Generation:            1
+  Synchronization Status:         not-synchronized
+  Synchronization Skipped Reason: There is no Dash0 monitoring resource in namespace my-namespace.
+  Synchronization Results:        []
 ```
 
 ### Alerting on Synchronization Failures
