@@ -368,7 +368,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 
 		It("writes validation issues of the resource as failed and keeps the results and the time of the last "+
 			"synchronization", func() {
-			results := synchronizationResults{resourceValidationIssues: []string{"The resource has no spec."}}
+			results := synchronizationResults{typeIndependentValidationIssues: []string{"The resource has no spec."}}
 			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
 			Expect(status.observedGeneration).To(Equal(int64(3)))
@@ -379,8 +379,8 @@ var _ = Describe("The API Sync", Ordered, func() {
 
 		It("reports a skipped synchronization when there is both a reason and a validation issue", func() {
 			results := synchronizationResults{
-				notSynchronizedReason:    "There is no Dash0 monitoring resource in namespace test.",
-				resourceValidationIssues: []string{"The resource has no spec."},
+				notSynchronizedReason:           "There is no Dash0 monitoring resource in namespace test.",
+				typeIndependentValidationIssues: []string{"The resource has no spec."},
 			}
 			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
@@ -416,11 +416,11 @@ var _ = Describe("The API Sync", Ordered, func() {
 				ctx,
 				reconciler,
 				ownedResource,
-				&preconditionValidationResult{validationIssues: []string{"The resource has no spec."}},
+				&preconditionValidationResult{typeIndependentValidationIssues: []string{"The resource has no spec."}},
 				logger,
 			)
 			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{
-				{resourceValidationIssues: []string{"The resource has no spec."}},
+				{typeIndependentValidationIssues: []string{"The resource has no spec."}},
 			}))
 		})
 
@@ -540,7 +540,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			} else {
 				Expect(result.notSynchronizedReason).To(ContainSubstring(testConfig.expectedReason))
 			}
-			Expect(result.validationIssues).To(Equal(testConfig.expectedValidationIssues))
+			Expect(result.typeIndependentValidationIssues).To(Equal(testConfig.expectedValidationIssues))
 			Expect(result.preconditionFailure).To(Equal(testConfig.expectedPreconditionFailure))
 		},
 			Entry("when the lookup of the monitoring resource fails", preconditionTestConfig{

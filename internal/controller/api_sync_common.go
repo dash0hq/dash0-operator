@@ -306,11 +306,11 @@ type preconditionValidationResult struct {
 	// because synchronization is not configured, a precondition is not met, or the resource could not be processed.
 	notSynchronizedReason string
 
-	// validationIssues lists violations of the requirements that every synchronized resource has to fulfill,
+	// typeIndependentValidationIssues lists violations of the requirements that every synchronized resource has to fulfill,
 	// independent of its type (see validateTypeIndependentRequirements). They are checked together with the
 	// preconditions because they are the same for all resource types, but unlike notSynchronizedReason they describe a
 	// problem with the resource itself.
-	validationIssues []string
+	typeIndependentValidationIssues []string
 
 	// syncDisabledViaLabel = false means that the resource has the label dash0.com/enable=false set; this will turn
 	// any create/update event for the object into a delete request (for most purposes it would be enough to ignore
@@ -342,12 +342,14 @@ type synchronizationResults struct {
 	isDeletion          bool
 
 	// notSynchronizedReason is set when the resource has not been synchronized because synchronization is not
-	// configured for it or a precondition is not met. Only used for resource types owned by the operator.
+	// configured for it, a precondition is not met or the resource could not be processed. Only used for resource types
+	// owned by the operator.
 	notSynchronizedReason string
 
-	// resourceValidationIssues is set when the resource has not been synchronized because the resource itself is
-	// invalid. Only used for resource types owned by the operator.
-	resourceValidationIssues []string
+	// typeIndependentValidationIssues is set when the resource has not been synchronized because it violates the
+	// requirements that every synchronized resource has to fulfill, independent of its type (see
+	// validateTypeIndependentRequirements). Only used for resource types owned by the operator.
+	typeIndependentValidationIssues []string
 }
 
 // ownedResourceCommonStatus holds pointers to the status fields that all resource types owned by the operator have in
@@ -364,6 +366,10 @@ type ownedResourceCommonStatus struct {
 // whether the synchronization results per endpoint and dataset need to be replaced. That is only the case when the
 // resource has actually been synchronized; when the synchronization has been skipped, the results and the timestamp of
 // the most recent synchronization are kept.
+//
+// status.validationIssues only lists the type-independent validation issues. Type-specific validation issues reported
+// by MapResourceToApiCalls (synchronizationResults.validationIssues) are not written to the status; an owned resource
+// type that adds such validation needs to write them as well.
 func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) bool {
 	*status.observedGeneration = generation
 	switch {
@@ -372,10 +378,10 @@ func (s *synchronizationResults) writeCommonStatus(generation int64, status owne
 		*status.synchronizationSkippedReason = s.notSynchronizedReason
 		*status.validationIssues = nil
 		return false
-	case len(s.resourceValidationIssues) > 0:
+	case len(s.typeIndependentValidationIssues) > 0:
 		*status.synchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
 		*status.synchronizationSkippedReason = ""
-		*status.validationIssues = s.resourceValidationIssues
+		*status.validationIssues = s.typeIndependentValidationIssues
 		return false
 	default:
 		*status.synchronizationStatus = s.resourceSyncStatus()
@@ -743,8 +749,8 @@ func writeSkippedSynchronizationResult(
 		return
 	}
 	syncResults := synchronizationResults{
-		notSynchronizedReason:    preconditionChecksResult.notSynchronizedReason,
-		resourceValidationIssues: preconditionChecksResult.validationIssues,
+		notSynchronizedReason:           preconditionChecksResult.notSynchronizedReason,
+		typeIndependentValidationIssues: preconditionChecksResult.typeIndependentValidationIssues,
 	}
 	ownedResourceReconciler.WriteSynchronizationResultToSynchronizedResource(ctx, ownedResource, syncResults, logger)
 }
@@ -986,20 +992,20 @@ func validatePreconditionsAndPreprocess(
 
 	cleanUpMetadata(dash0ApiResourceObject)
 
-	if validationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(validationIssues) > 0 {
+	if typeIndependentValidationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(typeIndependentValidationIssues) > 0 {
 		logger.Warn(
 			fmt.Sprintf(
-				"%s %s/%s is invalid, the %s(s) from will not be updated in Dash0: %s",
+				"%s %s/%s is invalid, the %s(s) will not be updated in Dash0: %s",
 				apiSyncReconciler.KindDisplayName(),
 				namespace,
 				name,
 				apiSyncReconciler.ShortName(),
-				strings.Join(validationIssues, " "),
+				strings.Join(typeIndependentValidationIssues, " "),
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
-			validationIssues:    validationIssues,
+			synchronizeResource:             false,
+			typeIndependentValidationIssues: typeIndependentValidationIssues,
 		}
 	}
 
@@ -1082,19 +1088,19 @@ func validatePreconditionsForClusterScopedResource(
 	syncDisabledViaLabel := isSyncDisabledViaLabel(dash0ApiResourceObject)
 	cleanUpMetadata(dash0ApiResourceObject)
 
-	if validationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(validationIssues) > 0 {
+	if typeIndependentValidationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(typeIndependentValidationIssues) > 0 {
 		logger.Warn(
 			fmt.Sprintf(
 				"%s %s is invalid, the %s(s) will not be updated in Dash0: %s",
 				apiSyncReconciler.KindDisplayName(),
 				name,
 				apiSyncReconciler.ShortName(),
-				strings.Join(validationIssues, " "),
+				strings.Join(typeIndependentValidationIssues, " "),
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
-			validationIssues:    validationIssues,
+			synchronizeResource:             false,
+			typeIndependentValidationIssues: typeIndependentValidationIssues,
 		}
 	}
 
