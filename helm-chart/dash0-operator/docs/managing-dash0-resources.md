@@ -1107,6 +1107,89 @@ Status:
   Synchronized At:        2026-05-16T12:00:00Z
 ```
 
+### Managing telemetry transformation rules
+
+The CRD and reconciler do not require an in-cluster SignalControl deployment.
+
+Create a rule in a namespace that already has a `Dash0Monitoring` resource. The operator uses the Dash0 API connections
+in that monitoring resource's `spec.dash0Api`, or falls back to those in the operator configuration's
+[`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
+The namespace selects the API configuration. It does not restrict which telemetry the rule transforms in the target
+dataset. Use `spec.conditions` to restrict matching telemetry when needed.
+
+Here is an example rule. It is disabled and uses synthetic log data:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0TelemetryTransformationRule
+metadata:
+  name: normalize-synthetic-logs
+spec:
+  enabled: false
+  display:
+    name: Normalize synthetic logs
+    description: Sets a fixed severity on synthetic demo logs.
+  signal: logs
+  context: log
+  priority: 200
+  conditions:
+    - 'attributes["demo.synthetic"] == true'
+  transformations:
+    - name: Normalize severity
+      statements:
+        - 'set(severity_text, "INFO")'
+    - name: Mark normalized logs
+      statements:
+        - 'set(attributes["demo.transformation"], "normalized")'
+  examples:
+    - name: Synthetic log
+      otlp:
+        resourceLogs:
+          - resource:
+              attributes:
+                - key: service.name
+                  value:
+                    stringValue: synthetic-transformation-demo
+            scopeLogs:
+              - scope:
+                  name: synthetic-demo
+                logRecords:
+                  - timeUnixNano: "1793707200000000000"
+                    severityText: info
+                    body:
+                      stringValue: Synthetic example log
+                    attributes:
+                      - key: demo.synthetic
+                        value:
+                          boolValue: true
+```
+
+`spec.enabled: false` still synchronizes the rule to Dash0, but keeps its transformations inactive. Its named
+transformations and their OTTL statements run in list order. Conditions are optional. `spec.examples[].otlp` is a
+nested OTLP/JSON export request object, not a JSON string.
+
+`spec.priority` orders the rules for one signal: 0, 100, 200, 300 or 400, lowest first, 200 by default. Rules with the
+same priority run in order of `metadata.name`, compared across all rules in the dataset, including those from other
+namespaces.
+
+`spec.display.name` is the rule's name in Dash0. The optional `spec.display.description` is a note on what the rule is
+for, shown with its name.
+
+Updates use PUT with full replacement semantics. Omitting `spec.examples` removes the rule's previously stored
+examples in Dash0. Examples persist with the rule and do not expire according to telemetry retention settings.
+Use only synthetic, non-secret data. Do not copy production telemetry, credentials, or personal data into examples.
+Users with Kubernetes read access to the rule, including the agent0-connector under its default RBAC rules, can read
+its examples. Credential redaction does not cover arbitrary values inside OTLP attributes or log bodies.
+
+The operator derives a stable origin from the cluster identity, dataset, Kubernetes namespace, and resource name,
+so updates address the same remote rule. Changing the selected dataset creates a separate rule in the new dataset;
+it does not move or delete the previous rule. Delete the resource before changing its target configuration if the
+previous rule must be removed.
+
+Deleting the Kubernetes resource deletes its rule in the configured targets. The operator tries this once; if the
+delete fails, the rule stays in Dash0. Keep the namespace's `Dash0Monitoring`, API configuration, and credentials in
+place until the rule is deleted. Synchronization results and errors appear in the transformation rule's status.
+
 ### Managing Dash0 Teams
 
 You can manage your Dash0 teams via the Dash0 operator.

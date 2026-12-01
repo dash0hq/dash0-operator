@@ -144,6 +144,12 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TimeSeriesAggregationSpec](),
 	}},
+	{"Dash0TelemetryTransformationRule", crdSchemaDriftCheck{
+		crdFile:    "operator.dash0.com_dash0telemetrytransformationrules.yaml",
+		version:    "v1alpha1",
+		schemaPath: "spec",
+		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
+	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0generativeaievaluations.yaml",
 		version:    "v1alpha1",

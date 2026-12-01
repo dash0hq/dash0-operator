@@ -1,0 +1,18 @@
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0TelemetryTransformationRule
+metadata:
+  name: operator-test-telemetry-transformation-rule
+spec:
+  enabled: false
+  display:
+    name: Test Telemetry Transformation Rule
+    description: A test rule for testing the operator's synchronization of telemetry transformation rule resources.
+  signal: logs
+  context: log
+  priority: 200
+  conditions:
+    - 'resource.attributes["service.name"] == "operator-manager"'
+  transformations:
+    - name: Mark operator logs
+      statements:
+        - 'set(attributes["dash0.operator.test"], "transformed")'
