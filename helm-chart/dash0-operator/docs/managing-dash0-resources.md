@@ -343,6 +343,7 @@ synchronization.
 Kind: Dash0SyntheticCheck
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
@@ -430,6 +431,7 @@ The status will also show whether the view had any validation issues or an error
 Kind: Dash0View
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
@@ -486,6 +488,7 @@ The status will also show whether any error occurred during synchronization.
 Kind: Dash0NotificationChannel
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2025-09-05T11:47:56Z
 ```
@@ -893,6 +896,7 @@ The status will also show whether the spam filter had any validation issues or a
 Kind: Dash0SpamFilter
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-05-01T12:00:00Z
 ```
@@ -1001,6 +1005,7 @@ The status also shows whether an error occurred during synchronization.
 Kind: Dash0GenerativeAiEvaluation
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-11-10T12:00:00Z
 ```
@@ -1111,6 +1116,7 @@ The status will also show whether any error occurred during synchronization.
 Kind: Dash0SignalToMetrics
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-05-16T12:00:00Z
 ```
@@ -1189,6 +1195,7 @@ The status will also show whether an error occurred during synchronization.
 Kind: Dash0Team
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-07-16T12:00:00Z
 ```
@@ -1299,6 +1306,7 @@ apiVersion: openslo.com/v1
 kind: SLO
 ...
 Status:
+  Observed Generation:    1
   Synchronization Status: successful
   Synchronized At:        2026-01-15T10:00:00Z
 ```
