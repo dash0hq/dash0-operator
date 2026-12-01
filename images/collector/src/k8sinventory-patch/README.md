@@ -37,11 +37,11 @@ The test module `../watchstalltest` checks that the k8s_events and k8s_objects r
 its versions are updated together with the builder config by
 `.github/workflows/scripts/update-collector-components-check-and-bump-versions.sh`.
 
-## When the script fails or reports that the patch is no longer needed
+## When the script fails
 
-* If a contrib release contains the changes of #53011, the script reports that the patch is no longer needed and
-  continues with the unmodified upstream module. Remove the patch (see below).
-* If the patch neither applies nor is already part of the module, the script fails. Either upstream has released a
+* If a contrib release contains the changes of #53011, the script fails and reports that the patch is no longer needed.
+  Remove the patch (see below).
+* If the patch neither applies nor is already part of the module, the script fails as well. Either upstream has released a
   different version of the fix, then remove the patch, or upstream has changed `watch/observer.go` in a way that
   conflicts with the patch, then update `53011.diff` for the new version.
 
@@ -55,7 +55,11 @@ That is, remove
 * the target `collector-k8sinventory-patched` and its use as a prerequisite, the target
   `collector-k8sinventory-unit-tests`, and the `-not -path ./images/collector/src/k8sinventory/\*` exclusions in the
   `Makefile`,
-* the entry for `/images/collector/src/k8sinventory/` in `.gitignore`.
+* the entry for `/images/collector/src/k8sinventory/` in `.gitignore`,
+* `patched_k8sinventory_dir`, `prepare_patched_k8sinventory`, the call of the script and the handling of
+  `patch_conflict` in `.github/workflows/scripts/update-collector-components-check-and-bump-versions.sh`, and the
+  `patch_conflict` paragraph of the pull request description in
+  `.github/workflows/scripts/update-collector-components-create-pr.sh`.
 
 `../watchstalltest` can be optionally kept, as a regression test, without the `replace` directive for
 `internal/k8sinventory` in its `go.mod`.

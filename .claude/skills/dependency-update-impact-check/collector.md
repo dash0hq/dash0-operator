@@ -43,6 +43,11 @@ state of the PR:
    * Put the builder config at `src/builder/config.yaml`.
    * Copy `images/collector/src/telemetry` to `src/telemetry` and `images/pkg/nodeuid` to `src/pkg/nodeuid`, if they
      exist in that state.
+   * If `images/collector/src/k8sinventory-patch` exists in that state, copy it to `src/k8sinventory-patch` and run
+     `src/k8sinventory-patch/prepare-patched-k8sinventory.sh src/builder/config.yaml src/k8sinventory` to generate the
+     patched module the builder config replaces `internal/k8sinventory` with. If the script fails, the patch has to be
+     updated or removed for the new contrib version (see `images/collector/src/k8sinventory-patch/README.md`); mention
+     this in the report and continue with the unpatched module it leaves in `src/k8sinventory`.
    * The relative paths in the builder config (`replaces`, the telemetry `path`) only resolve in this layout.
    * Take the files of the old state from the merge base, and those of the new state from the head copy (both in step 1
      of SKILL.md).

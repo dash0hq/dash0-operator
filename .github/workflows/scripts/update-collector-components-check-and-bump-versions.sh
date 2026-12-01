@@ -343,15 +343,15 @@ update_module_requirements "$telemetry_module_dir"
 
 # The watch stall test module uses the patched copy of internal/k8sinventory, which has to be generated for the contrib
 # version of the builder config before the module's requirements can be resolved. When the patch does not apply to that
-# version, the unpatched copy is left in place, which is good enough to update the requirements. The pull request is
-# still created, CI fails on it with the error from the prepare script, and the pull request description points this
-# out.
+# version (because it conflicts with it or because the version already contains it), the unpatched copy is left in
+# place, which is good enough to update the requirements. The pull request is still created, CI fails on it with the
+# error from the prepare script, and the pull request description points this out.
 patch_conflict=false
 prepare_exit_code=0
 "$prepare_patched_k8sinventory" "$builder_config" "$patched_k8sinventory_dir" || prepare_exit_code=$?
 if [[ $prepare_exit_code -eq 2 ]]; then
   patch_conflict=true
-  echo "Warning: the patch for internal/k8sinventory does not apply to the contrib version of $builder_config, see $(dirname "$prepare_patched_k8sinventory")/README.md." >&2
+  echo "Warning: the patch for internal/k8sinventory has to be updated or removed for the contrib version of $builder_config, see $(dirname "$prepare_patched_k8sinventory")/README.md." >&2
 elif [[ $prepare_exit_code -ne 0 ]]; then
   exit "$prepare_exit_code"
 fi

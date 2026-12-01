@@ -8,8 +8,9 @@
 #
 # Usage: prepare-patched-k8sinventory.sh <builder config> <output directory>
 #
-# The output directory is deleted and created again. When the patch can neither be applied nor is already part of the
-# module, the script exits with status 2 and leaves the unpatched module in the output directory.
+# The output directory is deleted and created again. When the patch cannot be applied, because it is already part of the
+# module or because it conflicts with it, the script exits with status 2 and leaves the unpatched module in the output
+# directory.
 
 set -euo pipefail
 
@@ -44,9 +45,13 @@ fi
 # Run outside of any Go module, so the download does not depend on (or change) the module in the current directory.
 download_dir=$(mktemp -d)
 trap 'rm -rf "$download_dir"' EXIT
-module_dir=$(cd "$download_dir" && go mod download -json "$module@$version" | yq -p json '.Dir')
+if ! download_json=$(cd "$download_dir" && go mod download -json "$module@$version"); then
+  echo "Error: cannot download $module@$version: $(yq -p json '.Error // ""' <<< "$download_json")" >&2
+  exit 1
+fi
+module_dir=$(yq -p json '.Dir' <<< "$download_json")
 if [[ -z "$module_dir" || ! -d "$module_dir" ]]; then
-  echo "Error: cannot download $module@$version." >&2
+  echo "Error: cannot download $module@$version, the module directory is missing." >&2
   exit 1
 fi
 
@@ -80,11 +85,9 @@ if apply_patch --check 2> /dev/null; then
   apply_patch
   echo "Applied the patch from $upstream_pr to $module $version in $out_dir."
 elif apply_patch --reverse --check 2> /dev/null; then
-  echo "################################################################################"
-  echo "NOTICE: $module $version already contains the changes from $upstream_pr, the"
-  echo "patch is no longer needed. The collector is built with the unmodified upstream"
-  echo "module. Remove the patch, see $(dirname "$patch_file")/README.md."
-  echo "################################################################################"
+  echo "Error: $module $version already contains the changes from $upstream_pr, the patch is no longer needed." >&2
+  echo "Remove the patch, see $(dirname "$patch_file")/README.md." >&2
+  exit 2
 else
   echo "Error: the patch from $upstream_pr can neither be applied to $module $version nor is it already part of it." >&2
   echo "Either upstream has changed internal/k8sinventory/watch/observer.go, or a different version of the fix has been released." >&2

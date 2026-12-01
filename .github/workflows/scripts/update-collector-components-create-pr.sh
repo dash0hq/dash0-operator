@@ -60,7 +60,7 @@ fi
 if [[ "${patch_conflict:-false}" == "true" ]]; then
   pr_body="${pr_body}"$'\n\n'$(printf \
     '%s\n\n%s' \
-    '**The patch for internal/k8sinventory does not apply to the new contrib version, CI will fail on this PR.**' \
+    '**The patch for internal/k8sinventory does not apply to the new contrib version, or the new contrib version already contains it. CI will fail on this PR.**' \
     'Either the new contrib version contains a fix for the watch stall and the patch can be removed, or the patch has to be updated. See images/collector/src/k8sinventory-patch/README.md.')
 fi
 
