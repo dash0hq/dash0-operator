@@ -38,7 +38,6 @@ receivers:
   - gomod: "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/kubeletstatsreceiver v0.166.0"
   - gomod: "github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.166.0"
 processors:
-  - gomod: "go.opentelemetry.io/collector/processor/batchprocessor v0.166.0"
   - gomod: "go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.0"
   - gomod: "github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.166.0"
   - gomod: "github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.166.0"
