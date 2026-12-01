@@ -396,6 +396,29 @@ var _ = Describe("Edge Proxy tail-sampling gating", func() {
 		Expect(env).To(HaveKey("UPSTREAM_EDGESETTINGS_ENABLED"))
 	})
 
+	It("derives the API endpoint from the Dash0 export, not from dash0Api", func() {
+		opConfig := operatorConfigWithDash0Export.DeepCopy()
+		opConfig.Spec.Dash0Api = []dash0common.Dash0ApiConfiguration{
+			{Endpoint: "https://api.other-region.dash0.com", Authorization: dash0common.Authorization{Token: ptr("other")}},
+		}
+		sc := &dash0v1alpha1.Dash0SignalControl{
+			Spec: dash0v1alpha1.Dash0SignalControlSpec{
+				Sampling: dash0v1alpha1.SamplingConfig{Enabled: ptr(false)},
+			},
+		}
+
+		dep := assembleEdgeProxyDeployment(
+			OperatorNamespace, "test-prefix", sc, opConfig,
+			"edge-proxy:latest", corev1.PullIfNotPresent, testOperatorVersion, testSelfMonitoring, util.ExtraConfig{}, false, false, logd.Discard(),
+		)
+
+		env := envNames(dep.Spec.Template.Spec.Containers[0])
+		Expect(env).To(HaveKey("UPSTREAM_TAILSAMPLING_ENABLED"))
+		Expect(env["UPSTREAM_TAILSAMPLING_ENABLED"].Value).To(Equal("false"))
+		Expect(env).To(HaveKey("UPSTREAM_EDGESETTINGS_ENABLED"))
+		Expect(env["UPSTREAM_EDGESETTINGS_ADDRESS"].Value).To(Equal("https://api.dash0.com"))
+	})
+
 	It("keeps tail sampling on when sampling is enabled", func() {
 		opConfig := operatorConfigWithDash0Export.DeepCopy()
 		opConfig.Spec.Export.Dash0.ApiEndpoint = "https://api.dash0.com"
@@ -411,6 +434,8 @@ var _ = Describe("Edge Proxy tail-sampling gating", func() {
 	})
 
 	It("keeps tail sampling on when sampling is disabled but no API endpoint is available", func() {
+		opConfig := operatorConfigWithDash0Export.DeepCopy()
+		opConfig.Spec.Export.Dash0.Endpoint = "otlp-proxy.example.com:4317"
 		sc := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Sampling: dash0v1alpha1.SamplingConfig{Enabled: ptr(false)},
@@ -418,7 +443,7 @@ var _ = Describe("Edge Proxy tail-sampling gating", func() {
 		}
 
 		dep := assembleEdgeProxyDeployment(
-			OperatorNamespace, "test-prefix", sc, operatorConfigWithDash0Export,
+			OperatorNamespace, "test-prefix", sc, opConfig,
 			"edge-proxy:latest", corev1.PullIfNotPresent, testOperatorVersion, testSelfMonitoring, util.ExtraConfig{}, false, false, logd.Discard(),
 		)
 

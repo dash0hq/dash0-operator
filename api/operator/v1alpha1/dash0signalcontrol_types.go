@@ -103,9 +103,11 @@ type Dash0SignalControlSpec struct {
 
 	// The Dash0 API endpoint used by the dash0settingsonedge extension to fetch settings and rules (it queries
 	// {endpoint}/api/edge/settings on the region-bound Dash0 public API). This setting is optional. When not set,
-	// it defaults to the Dash0 API endpoint configured in the operator configuration resource as-is
-	// (e.g., https://api.eu-central-1.aws.dash0.com). The field name is retained for backwards compatibility;
-	// it must point at the public API host, not the control-plane-api host.
+	// it is derived from the first Dash0 export of the operator configuration resource, so that it matches the
+	// export's authorization: the export's deprecated apiEndpoint if set, otherwise its endpoint with "ingress."
+	// replaced by "api." (e.g., ingress.eu-central-1.aws.dash0.com:4317 becomes
+	// https://api.eu-central-1.aws.dash0.com). The field name is retained for backwards compatibility; it must point
+	// at the public API host, not the control-plane-api host.
 	//
 	// +kubebuilder:validation:Optional
 	ControlPlaneApiEndpoint string `json:"controlPlaneApiEndpoint,omitempty"`
