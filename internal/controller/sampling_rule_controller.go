@@ -336,7 +336,7 @@ func (r *SamplingRuleReconciler) Reconcile(ctx context.Context, req reconcile.Re
 				ctx,
 				r,
 				samplingRuleResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -563,13 +563,14 @@ func (r *SamplingRuleReconciler) ApplySynchronizationResultToStatus(
 ) {
 	samplingRule := synchronizedResource.(*dash0v1alpha1.Dash0SamplingRule)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &samplingRule.Status.SynchronizationStatus,
-			synchronizedAt:        &samplingRule.Status.SynchronizedAt,
-			observedGeneration:    &samplingRule.Status.ObservedGeneration,
-			validationIssues:      &samplingRule.Status.ValidationIssues,
+			synchronizationStatus:        &samplingRule.Status.SynchronizationStatus,
+			synchronizedAt:               &samplingRule.Status.SynchronizedAt,
+			observedGeneration:           &samplingRule.Status.ObservedGeneration,
+			synchronizationSkippedReason: &samplingRule.Status.SynchronizationSkippedReason,
+			validationIssues:             &samplingRule.Status.ValidationIssues,
 		},
 	)
 
@@ -601,7 +602,9 @@ func (r *SamplingRuleReconciler) ApplySynchronizationResultToStatus(
 		}
 		samplingRuleSyncResults = append(samplingRuleSyncResults, syncResultPerEndpointAndDataset)
 	}
-	samplingRule.Status.SynchronizationResults = samplingRuleSyncResults
+	if replaceSynchronizationResults || samplingRule.Status.SynchronizationResults == nil {
+		samplingRule.Status.SynchronizationResults = samplingRuleSyncResults
+	}
 }
 
 func (r *SamplingRuleReconciler) CreateReconcileRequestsForRetryableSyncErrors(

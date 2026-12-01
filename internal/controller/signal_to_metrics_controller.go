@@ -335,7 +335,7 @@ func (r *SignalToMetricsReconciler) Reconcile(ctx context.Context, req reconcile
 				ctx,
 				r,
 				resource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -471,13 +471,14 @@ func (r *SignalToMetricsReconciler) ApplySynchronizationResultToStatus(
 ) {
 	signalToMetrics := synchronizedResource.(*dash0v1alpha1.Dash0SignalToMetrics)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &signalToMetrics.Status.SynchronizationStatus,
-			synchronizedAt:        &signalToMetrics.Status.SynchronizedAt,
-			observedGeneration:    &signalToMetrics.Status.ObservedGeneration,
-			validationIssues:      &signalToMetrics.Status.ValidationIssues,
+			synchronizationStatus:        &signalToMetrics.Status.SynchronizationStatus,
+			synchronizedAt:               &signalToMetrics.Status.SynchronizedAt,
+			observedGeneration:           &signalToMetrics.Status.ObservedGeneration,
+			synchronizationSkippedReason: &signalToMetrics.Status.SynchronizationSkippedReason,
+			validationIssues:             &signalToMetrics.Status.ValidationIssues,
 		},
 	)
 
@@ -509,7 +510,9 @@ func (r *SignalToMetricsReconciler) ApplySynchronizationResultToStatus(
 		}
 		syncResultsForStatus = append(syncResultsForStatus, syncResultPerEndpointAndDataset)
 	}
-	signalToMetrics.Status.SynchronizationResults = syncResultsForStatus
+	if replaceSynchronizationResults || signalToMetrics.Status.SynchronizationResults == nil {
+		signalToMetrics.Status.SynchronizationResults = syncResultsForStatus
+	}
 }
 
 func (r *SignalToMetricsReconciler) CreateReconcileRequestsForRetryableSyncErrors(
