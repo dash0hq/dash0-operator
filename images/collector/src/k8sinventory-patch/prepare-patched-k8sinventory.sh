@@ -90,6 +90,7 @@ elif apply_patch --reverse --check 2> /dev/null; then
   exit 2
 else
   echo "Error: the patch from $upstream_pr can neither be applied to $module $version nor is it already part of it." >&2
+  apply_patch --check >&2 || true
   echo "Either upstream has changed internal/k8sinventory/watch/observer.go, or a different version of the fix has been released." >&2
   echo "If $version contains a fix for https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/51982, remove the patch; otherwise update $patch_file for $version. See $(dirname "$patch_file")/README.md." >&2
   exit 2

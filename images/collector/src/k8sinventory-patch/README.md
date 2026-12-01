@@ -50,8 +50,8 @@ its versions are updated together with the builder config by
 Once a contrib release that contains a fix for #51982 is used, revert the changes from the PR that has added this file.
 That is, remove
 * this directory,
-* the `replaces` entry for `internal/k8sinventory` in `../builder/config.yaml`, and the `COPY` and `RUN` instructions
-  for this directory in `../../Dockerfile`,
+* the `replaces` entry for `internal/k8sinventory` in `../builder/config.yaml`, the `COPY` and `RUN` instructions for
+  this directory in `../../Dockerfile`, and `bash` in its `apk add` instruction,
 * the target `collector-k8sinventory-patched` and its use as a prerequisite, the target
   `collector-k8sinventory-unit-tests`, and the `-not -path ./images/collector/src/k8sinventory/\*` exclusions in the
   `Makefile`,
@@ -59,7 +59,9 @@ That is, remove
 * `patched_k8sinventory_dir`, `prepare_patched_k8sinventory`, the call of the script and the handling of
   `patch_conflict` in `.github/workflows/scripts/update-collector-components-check-and-bump-versions.sh`, and the
   `patch_conflict` paragraph of the pull request description in
-  `.github/workflows/scripts/update-collector-components-create-pr.sh`.
+  `.github/workflows/scripts/update-collector-components-create-pr.sh`,
+* the step for this directory in `.claude/skills/dependency-update-impact-check/collector.md`.
 
-`../watchstalltest` can be optionally kept, as a regression test, without the `replace` directive for
-`internal/k8sinventory` in its `go.mod`.
+Optionally, `../watchstalltest` coud be kept (without the `replace` directive for
+`internal/k8sinventory` in its `go.mod`) even after removing the patch, as a regression test.
+The value of a single, rather specific regression test for upstream is questionable though.
