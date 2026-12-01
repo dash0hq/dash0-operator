@@ -17,9 +17,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
+	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
+	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
 
@@ -291,18 +298,20 @@ var _ = Describe("The API Sync", Ordered, func() {
 	Describe("writeCommonStatus", func() {
 		type commonStatus struct {
 			synchronizationStatus        dash0common.Dash0ApiResourceSynchronizationStatus
-			synchronizedAt               metav1.Time
+			synchronizedAt               *metav1.Time
 			observedGeneration           int64
 			synchronizationSkippedReason string
 			validationIssues             []string
 		}
 
+		previousSynchronizedAt := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 		var status commonStatus
 		var pointers ownedResourceCommonStatus
 
 		BeforeEach(func() {
 			status = commonStatus{
 				synchronizationStatus:        dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+				synchronizedAt:               ptr.To(previousSynchronizedAt),
 				observedGeneration:           1,
 				synchronizationSkippedReason: "previous reason",
 				validationIssues:             []string{"previous issue"},
@@ -332,31 +341,488 @@ var _ = Describe("The API Sync", Ordered, func() {
 			Expect(results.writeCommonStatus(3, pointers)).To(BeTrue())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful))
 			Expect(status.observedGeneration).To(Equal(int64(3)))
+			Expect(status.synchronizedAt).NotTo(BeNil())
 			Expect(status.synchronizedAt.Time).To(BeTemporally(">=", testStartedAt))
 			Expect(status.synchronizationSkippedReason).To(BeEmpty())
 			Expect(status.validationIssues).To(BeNil())
 		})
 
-		It("writes a skipped synchronization and asks to keep the results per endpoint", func() {
+		It("writes a skipped synchronization and keeps the results and the time of the last synchronization", func() {
 			results := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
 			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
 			Expect(status.observedGeneration).To(Equal(int64(3)))
+			Expect(status.synchronizedAt).To(Equal(ptr.To(previousSynchronizedAt)))
 			Expect(status.synchronizationSkippedReason).To(
 				Equal("There is no Dash0 monitoring resource in namespace test."))
 			Expect(status.validationIssues).To(BeNil())
 		})
 
-		It("writes validation issues of the resource as failed and asks to keep the results per endpoint", func() {
+		It("does not set the time of the last synchronization when a resource is skipped before its first sync", func() {
+			status.synchronizedAt = nil
+			results := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
+			Expect(results.writeCommonStatus(1, pointers)).To(BeFalse())
+			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
+			Expect(status.synchronizedAt).To(BeNil())
+		})
+
+		It("writes validation issues of the resource as failed and keeps the results and the time of the last "+
+			"synchronization", func() {
 			results := synchronizationResults{resourceValidationIssues: []string{"The resource has no spec."}}
 			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
 			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
 			Expect(status.observedGeneration).To(Equal(int64(3)))
+			Expect(status.synchronizedAt).To(Equal(ptr.To(previousSynchronizedAt)))
 			Expect(status.synchronizationSkippedReason).To(BeEmpty())
 			Expect(status.validationIssues).To(Equal([]string{"The resource has no spec."}))
 		})
+
+		It("reports a skipped synchronization when there is both a reason and a validation issue", func() {
+			results := synchronizationResults{
+				notSynchronizedReason:    "There is no Dash0 monitoring resource in namespace test.",
+				resourceValidationIssues: []string{"The resource has no spec."},
+			}
+			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
+			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
+			Expect(status.synchronizedAt).To(Equal(ptr.To(previousSynchronizedAt)))
+		})
+	})
+
+	Describe("writeSkippedSynchronizationResult", func() {
+		ctx := context.Background()
+		logger := logd.FromContext(ctx)
+		var reconciler *recordingOwnedResourceReconciler
+		var ownedResource *dash0v1alpha1.Dash0View
+
+		BeforeEach(func() {
+			reconciler = newRecordingOwnedResourceReconciler(fake.NewClientBuilder().WithScheme(scheme.Scheme).Build())
+			ownedResource = createViewResource(TestNamespaceName, "skipped-view")
+		})
+
+		It("writes the reason why the resource has not been synchronized", func() {
+			writeSkippedSynchronizationResult(
+				ctx,
+				reconciler,
+				ownedResource,
+				&preconditionValidationResult{notSynchronizedReason: "reason"},
+				logger,
+			)
+			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{{notSynchronizedReason: "reason"}}))
+			Expect(reconciler.writtenObjects).To(Equal([]client.Object{ownedResource}))
+		})
+
+		It("writes a validation issue of the resource", func() {
+			writeSkippedSynchronizationResult(
+				ctx,
+				reconciler,
+				ownedResource,
+				&preconditionValidationResult{validationIssue: "The resource has no spec."},
+				logger,
+			)
+			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{
+				{resourceValidationIssues: []string{"The resource has no spec."}},
+			}))
+		})
+
+		It("writes nothing without an owned resource", func() {
+			writeSkippedSynchronizationResult(
+				ctx,
+				reconciler,
+				nil,
+				&preconditionValidationResult{notSynchronizedReason: "reason"},
+				logger,
+			)
+			Expect(reconciler.writtenResults).To(BeEmpty())
+		})
+
+		It("writes nothing for a reconciler of a third-party resource type", func() {
+			Expect(func() {
+				writeSkippedSynchronizationResult(
+					ctx,
+					thirdPartyResourceReconcilerStub{},
+					ownedResource,
+					&preconditionValidationResult{notSynchronizedReason: "reason"},
+					logger,
+				)
+			}).NotTo(Panic())
+		})
+	})
+
+	Describe("synchronizing a resource when a precondition is not met", func() {
+		ctx := context.Background()
+		logger := logd.FromContext(ctx)
+		var reconciler *recordingOwnedResourceReconciler
+		var ownedResource *dash0v1alpha1.Dash0View
+		var unstructuredResource *unstructured.Unstructured
+
+		BeforeEach(func() {
+			reconciler = newRecordingOwnedResourceReconciler(fake.NewClientBuilder().WithScheme(scheme.Scheme).Build())
+			ownedResource = createViewResource(TestNamespaceName, "precondition-view")
+			var err error
+			unstructuredResource, err = structToMap(ownedResource)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		AfterEach(func() {
+			apiSyncFailures.delete(newApiSyncResourceKey(reconciler, TestNamespaceName, "precondition-view"))
+		})
+
+		It("writes the reason to the status for an upsert", func() {
+			synchronizeViaApiAndUpdateStatus(ctx, reconciler, unstructuredResource, ownedResource, upsertAction, logger)
+			Expect(reconciler.writtenResults).To(HaveLen(1))
+			Expect(reconciler.writtenResults[0].notSynchronizedReason).To(
+				Equal("There is no Dash0 monitoring resource in namespace test-namespace."))
+		})
+
+		It("does not write a status for a deletion", func() {
+			synchronizeViaApiAndUpdateStatus(ctx, reconciler, unstructuredResource, ownedResource, deleteAction, logger)
+			Expect(reconciler.writtenResults).To(BeEmpty())
+		})
+	})
+
+	Describe("validatePreconditionsAndPreprocess", func() {
+		ctx := context.Background()
+		logger := logd.FromContext(ctx)
+
+		monitoringResourceWithSpec := func(spec dash0v1beta1.Dash0MonitoringSpec) *dash0v1beta1.Dash0Monitoring {
+			return &dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: MonitoringResourceQualifiedName.Namespace,
+					Name:      MonitoringResourceQualifiedName.Name,
+				},
+				Spec: spec,
+			}
+		}
+
+		viewWithoutSpec := func() *unstructured.Unstructured {
+			return &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "operator.dash0.com/v1alpha1",
+				"kind":       "Dash0View",
+				"metadata": map[string]any{
+					"namespace": TestNamespaceName,
+					"name":      "view-without-spec",
+				},
+			}}
+		}
+
+		type preconditionTestConfig struct {
+			client                      func() client.Client
+			defaultApiConfigs           []ApiConfig
+			resource                    func() *unstructured.Unstructured
+			expectedReason              string
+			expectedValidationIssue     string
+			expectedPreconditionFailure apiSyncPreconditionFailure
+		}
+
+		DescribeTable("reports why a resource is not synchronized", func(testConfig preconditionTestConfig) {
+			reconciler := NewViewReconciler(
+				testConfig.client(),
+				"cluster-id",
+				NewLeaderElectionAwareMock(true),
+				recorder,
+				testApiClientPool(),
+			)
+			reconciler.defaultApiConfigs.Set(testConfig.defaultApiConfigs)
+			resource := testConfig.resource
+			if resource == nil {
+				resource = func() *unstructured.Unstructured {
+					unstructuredResource, err := structToMap(createViewResource(TestNamespaceName, "precondition-view"))
+					Expect(err).NotTo(HaveOccurred())
+					return unstructuredResource
+				}
+			}
+
+			result := validatePreconditionsAndPreprocess(ctx, reconciler, resource(), logger)
+
+			Expect(result.synchronizeResource).To(BeFalse())
+			if testConfig.expectedReason == "" {
+				Expect(result.notSynchronizedReason).To(BeEmpty())
+			} else {
+				Expect(result.notSynchronizedReason).To(ContainSubstring(testConfig.expectedReason))
+			}
+			Expect(result.validationIssue).To(Equal(testConfig.expectedValidationIssue))
+			Expect(result.preconditionFailure).To(Equal(testConfig.expectedPreconditionFailure))
+		},
+			Entry("when the lookup of the monitoring resource fails", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().
+						WithScheme(scheme.Scheme).
+						WithInterceptorFuncs(interceptor.Funcs{
+							List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+								return errors.New("list failed")
+							},
+						}).
+						Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				expectedReason: "An error occurred when looking up the Dash0 monitoring resource in namespace " +
+					"test-namespace: list failed",
+				expectedPreconditionFailure: apiSyncPreconditionFailureMonitoringResourceLookup,
+			}),
+			Entry("when there is no monitoring resource", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				expectedReason:    "There is no Dash0 monitoring resource in namespace test-namespace.",
+			}),
+			Entry("when the API config of the monitoring resource is not available", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().
+						WithScheme(scheme.Scheme).
+						WithObjects(monitoringResourceWithSpec(MonitoringResourceDefaultSpec)).
+						Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				expectedReason: "The Dash0 API config of the Dash0 monitoring resource in namespace test-namespace " +
+					"is not available (yet).",
+				expectedPreconditionFailure: apiSyncPreconditionFailureApiConfigUnavailable,
+			}),
+			Entry("when the Dash0 export of the monitoring resource has no API endpoint", preconditionTestConfig{
+				client: func() client.Client {
+					spec := *MonitoringResourceDefaultSpec.DeepCopy()
+					spec.Exports[0].Dash0.ApiEndpoint = ""
+					return fake.NewClientBuilder().
+						WithScheme(scheme.Scheme).
+						WithObjects(monitoringResourceWithSpec(spec)).
+						Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				expectedReason: "The Dash0 monitoring resource in namespace test-namespace has a Dash0 export without " +
+					"a Dash0 API endpoint",
+			}),
+			Entry("when there is no valid API config", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().
+						WithScheme(scheme.Scheme).
+						WithObjects(monitoringResourceWithSpec(MonitoringResourceDefaultSpecWithoutExport)).
+						Build()
+				},
+				expectedReason: "No valid Dash0 API config is available, neither in the Dash0 monitoring resource in " +
+					"namespace test-namespace nor in the Dash0 operator configuration resource.",
+			}),
+			Entry("when the resource has no spec", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().
+						WithScheme(scheme.Scheme).
+						WithObjects(monitoringResourceWithSpec(MonitoringResourceDefaultSpecWithoutExport)).
+						Build()
+				},
+				defaultApiConfigs:       []ApiConfig{apiSyncTestApiConfig},
+				resource:                viewWithoutSpec,
+				expectedValidationIssue: "The resource has no spec.",
+			}),
+			Entry("when the resource object is empty and there is no default API config", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+				},
+				resource: func() *unstructured.Unstructured { return &unstructured.Unstructured{} },
+				expectedReason: "No valid Dash0 API config is available in the Dash0 operator configuration " +
+					"resource.",
+			}),
+			Entry("when the resource object is empty", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				resource:          func() *unstructured.Unstructured { return &unstructured.Unstructured{} },
+				expectedReason:    "The resource object is absent or empty.",
+			}),
+			Entry("when a resource without namespace has no spec", preconditionTestConfig{
+				client: func() client.Client {
+					return fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+				},
+				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
+				resource: func() *unstructured.Unstructured {
+					return &unstructured.Unstructured{Object: map[string]any{
+						"metadata": map[string]any{"name": "view-without-namespace"},
+					}}
+				},
+				expectedValidationIssue: "The resource has no spec.",
+			}),
+		)
 	})
 })
+
+var _ = Describe("Writing the synchronization result to an owned resource", Ordered, func() {
+	ctx := context.Background()
+	logger := logd.FromContext(ctx)
+	const clusterId = "cluster-id"
+	const resourceName = "status-sequence"
+
+	type statusSequenceTestConfig struct {
+		reconciler func() OwnedResourceReconciler
+		resource   func() client.Object
+	}
+
+	successfulSynchronization := synchronizationResults{
+		resultsPerApiConfig: []synchronizationResultPerApiConfig{
+			{
+				apiConfig: ApiConfig{Endpoint: ApiEndpointStandardizedTest, Dataset: DatasetCustomTest},
+				successfullySynchronized: []SuccessfulSynchronizationResult{
+					{ItemName: resourceName, Labels: Dash0ApiObjectLabels{Id: "id", Origin: "origin"}},
+				},
+				resourceToRequestsResult: &ResourceToRequestsResult{},
+			},
+		},
+	}
+	skippedSynchronization := newNotSynchronizedResult("There is no Dash0 monitoring resource in namespace test.")
+
+	readStatus := func(resource client.Object) map[string]any {
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
+		unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(resource)
+		Expect(err).NotTo(HaveOccurred())
+		status, _, _ := unstructured.NestedMap(unstructuredResource, "status")
+		return status
+	}
+
+	BeforeAll(func() {
+		EnsureTestNamespaceExists(ctx, k8sClient)
+	})
+
+	DescribeTable("keeps the results and the time of the last synchronization when the synchronization is skipped",
+		func(testConfig statusSequenceTestConfig) {
+			reconciler := testConfig.reconciler()
+			resource := testConfig.resource()
+			Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, resource))).To(Succeed())
+			})
+
+			reconciler.WriteSynchronizationResultToSynchronizedResource(ctx, resource, skippedSynchronization, logger)
+			status := readStatus(resource)
+			Expect(status["synchronizationStatus"]).To(
+				Equal(string(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized)))
+			Expect(status).NotTo(HaveKey("synchronizedAt"))
+			Expect(status["synchronizationResults"]).To(BeEmpty())
+
+			reconciler.WriteSynchronizationResultToSynchronizedResource(ctx, resource, successfulSynchronization, logger)
+			status = readStatus(resource)
+			Expect(status["synchronizationStatus"]).To(
+				Equal(string(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful)))
+			Expect(status).NotTo(HaveKey("synchronizationSkippedReason"))
+			Expect(status["synchronizationResults"]).To(HaveLen(1))
+			synchronizedAt := status["synchronizedAt"]
+			Expect(synchronizedAt).NotTo(BeNil())
+			resultsOfFirstSynchronization := status["synchronizationResults"]
+
+			reconciler.WriteSynchronizationResultToSynchronizedResource(ctx, resource, skippedSynchronization, logger)
+			status = readStatus(resource)
+			Expect(status["synchronizationStatus"]).To(
+				Equal(string(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized)))
+			Expect(status["synchronizationSkippedReason"]).To(
+				Equal("There is no Dash0 monitoring resource in namespace test."))
+			Expect(status["synchronizedAt"]).To(Equal(synchronizedAt))
+			Expect(status["synchronizationResults"]).To(Equal(resultsOfFirstSynchronization))
+			Expect(status["observedGeneration"]).To(Equal(resource.GetGeneration()))
+
+			reconciler.WriteSynchronizationResultToSynchronizedResource(ctx, resource, successfulSynchronization, logger)
+			status = readStatus(resource)
+			Expect(status["synchronizationStatus"]).To(
+				Equal(string(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful)))
+			Expect(status).NotTo(HaveKey("synchronizationSkippedReason"))
+			Expect(status["synchronizedAt"]).NotTo(BeNil())
+			Expect(status["synchronizationResults"]).To(HaveLen(1))
+		},
+		Entry("generative AI evaluation", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler {
+				return NewGenerativeAiEvaluationReconciler(
+					k8sClient,
+					clusterId,
+					generativeAiEvaluationLeaderElectionAware,
+					testApiClientPool(),
+				)
+			},
+			resource: func() client.Object {
+				resource := createGenerativeAiEvaluationResource()
+				resource.Name = resourceName
+				return resource
+			},
+		}),
+		Entry("notification channel", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createNotificationChannelReconciler(clusterId) },
+			resource: func() client.Object {
+				return createNotificationChannelResource(TestNamespaceName, resourceName)
+			},
+		}),
+		Entry("sampling rule", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSamplingRuleReconciler(clusterId) },
+			resource:   func() client.Object { return createSamplingRuleResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("signal to metrics", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSignalToMetricsReconciler(clusterId) },
+			resource:   func() client.Object { return createSignalToMetricsResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("SLO", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler {
+				return NewSLOReconciler(k8sClient, clusterId, sloLeaderElectionAware, testApiClientPool())
+			},
+			resource: func() client.Object {
+				resource := createSLOResource()
+				resource.Name = resourceName
+				return resource
+			},
+		}),
+		Entry("spam filter", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSpamFilterReconciler(clusterId) },
+			resource:   func() client.Object { return createSpamFilterResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("synthetic check", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSyntheticCheckReconciler(clusterId) },
+			resource:   func() client.Object { return createSyntheticCheckResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("team", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createTeamReconciler(clusterId) },
+			resource:   func() client.Object { return createTeamResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("time series aggregation", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createTimeSeriesAggregationReconciler(clusterId) },
+			resource: func() client.Object {
+				return createTimeSeriesAggregationResource(TestNamespaceName, resourceName)
+			},
+		}),
+		Entry("view", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createViewReconciler(clusterId) },
+			resource:   func() client.Object { return createViewResource(TestNamespaceName, resourceName) },
+		}),
+	)
+})
+
+// recordingOwnedResourceReconciler is a view reconciler that records the synchronization results it is asked to write
+// to the status of a resource, instead of writing them.
+type recordingOwnedResourceReconciler struct {
+	*ViewReconciler
+	writtenObjects []client.Object
+	writtenResults []synchronizationResults
+}
+
+func newRecordingOwnedResourceReconciler(k8sClient client.Client) *recordingOwnedResourceReconciler {
+	return &recordingOwnedResourceReconciler{
+		ViewReconciler: NewViewReconciler(
+			k8sClient,
+			"cluster-id",
+			NewLeaderElectionAwareMock(true),
+			recorder,
+			testApiClientPool(),
+		),
+	}
+}
+
+func (r *recordingOwnedResourceReconciler) WriteSynchronizationResultToSynchronizedResource(
+	_ context.Context,
+	synchronizedResource client.Object,
+	syncResults synchronizationResults,
+	_ logd.Logger,
+) {
+	r.writtenObjects = append(r.writtenObjects, synchronizedResource)
+	r.writtenResults = append(r.writtenResults, syncResults)
+}
+
+// thirdPartyResourceReconcilerStub is an ApiSyncReconciler that does not implement OwnedResourceReconciler. Calling
+// any of its methods panics.
+type thirdPartyResourceReconcilerStub struct {
+	ApiSyncReconciler
+}
 
 var _ = Describe("Converting API client errors", func() {
 	const actionLabel = "synchronize the view \"v\": PUT https://api.dash0.com/api/views/o?dataset=d"
@@ -443,4 +909,21 @@ func verifyOwnedResourceIsNotSynchronized(
 		g.Expect(status["synchronizationSkippedReason"]).To(ContainSubstring(expectedReason))
 		g.Expect(status["observedGeneration"]).To(Equal(resource.GetGeneration()))
 	}).Should(Succeed())
+}
+
+// verifyOwnedResourceHasNeverBeenSynchronized verifies the same as verifyOwnedResourceIsNotSynchronized, and in
+// addition that the status has no time and no results of a previous synchronization.
+func verifyOwnedResourceHasNeverBeenSynchronized(
+	ctx context.Context,
+	k8sClient client.Client,
+	resource client.Object,
+	expectedReason string,
+) {
+	verifyOwnedResourceIsNotSynchronized(ctx, k8sClient, resource, expectedReason)
+	unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(resource)
+	Expect(err).NotTo(HaveOccurred())
+	status, _, _ := unstructured.NestedMap(unstructuredResource, "status")
+	Expect(status).NotTo(HaveKey("synchronizedAt"))
+	Expect(status).NotTo(HaveKey("validationIssues"))
+	Expect(status["synchronizationResults"]).To(BeEmpty())
 }

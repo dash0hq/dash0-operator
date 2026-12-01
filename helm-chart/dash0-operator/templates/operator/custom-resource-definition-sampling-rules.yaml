@@ -180,6 +180,10 @@ spec:
                 - not-synchronized
                 type: string
               synchronizedAt:
+                description: |-
+                  SynchronizedAt is the time of the most recent synchronization of the resource with the Dash0 API. It is not
+                  updated when the synchronization has been skipped (synchronizationStatus not-synchronized) or when the resource
+                  is invalid. It is absent when the resource has never been synchronized.
                 format: date-time
                 type: string
               validationIssues:
@@ -189,7 +193,6 @@ spec:
             required:
             - synchronizationResults
             - synchronizationStatus
-            - synchronizedAt
             type: object
         type: object
     served: true

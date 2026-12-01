@@ -196,10 +196,14 @@ type SLOObjective struct {
 
 // SLOStatus defines the observed state of an SLO, in the same shape as Dash0SyntheticCheckStatus.
 type SLOStatus struct {
-	SynchronizationStatus  dash0common.Dash0ApiResourceSynchronizationStatus `json:"synchronizationStatus"`
-	SynchronizedAt         metav1.Time                                       `json:"synchronizedAt"`
-	ValidationIssues       []string                                          `json:"validationIssues,omitempty"`
-	SynchronizationResults []SLOSynchronizationResultPerEndpointAndDataset   `json:"synchronizationResults"`
+	SynchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus `json:"synchronizationStatus"`
+	// SynchronizedAt is the time of the most recent synchronization of the resource with the Dash0 API. It is not
+	// updated when the synchronization has been skipped (synchronizationStatus not-synchronized) or when the resource
+	// is invalid. It is absent when the resource has never been synchronized.
+	// +kubebuilder:validation:Optional
+	SynchronizedAt         *metav1.Time                                    `json:"synchronizedAt,omitempty"`
+	ValidationIssues       []string                                        `json:"validationIssues,omitempty"`
+	SynchronizationResults []SLOSynchronizationResultPerEndpointAndDataset `json:"synchronizationResults"`
 	// ObservedGeneration is the metadata.generation of the resource that the operator has processed most recently.
 	// When it is equal to metadata.generation, the status reflects the current spec of the resource.
 	// +kubebuilder:validation:Optional

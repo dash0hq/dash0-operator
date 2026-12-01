@@ -351,7 +351,7 @@ type synchronizationResults struct {
 // common.
 type ownedResourceCommonStatus struct {
 	synchronizationStatus        *dash0common.Dash0ApiResourceSynchronizationStatus
-	synchronizedAt               *metav1.Time
+	synchronizedAt               **metav1.Time
 	observedGeneration           *int64
 	synchronizationSkippedReason *string
 	validationIssues             *[]string
@@ -359,11 +359,10 @@ type ownedResourceCommonStatus struct {
 
 // writeCommonStatus sets the status fields that all resource types owned by the operator have in common, and reports
 // whether the synchronization results per endpoint and dataset need to be replaced. That is only the case when the
-// resource has actually been synchronized; when the synchronization has been skipped, the results of the most recent
-// synchronization are kept.
+// resource has actually been synchronized; when the synchronization has been skipped, the results and the timestamp of
+// the most recent synchronization are kept.
 func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) bool {
 	*status.observedGeneration = generation
-	*status.synchronizedAt = metav1.Time{Time: time.Now()}
 	*status.synchronizationSkippedReason = s.notSynchronizedReason
 	*status.validationIssues = s.resourceValidationIssues
 	switch {
@@ -375,6 +374,7 @@ func (s *synchronizationResults) writeCommonStatus(generation int64, status owne
 		return false
 	default:
 		*status.synchronizationStatus = s.resourceSyncStatus()
+		*status.synchronizedAt = &metav1.Time{Time: time.Now()}
 		return true
 	}
 }

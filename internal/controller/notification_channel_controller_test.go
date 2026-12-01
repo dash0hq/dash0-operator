@@ -152,6 +152,32 @@ var _ = Describe(
 				)
 
 				It(
+					"ignores notification channel resource changes if no valid API config is available", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+						ncReconciler.RemoveDefaultApiConfigs(ctx, logger)
+
+						ncResource := createNotificationChannelResource(TestNamespaceName, notificationChannelName)
+						Expect(k8sClient.Create(ctx, ncResource)).To(Succeed())
+
+						_, err := ncReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: notificationChannelName},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+
+						verifyOwnedResourceHasNeverBeenSynchronized(
+							ctx,
+							k8sClient,
+							&dash0v1beta1.Dash0NotificationChannel{
+								ObjectMeta: metav1.ObjectMeta{Namespace: TestNamespaceName, Name: notificationChannelName},
+							},
+							"No valid Dash0 API config is available",
+						)
+					},
+				)
+
+				It(
 					"creates a notification channel", func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 

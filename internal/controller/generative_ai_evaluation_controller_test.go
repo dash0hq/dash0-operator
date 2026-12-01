@@ -62,6 +62,39 @@ var _ = Describe(
 		)
 
 		It(
+			"does not synchronize a generative AI evaluation if no Dash0 monitoring resource exists in the namespace",
+			func() {
+				generativeAiEvaluationReconciler := NewGenerativeAiEvaluationReconciler(
+					k8sClient,
+					types.UID(clusterId),
+					generativeAiEvaluationLeaderElectionAware,
+					testApiClientPool(),
+				)
+				generativeAiEvaluationReconciler.defaultApiConfigs.Set(
+					[]ApiConfig{{Endpoint: ApiEndpointTest, Dataset: DatasetCustomTest, Token: AuthorizationTokenTest}},
+				)
+
+				Expect(k8sClient.Create(ctx, createGenerativeAiEvaluationResource())).To(Succeed())
+
+				_, err := generativeAiEvaluationReconciler.Reconcile(
+					ctx, reconcile.Request{
+						NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: generativeAiEvaluationName},
+					},
+				)
+				Expect(err).NotTo(HaveOccurred())
+
+				verifyOwnedResourceHasNeverBeenSynchronized(
+					ctx,
+					k8sClient,
+					&dash0dashv1alpha1.Dash0GenerativeAiEvaluation{
+						ObjectMeta: metav1.ObjectMeta{Namespace: TestNamespaceName, Name: generativeAiEvaluationName},
+					},
+					"There is no Dash0 monitoring resource in namespace",
+				)
+			},
+		)
+
+		It(
 			"creates a generative AI evaluation", func() {
 				testStartedAt := time.Now()
 				EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)

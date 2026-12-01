@@ -170,8 +170,12 @@ type Dash0TimeSeriesAggregationAttributeModificationContext string
 
 // Dash0TimeSeriesAggregationStatus defines the observed state of a Dash0TimeSeriesAggregation resource.
 type Dash0TimeSeriesAggregationStatus struct {
-	SynchronizationStatus  dash0common.Dash0ApiResourceSynchronizationStatus                      `json:"synchronizationStatus"`
-	SynchronizedAt         metav1.Time                                                            `json:"synchronizedAt"`
+	SynchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus `json:"synchronizationStatus"`
+	// SynchronizedAt is the time of the most recent synchronization of the resource with the Dash0 API. It is not
+	// updated when the synchronization has been skipped (synchronizationStatus not-synchronized) or when the resource
+	// is invalid. It is absent when the resource has never been synchronized.
+	// +kubebuilder:validation:Optional
+	SynchronizedAt         *metav1.Time                                                           `json:"synchronizedAt,omitempty"`
 	ValidationIssues       []string                                                               `json:"validationIssues,omitempty"`
 	SynchronizationResults []Dash0TimeSeriesAggregationSynchronizationResultPerEndpointAndDataset `json:"synchronizationResults"`
 	// ObservedGeneration is the metadata.generation of the resource that the operator has processed most recently.

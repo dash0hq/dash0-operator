@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -426,7 +427,7 @@ func createViewWithSynchronizationError(ctx context.Context, name string, httpSt
 	}
 	view.Status = dash0v1alpha1.Dash0ViewStatus{
 		SynchronizationStatus: syncStatus,
-		SynchronizedAt:        metav1.Now(),
+		SynchronizedAt:        ptr.To(metav1.Now()),
 		SynchronizationResults: []dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset{
 			{
 				SynchronizationStatus: syncStatus,
