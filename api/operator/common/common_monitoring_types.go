@@ -314,8 +314,9 @@ const (
 	Dash0ApiResourceSynchronizationStatusFailed Dash0ApiResourceSynchronizationStatus = "failed"
 
 	// Dash0ApiResourceSynchronizationStatusNotSynchronized means the operator has not attempted to synchronize the
-	// resource, because synchronization is not configured for it or a precondition is not met, for example when there
-	// is no Dash0 monitoring resource in the namespace. The status field synchronizationSkippedReason has the details.
+	// resource, because synchronization is not configured for it, a precondition is not met (for example when there is
+	// no Dash0 monitoring resource in the namespace), or the operator could not process the resource. The status field
+	// synchronizationSkippedReason has the details.
 	Dash0ApiResourceSynchronizationStatusNotSynchronized Dash0ApiResourceSynchronizationStatus = "not-synchronized"
 )
 
