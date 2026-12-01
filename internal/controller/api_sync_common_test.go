@@ -1029,6 +1029,30 @@ var _ = Describe("Writing the status of an owned resource after a conflict", fun
 			expectedObservedGeneration:    reconciledGeneration,
 			expectedResultIds:             []string{},
 		}),
+		Entry("a skipped result wins against a concurrent real result of an older generation", conflictTestConfig{
+			syncResults: skippedResult,
+			concurrentWrite: writeConcurrentStatus(
+				dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+				reconciledGeneration-1,
+				"",
+			),
+			expectedSynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized,
+			expectedObservedGeneration:    reconciledGeneration,
+			expectedSkippedReason:         "our reason",
+			expectedResultIds:             []string{},
+		}),
+		Entry("a skipped result yields to a concurrent skipped result of a newer generation", conflictTestConfig{
+			syncResults: skippedResult,
+			concurrentWrite: writeConcurrentStatus(
+				dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized,
+				reconciledGeneration+1,
+				"concurrent reason",
+			),
+			expectedSynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized,
+			expectedObservedGeneration:    reconciledGeneration + 1,
+			expectedSkippedReason:         "concurrent reason",
+			expectedResultIds:             []string{},
+		}),
 		Entry("a skipped result is written when only the metadata has changed concurrently", conflictTestConfig{
 			syncResults:                   skippedResult,
 			concurrentWrite:               addLabel,

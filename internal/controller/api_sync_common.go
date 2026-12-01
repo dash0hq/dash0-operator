@@ -787,7 +787,9 @@ func writeSkippedSynchronizationResult(
 //   - a result of an actual synchronization is applied again on top of the current state of the resource, unless a
 //     result of a newer generation of the resource has been written in the meantime;
 //   - a skipped synchronization (syncResults.notSynchronizedReason or syncResults.typeIndependentValidationIssues) is
-//     dropped when the status has been changed in the meantime, since the other writer has newer information.
+//     dropped when the status has been changed in the meantime by a writer that has processed the same or a newer
+//     generation of the resource, since that writer has newer information. A status that reports an older generation
+//     is overwritten.
 //
 // When only other parts of the resource have changed, the result is applied again in both cases. The observed
 // generation that is written is always the generation of the resource that has been reconciled.
@@ -857,20 +859,22 @@ func applySynchronizationResultToCurrentState(
 	}
 	currentStatus := statusOf(currentResource)
 	if !reflect.DeepEqual(currentStatus, statusAsRead) {
-		if isSkipped {
+		observedGeneration, found, _ := unstructured.NestedInt64(currentStatus, "observedGeneration")
+		if isSkipped && found && observedGeneration >= reconciledGeneration {
 			logger.Debug(
 				fmt.Sprintf(
-					"The status of the %s %s/%s has been changed concurrently, dropping the result of the skipped "+
-						"synchronization.",
+					"The status of the %s %s/%s has been changed concurrently and reports generation %d, dropping "+
+						"the result of the skipped synchronization of generation %d.",
 					reconciler.KindDisplayName(),
 					ownedResource.GetNamespace(),
 					ownedResource.GetName(),
+					observedGeneration,
+					reconciledGeneration,
 				),
 			)
 			return nil
 		}
-		observedGeneration, found, _ := unstructured.NestedInt64(currentStatus, "observedGeneration")
-		if found && observedGeneration > reconciledGeneration {
+		if !isSkipped && found && observedGeneration > reconciledGeneration {
 			logger.Debug(
 				fmt.Sprintf(
 					"The status of the %s %s/%s already reports generation %d, dropping the synchronization result of "+
