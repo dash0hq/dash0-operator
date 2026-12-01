@@ -481,6 +481,10 @@ To buffer longer outages, raise the memory limit of the collector containers; th
 the queue capacity explicitly, use `operator.collectors.sendingQueueSizeMiB`, and make sure the memory limit leaves room
 for it: the in-memory representation of the queued telemetry is about 1.5 to 3.5 times larger than its encoded size.
 
+The queue capacity also limits the size of a single request to the OTLP gRPC receivers (port 4317): a larger request
+could never be queued, so the receiver rejects it (`ResourceExhausted`) before decoding it. The OTLP HTTP receivers
+(port 4318) accept requests of up to 20 MiB.
+
 Exporters to backends other than Dash0 (`grpc` and `http` exports) do not retry failed exports, and drop exports that
 take longer than five seconds, see [Exporting to Multiple Backends](#exporting-to-multiple-backends).
 

@@ -849,6 +849,7 @@ func (e *collectorConfigMatrixEntry) templateValues() *collectorConfigurationTem
 		e.filters,
 		e.transforms,
 		e.config.DaemonSetCollectorMemoryLimit,
+		nil,
 		e.targetAllocatorMtlsConfig,
 	)
 }

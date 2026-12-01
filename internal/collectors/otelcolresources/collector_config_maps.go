@@ -179,6 +179,8 @@ type collectorConfigurationTemplateValues struct {
 	// template falls back to the percentage-based memory_limiter configuration.
 	MemoryLimiterLimitMiB      int
 	MemoryLimiterSpikeLimitMiB int
+	// OtlpGrpcMaxRecvMsgSizeMiB is the max_recv_msg_size_mib of the OTLP gRPC receiver, see otlpGrpcMaxRecvMsgSizeMiB.
+	OtlpGrpcMaxRecvMsgSizeMiB uint64
 }
 
 var (
@@ -303,6 +305,7 @@ func assembleDaemonSetCollectorConfigMap(
 		filters,
 		transforms,
 		config.DaemonSetCollectorMemoryLimit,
+		nil, // the daemonset collector does not receive the batches of other collectors
 		daemonSetCollectorConfigurationTemplate,
 		DaemonSetCollectorConfigConfigMapName(config.NamePrefix),
 		targetAllocatorMtlsConfig,
@@ -329,6 +332,7 @@ func assembleDeploymentCollectorConfigMap(
 		filters,
 		transforms,
 		config.DeploymentCollectorMemoryLimit,
+		nil, // the deployment collector does not receive the batches of other collectors
 		deploymentCollectorConfigurationTemplate,
 		DeploymentCollectorConfigConfigMapName(config.NamePrefix),
 		TargetAllocatorMtlsConfig{}, // target-allocator mTLS config is not used when rendering the deployment config map
@@ -345,6 +349,13 @@ func assembleSignalControlCollectorConfigMap(
 	monitoredNamespaces []string,
 	forDeletion bool,
 ) (*corev1.ConfigMap, error) {
+	var producerCollectorMemoryLimits []resource.Quantity
+	if config.deploysProducerCollectors() {
+		producerCollectorMemoryLimits = []resource.Quantity{
+			config.DaemonSetCollectorMemoryLimit,
+			config.DeploymentCollectorMemoryLimit,
+		}
+	}
 	return assembleCollectorConfigMap(
 		config,
 		monitoredNamespaces,
@@ -355,6 +366,7 @@ func assembleSignalControlCollectorConfigMap(
 		nil, // custom filters are applied upstream, in the daemonset and deployment collectors
 		nil, // custom transforms are applied upstream, in the daemonset and deployment collectors
 		config.SignalControlCollectorMemoryLimit,
+		producerCollectorMemoryLimits,
 		signalControlCollectorConfigurationTemplate,
 		SignalControlCollectorConfigConfigMapName(config.NamePrefix),
 		TargetAllocatorMtlsConfig{}, // target-allocator mTLS config is not used for the Signal Control collector
@@ -372,6 +384,7 @@ func assembleCollectorConfigMap(
 	filters []NamespacedFilter,
 	transforms []NamespacedTransform,
 	collectorMemoryLimit resource.Quantity,
+	upstreamCollectorMemoryLimits []resource.Quantity,
 	template *template.Template,
 	configMapName string,
 	targetAllocatorMtlsConfig TargetAllocatorMtlsConfig,
@@ -406,6 +419,7 @@ func assembleCollectorConfigMap(
 			filters,
 			transforms,
 			collectorMemoryLimit,
+			upstreamCollectorMemoryLimits,
 			targetAllocatorMtlsConfig,
 		))
 	if err != nil {
@@ -465,6 +479,35 @@ func newExporterBatching(
 	}
 }
 
+// otlpGrpcMaxRecvMsgSizeMiB derives the max_recv_msg_size_mib of a collector's OTLP gRPC receiver from the capacity of
+// the sending queues of its exporters. A sending queue rejects every request that is larger than its capacity, so the
+// receiver can reject such a request before decoding it, instead of using up memory for data that cannot be exported.
+// A collector that receives the batches of other collectors (upstreamCollectorMemoryLimits) also accepts the largest
+// batch these can send. The capacity of their sending queues bounds that: a batch consists of requests that their queue
+// accepted and keeps accounting for until the batch has been exported.
+func otlpGrpcMaxRecvMsgSizeMiB(
+	config *oTelColConfig,
+	collectorMemoryLimit resource.Quantity,
+	upstreamCollectorMemoryLimits []resource.Quantity,
+) uint64 {
+	maxBytes := exporterQueueSizeBytes(config, collectorMemoryLimit)
+	for _, upstreamCollectorMemoryLimit := range upstreamCollectorMemoryLimits {
+		maxBytes = max(maxBytes, exporterQueueSizeBytes(config, upstreamCollectorMemoryLimit))
+	}
+	return maxBytes / mebibyte
+}
+
+// exporterQueueSizeBytes returns the sending queue capacity of the exporters of a collector with the given memory limit.
+func exporterQueueSizeBytes(config *oTelColConfig, collectorMemoryLimit resource.Quantity) uint64 {
+	memorySettings, _ := util.DeriveCollectorMemorySettings(collectorMemoryLimit)
+	return newExporterBatching(
+		config.SendBatchSize,
+		config.SendBatchMaxSize,
+		config.SendingQueueSizeMiB,
+		memorySettings.SoftMiB,
+	).QueueSizeBytes
+}
+
 // newCollectorConfigurationTemplateValues derives the values for one collector configuration template from the
 // operator's collector configuration. It is the single place where the template's view of the configuration is
 // assembled, which allows tests to inspect the exact values a template is rendered with.
@@ -478,6 +521,7 @@ func newCollectorConfigurationTemplateValues(
 	filters []NamespacedFilter,
 	transforms []NamespacedTransform,
 	collectorMemoryLimit resource.Quantity,
+	upstreamCollectorMemoryLimits []resource.Quantity,
 	targetAllocatorMtlsConfig TargetAllocatorMtlsConfig,
 ) *collectorConfigurationTemplateValues {
 	selfIpReference := "${env:K8S_POD_IP}"
@@ -575,6 +619,11 @@ func newCollectorConfigurationTemplateValues(
 		DeploymentCollectorLeaseName:                     deploymentCollectorLeaseName(config.NamePrefix),
 		MemoryLimiterLimitMiB:                            memoryLimiterLimitMiB,
 		MemoryLimiterSpikeLimitMiB:                       memoryLimiterSpikeMiB,
+		OtlpGrpcMaxRecvMsgSizeMiB: otlpGrpcMaxRecvMsgSizeMiB(
+			config,
+			collectorMemoryLimit,
+			upstreamCollectorMemoryLimits,
+		),
 	}
 }
 
