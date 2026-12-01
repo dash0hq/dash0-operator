@@ -35,6 +35,7 @@ import (
 
 type GenerativeAiEvaluationReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewGenerativeAiEvaluationReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *GenerativeAiEvaluationReconciler {
 	return &GenerativeAiEvaluationReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *GenerativeAiEvaluationReconciler) ControllerName() string {
 
 func (r *GenerativeAiEvaluationReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *GenerativeAiEvaluationReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *GenerativeAiEvaluationReconciler) SetDefaultApiConfigs(
@@ -335,8 +342,9 @@ func (r *GenerativeAiEvaluationReconciler) Reconcile(ctx context.Context, req re
 		msg := "cannot serialize the generative AI evaluation resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				generativeAiEvaluationResource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -463,16 +471,15 @@ func (r *GenerativeAiEvaluationReconciler) renderGenerativeAiEvaluationUrl(
 	), generativeAiEvaluationOrigin
 }
 
-func (r *GenerativeAiEvaluationReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *GenerativeAiEvaluationReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	generativeAiEvaluation := synchronizedResource.(*dash0dashv1alpha1.Dash0GenerativeAiEvaluation)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		generativeAiEvaluation.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &generativeAiEvaluation.Status.SynchronizationStatus,
 			synchronizedAt:               &generativeAiEvaluation.Status.SynchronizedAt,
@@ -516,10 +523,6 @@ func (r *GenerativeAiEvaluationReconciler) WriteSynchronizationResultToSynchroni
 	}
 	if replaceSynchronizationResults || generativeAiEvaluation.Status.SynchronizationResults == nil {
 		generativeAiEvaluation.Status.SynchronizationResults = generativeAiEvaluationSyncResults
-	}
-
-	if err := r.Status().Update(ctx, generativeAiEvaluation); err != nil {
-		logger.Error(err, "Failed to update Dash0 generative AI evaluation status.")
 	}
 }
 

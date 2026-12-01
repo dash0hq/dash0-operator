@@ -1350,6 +1350,7 @@ spec:
 func createViewReconciler(clusterId string) *ViewReconciler {
 	viewReconciler := NewViewReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		viewLeaderElectionAware,
 		recorder,

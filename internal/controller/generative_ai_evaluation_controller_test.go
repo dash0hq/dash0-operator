@@ -66,6 +66,7 @@ var _ = Describe(
 			func() {
 				generativeAiEvaluationReconciler := NewGenerativeAiEvaluationReconciler(
 					k8sClient,
+					k8sClient,
 					types.UID(clusterId),
 					generativeAiEvaluationLeaderElectionAware,
 					testApiClientPool(),
@@ -100,6 +101,7 @@ var _ = Describe(
 				EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 
 				generativeAiEvaluationReconciler := NewGenerativeAiEvaluationReconciler(
+					k8sClient,
 					k8sClient,
 					types.UID(clusterId),
 					generativeAiEvaluationLeaderElectionAware,

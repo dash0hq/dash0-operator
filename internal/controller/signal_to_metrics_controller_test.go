@@ -690,6 +690,7 @@ spec:
 func createSignalToMetricsReconciler(clusterId string) *SignalToMetricsReconciler {
 	return NewSignalToMetricsReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		leaderElectionAware,
 		testApiClientPool(),

@@ -50,6 +50,7 @@ const (
 
 type SLOReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -71,12 +72,14 @@ var (
 
 func NewSLOReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SLOReconciler {
 	return &SLOReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -261,6 +264,10 @@ func (r *SLOReconciler) ControllerName() string {
 
 func (r *SLOReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SLOReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SLOReconciler) SetDefaultApiConfigs(
@@ -481,8 +488,9 @@ func (r *SLOReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 		msg := "cannot serialize the SLO resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				sloResource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -611,16 +619,15 @@ func (r *SLOReconciler) renderSLOUrl(
 	), sloOrigin
 }
 
-func (r *SLOReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SLOReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	slo := synchronizedResource.(*openslov1.SLO)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		slo.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &slo.Status.SynchronizationStatus,
 			synchronizedAt:               &slo.Status.SynchronizedAt,
@@ -662,10 +669,6 @@ func (r *SLOReconciler) WriteSynchronizationResultToSynchronizedResource(
 	}
 	if replaceSynchronizationResults || slo.Status.SynchronizationResults == nil {
 		slo.Status.SynchronizationResults = sloSyncResults
-	}
-
-	if err := r.Status().Update(ctx, slo); err != nil {
-		logger.Error(err, "Failed to update SLO status.")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,9 +22,11 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8sretry "k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -227,15 +230,18 @@ type ApiSyncReconciler interface {
 type OwnedResourceReconciler interface {
 	ApiSyncReconciler
 
-	// WriteSynchronizationResultToSynchronizedResource writes the result of a synchronization attempt to the status
-	// of the Kubernetes resource that has been synchronized. This is only supported for resource types owned by the
+	// ApplySynchronizationResultToStatus writes the result of a synchronization attempt of the given generation of the
+	// resource to the in-memory status of the Kubernetes resource that has been synchronized. It does not update the
+	// resource in the cluster, see writeOwnedResourceStatus. This is only supported for resource types owned by the
 	// Dash0 operator, not for third-party resource types.
-	WriteSynchronizationResultToSynchronizedResource(
-		context.Context,
-		client.Object,
-		synchronizationResults,
-		logd.Logger,
+	ApplySynchronizationResultToStatus(
+		ownedResource client.Object,
+		generation int64,
+		syncResults synchronizationResults,
 	)
+
+	// ApiReader returns a reader that reads directly from the Kubernetes API server, bypassing the cache.
+	ApiReader() client.Reader
 }
 
 // WrappedApiRequest bundles a call via the Dash0 API client (ApiClientCall) with additional metadata.
@@ -772,22 +778,137 @@ func writeSkippedSynchronizationResult(
 		notSynchronizedReason:           preconditionChecksResult.notSynchronizedReason,
 		typeIndependentValidationIssues: preconditionChecksResult.typeIndependentValidationIssues,
 	}
-	ownedResourceReconciler.WriteSynchronizationResultToSynchronizedResource(ctx, ownedResource, syncResults, logger)
+	writeOwnedResourceStatus(ctx, ownedResourceReconciler, ownedResource, syncResults, logger)
+}
+
+// writeOwnedResourceStatus writes a synchronization result to the status of a resource owned by the operator. The
+// status of the same resource can be written by several reconciles at the same time. When the update fails with a
+// conflict, the resource is read again and
+//   - a result of an actual synchronization is applied again on top of the current state of the resource, unless a
+//     result of a newer generation of the resource has been written in the meantime;
+//   - a skipped synchronization (syncResults.notSynchronizedReason or syncResults.typeIndependentValidationIssues) is
+//     dropped when the status has been changed in the meantime, since the other writer has newer information.
+//
+// When only other parts of the resource have changed, the result is applied again in both cases. The observed
+// generation that is written is always the generation of the resource that has been reconciled.
+func writeOwnedResourceStatus(
+	ctx context.Context,
+	reconciler OwnedResourceReconciler,
+	ownedResource client.Object,
+	syncResults synchronizationResults,
+	logger logd.Logger,
+) {
+	reconciledGeneration := ownedResource.GetGeneration()
+	statusAsRead := statusOf(ownedResource)
+	isSkipped := syncResults.notSynchronizedReason != "" || len(syncResults.typeIndependentValidationIssues) > 0
+
+	reconciler.ApplySynchronizationResultToStatus(ownedResource, reconciledGeneration, syncResults)
+	err := reconciler.K8sClient().Status().Update(ctx, ownedResource)
+	if apierrors.IsConflict(err) {
+		err = k8sretry.RetryOnConflict(k8sretry.DefaultRetry, func() error {
+			return applySynchronizationResultToCurrentState(
+				ctx,
+				reconciler,
+				ownedResource,
+				reconciledGeneration,
+				statusAsRead,
+				isSkipped,
+				syncResults,
+				logger,
+			)
+		})
+	}
+	if err != nil {
+		logger.Error(
+			err,
+			fmt.Sprintf(
+				"Failed to update the status of the %s %s/%s.",
+				reconciler.KindDisplayName(),
+				ownedResource.GetNamespace(),
+				ownedResource.GetName(),
+			),
+		)
+	}
+}
+
+// applySynchronizationResultToCurrentState reads the current state of an owned resource after a status update has
+// failed with a conflict and writes the synchronization result to it again, if it is still relevant (see
+// writeOwnedResourceStatus).
+func applySynchronizationResultToCurrentState(
+	ctx context.Context,
+	reconciler OwnedResourceReconciler,
+	ownedResource client.Object,
+	reconciledGeneration int64,
+	statusAsRead map[string]any,
+	isSkipped bool,
+	syncResults synchronizationResults,
+	logger logd.Logger,
+) error {
+	// Read into a new, empty object: decoding into an existing object keeps fields that are absent in the response.
+	currentResource, ok := reflect.New(reflect.TypeOf(ownedResource).Elem()).Interface().(client.Object)
+	if !ok {
+		return fmt.Errorf("cannot create an object of type %T", ownedResource)
+	}
+	if err := reconciler.ApiReader().Get(ctx, client.ObjectKeyFromObject(ownedResource), currentResource); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	currentStatus := statusOf(currentResource)
+	if !reflect.DeepEqual(currentStatus, statusAsRead) {
+		if isSkipped {
+			logger.Debug(
+				fmt.Sprintf(
+					"The status of the %s %s/%s has been changed concurrently, dropping the result of the skipped "+
+						"synchronization.",
+					reconciler.KindDisplayName(),
+					ownedResource.GetNamespace(),
+					ownedResource.GetName(),
+				),
+			)
+			return nil
+		}
+		observedGeneration, found, _ := unstructured.NestedInt64(currentStatus, "observedGeneration")
+		if found && observedGeneration > reconciledGeneration {
+			logger.Debug(
+				fmt.Sprintf(
+					"The status of the %s %s/%s already reports generation %d, dropping the synchronization result of "+
+						"generation %d.",
+					reconciler.KindDisplayName(),
+					ownedResource.GetNamespace(),
+					ownedResource.GetName(),
+					observedGeneration,
+					reconciledGeneration,
+				),
+			)
+			return nil
+		}
+	}
+	reconciler.ApplySynchronizationResultToStatus(currentResource, reconciledGeneration, syncResults)
+	return reconciler.K8sClient().Status().Update(ctx, currentResource)
+}
+
+// statusOf returns the status of a resource as an unstructured map, or nil when the resource has no status or cannot
+// be converted.
+func statusOf(resource client.Object) map[string]any {
+	unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(resource)
+	if err != nil {
+		return nil
+	}
+	status, _, _ := unstructured.NestedMap(unstructuredResource, "status")
+	return status
 }
 
 // statusReportsSynchronizationOfCurrentGeneration reports whether the status of an owned resource reports a
 // synchronization attempt (successful, partially successful or failed) of the current generation of the resource.
 func statusReportsSynchronizationOfCurrentGeneration(ownedResource client.Object) bool {
-	unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(ownedResource)
-	if err != nil {
-		return false
-	}
-	observedGeneration, found, err := unstructured.NestedInt64(unstructuredResource, "status", "observedGeneration")
+	status := statusOf(ownedResource)
+	observedGeneration, found, err := unstructured.NestedInt64(status, "observedGeneration")
 	if err != nil || !found || observedGeneration != ownedResource.GetGeneration() {
 		return false
 	}
-	synchronizationStatus, found, err :=
-		unstructured.NestedString(unstructuredResource, "status", "synchronizationStatus")
+	synchronizationStatus, found, err := unstructured.NestedString(status, "synchronizationStatus")
 	if err != nil || !found {
 		return false
 	}
@@ -1578,8 +1699,9 @@ func writeSynchronizationResult(
 			// the resource has been deleted, so we cannot update its status
 			return
 		}
-		ownedResourceReconciler.WriteSynchronizationResultToSynchronizedResource(
+		writeOwnedResourceStatus(
 			ctx,
+			ownedResourceReconciler,
 			ownedResource,
 			syncResults,
 			logger,

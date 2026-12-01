@@ -730,6 +730,7 @@ var _ = Describe(
 func createNotificationChannelReconciler(clusterId string) *NotificationChannelReconciler {
 	ncReconciler := NewNotificationChannelReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		notificationChannelLeaderElectionAware,
 		testApiClientPool(),

@@ -39,6 +39,7 @@ import (
 
 type ViewReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	recorder              events.EventRecorder
@@ -59,6 +60,7 @@ var (
 
 func NewViewReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	recorder events.EventRecorder,
@@ -66,6 +68,7 @@ func NewViewReconciler(
 ) *ViewReconciler {
 	return &ViewReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		recorder:             recorder,
@@ -126,6 +129,10 @@ func (r *ViewReconciler) ControllerName() string {
 
 func (r *ViewReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *ViewReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *ViewReconciler) SetDefaultApiConfigs(ctx context.Context, apiConfigs []ApiConfig, logger logd.Logger) {
@@ -328,8 +335,9 @@ func (r *ViewReconciler) Reconcile(ctx context.Context, req reconcile.Request) (
 		msg := "cannot serialize the view resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				viewResource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -473,16 +481,15 @@ func (r *ViewReconciler) renderViewUrl(
 	), viewOrigin
 }
 
-func (r *ViewReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *ViewReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	view := synchronizedResource.(*dash0v1alpha1.Dash0View)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		view.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &view.Status.SynchronizationStatus,
 			synchronizedAt:               &view.Status.SynchronizedAt,
@@ -524,10 +531,6 @@ func (r *ViewReconciler) WriteSynchronizationResultToSynchronizedResource(
 	}
 	if replaceSynchronizationResults || view.Status.SynchronizationResults == nil {
 		view.Status.SynchronizationResults = viewSyncResults
-	}
-
-	if err := r.Status().Update(ctx, view); err != nil {
-		logger.Error(err, "Failed to update Dash0 view status.")
 	}
 }
 

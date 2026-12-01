@@ -33,6 +33,7 @@ import (
 
 type NotificationChannelReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -50,12 +51,14 @@ var (
 
 func NewNotificationChannelReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *NotificationChannelReconciler {
 	return &NotificationChannelReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -115,6 +118,10 @@ func (r *NotificationChannelReconciler) ControllerName() string {
 
 func (r *NotificationChannelReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *NotificationChannelReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *NotificationChannelReconciler) SetDefaultApiConfigs(
@@ -334,8 +341,9 @@ func (r *NotificationChannelReconciler) Reconcile(
 		msg := "cannot serialize the notification channel resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				notificationChannelResource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -522,16 +530,15 @@ func (r *NotificationChannelReconciler) renderNotificationChannelUrl(
 	), notificationChannelOrigin
 }
 
-func (r *NotificationChannelReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *NotificationChannelReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	notificationChannel := synchronizedResource.(*dash0v1beta1.Dash0NotificationChannel)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		notificationChannel.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &notificationChannel.Status.SynchronizationStatus,
 			synchronizedAt:               &notificationChannel.Status.SynchronizedAt,
@@ -575,10 +582,6 @@ func (r *NotificationChannelReconciler) WriteSynchronizationResultToSynchronized
 	}
 	if replaceSynchronizationResults || notificationChannel.Status.SynchronizationResults == nil {
 		notificationChannel.Status.SynchronizationResults = ncSyncResults
-	}
-
-	if err := r.Status().Update(ctx, notificationChannel); err != nil {
-		logger.Error(err, "Failed to update Dash0 notification channel status.")
 	}
 }
 

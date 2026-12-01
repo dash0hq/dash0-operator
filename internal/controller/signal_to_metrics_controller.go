@@ -35,6 +35,7 @@ import (
 
 type SignalToMetricsReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewSignalToMetricsReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SignalToMetricsReconciler {
 	return &SignalToMetricsReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -116,6 +119,10 @@ func (r *SignalToMetricsReconciler) ControllerName() string {
 
 func (r *SignalToMetricsReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SignalToMetricsReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SignalToMetricsReconciler) SetDefaultApiConfigs(
@@ -324,8 +331,9 @@ func (r *SignalToMetricsReconciler) Reconcile(ctx context.Context, req reconcile
 		msg := "cannot serialize the signal-to-metrics resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				resource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -456,16 +464,15 @@ func (r *SignalToMetricsReconciler) renderSignalToMetricsUrl(
 	), signalToMetricsOrigin
 }
 
-func (r *SignalToMetricsReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SignalToMetricsReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	signalToMetrics := synchronizedResource.(*dash0v1alpha1.Dash0SignalToMetrics)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		signalToMetrics.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &signalToMetrics.Status.SynchronizationStatus,
 			synchronizedAt:               &signalToMetrics.Status.SynchronizedAt,
@@ -505,10 +512,6 @@ func (r *SignalToMetricsReconciler) WriteSynchronizationResultToSynchronizedReso
 	}
 	if replaceSynchronizationResults || signalToMetrics.Status.SynchronizationResults == nil {
 		signalToMetrics.Status.SynchronizationResults = syncResultsForStatus
-	}
-
-	if err := r.Status().Update(ctx, signalToMetrics); err != nil {
-		logger.Error(err, "Failed to update Dash0 signal-to-metrics rule status.")
 	}
 }
 

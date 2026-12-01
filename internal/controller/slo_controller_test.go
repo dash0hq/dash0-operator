@@ -91,6 +91,7 @@ var _ = Describe(
 					func() {
 						sloReconciler = NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -681,6 +682,7 @@ spec:
 					"fails the setup when the CRD lookup fails, rather than silently proceeding", func() {
 						reconciler := NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -703,6 +705,7 @@ spec:
 
 						reconciler := NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -715,6 +718,7 @@ spec:
 				It(
 					"clears the conflict flag once the conflicting CRD is gone", func() {
 						reconciler := NewSLOReconciler(
+							k8sClient,
 							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
@@ -734,6 +738,7 @@ spec:
 					"reports no resolution when the verdict does not change, so the initial synchronization is not "+
 						"repeated on every CRD event", func() {
 						reconciler := NewSLOReconciler(
+							k8sClient,
 							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,

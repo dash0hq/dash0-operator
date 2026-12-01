@@ -362,6 +362,7 @@ var _ = Describe("The synchronization retry runnable", func() {
 		It("lists only the owned resources that have a retryable synchronization error", func() {
 			viewReconciler := NewViewReconciler(
 				k8sClient,
+				k8sClient,
 				types.UID("test-cluster-uid"),
 				&DummyLeaderElectionAware{Leader: true},
 				recorder,

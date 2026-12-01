@@ -719,6 +719,7 @@ spec:
 func createSamplingRuleReconciler(clusterId string) *SamplingRuleReconciler {
 	return NewSamplingRuleReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		samplingRuleLeaderElectionAware,
 		testApiClientPool(),

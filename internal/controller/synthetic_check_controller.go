@@ -35,6 +35,7 @@ import (
 
 type SyntheticCheckReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewSyntheticCheckReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SyntheticCheckReconciler {
 	return &SyntheticCheckReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SyntheticCheckReconciler) ControllerName() string {
 
 func (r *SyntheticCheckReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SyntheticCheckReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SyntheticCheckReconciler) SetDefaultApiConfigs(
@@ -330,8 +337,9 @@ func (r *SyntheticCheckReconciler) Reconcile(ctx context.Context, req reconcile.
 		msg := "cannot serialize the synthetic check resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				syntheticCheckResource,
 				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
@@ -462,16 +470,15 @@ func (r *SyntheticCheckReconciler) renderSyntheticCheckUrl(
 	), syntheticCheckOrigin
 }
 
-func (r *SyntheticCheckReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SyntheticCheckReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	syntheticCheck := synchronizedResource.(*dash0v1alpha1.Dash0SyntheticCheck)
 
 	replaceSynchronizationResults := syncResults.writeCommonStatus(
-		syntheticCheck.GetGeneration(),
+		generation,
 		ownedResourceCommonStatus{
 			synchronizationStatus:        &syntheticCheck.Status.SynchronizationStatus,
 			synchronizedAt:               &syntheticCheck.Status.SynchronizedAt,
@@ -513,10 +520,6 @@ func (r *SyntheticCheckReconciler) WriteSynchronizationResultToSynchronizedResou
 	}
 	if replaceSynchronizationResults || syntheticCheck.Status.SynchronizationResults == nil {
 		syntheticCheck.Status.SynchronizationResults = syntheticCheckSyncResults
-	}
-
-	if err := r.Status().Update(ctx, syntheticCheck); err != nil {
-		logger.Error(err, "Failed to update Dash0 synthetic check status.")
 	}
 }
 
