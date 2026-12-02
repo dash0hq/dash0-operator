@@ -518,6 +518,90 @@ func TestCompletionRouting(t *testing.T) {
 	require.EqualValues(t, 1, completions.Load())
 }
 
+func TestDestinationIdentity(t *testing.T) {
+	exporter := func() exporterConfig {
+		e := exporterConfig{Endpoint: "ingress.dash0.test:4317", Headers: map[string]string{
+			"authorization": "Bearer credential", "dash0-dataset": "default",
+		}}
+		e.TLS.Insecure = true
+		return e
+	}
+	identity := destinationIdentity(exporter())
+	require.Equal(t, identity, destinationIdentity(exporter()))
+	require.Equal(t, "9c3d29fc2db677497a729c0744e80be3ed5b47b566dbcaab7fc456ff2268f492", identity,
+		"a changed identity rejects in-flight completions during a rolling update")
+	require.Equal(t, destinationIdentity(exporterConfig{Endpoint: "a:1"}),
+		destinationIdentity(exporterConfig{Endpoint: "a:1", Headers: map[string]string{}}))
+	for _, tc := range []struct {
+		name   string
+		mutate func(*exporterConfig)
+	}{
+		{name: "endpoint", mutate: func(e *exporterConfig) { e.Endpoint = "other.dash0.test:4317" }},
+		{name: "header value", mutate: func(e *exporterConfig) { e.Headers["authorization"] = "Bearer other" }},
+		{name: "header added", mutate: func(e *exporterConfig) { e.Headers["x-extra"] = "value" }},
+		{name: "header removed", mutate: func(e *exporterConfig) { delete(e.Headers, "dash0-dataset") }},
+		{name: "tls insecure", mutate: func(e *exporterConfig) { e.TLS.Insecure = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := exporter()
+			tc.mutate(&e)
+			require.NotEqual(t, identity, destinationIdentity(e))
+		})
+	}
+}
+
+func TestCompletionAfterRestart(t *testing.T) {
+	var completed atomic.Int32
+	b := &backend{finish: func(
+		_ context.Context, req *pb.MarkUploadFinishedRequest,
+	) (*pb.MarkUploadFinishedResponse, error) {
+		if req.UploadId != "opaque" {
+			return nil, status.Error(codes.InvalidArgument, "opaque ID changed")
+		}
+		completed.Add(1)
+		return &pb.MarkUploadFinishedResponse{}, nil
+	}}
+	t.Setenv("DEBUGINFO_TOKEN", "restart-credential")
+	exporter := `
+    endpoint: %s
+    tls:
+      insecure: true
+    headers:
+      authorization: Bearer ${env:DEBUGINFO_TOKEN}
+      dash0-dataset: default`
+	data := fmt.Sprintf(`
+receivers:
+  debuginfo:
+    grpc:
+      endpoint: 0.0.0.0:7070
+exporters:
+  debuginfo/first:`+exporter+`
+  debuginfo/second:`+exporter+`
+service:
+  pipelines:
+    debuginfo:
+      receivers: [debuginfo]
+      exporters: [debuginfo/first, debuginfo/second]
+`, serve(t, b), serve(t, b))
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(data), 0600))
+	load := func() *config {
+		c, err := loadConfig(t.Context(), path)
+		require.NoError(t, err)
+		return c
+	}
+	_, before := startProxy(t, load())
+	plan, err := before.InitiateUpload(t.Context(), request())
+	require.NoError(t, err)
+	require.Len(t, plan.UploadTargets, 2)
+	_, after := startProxy(t, load())
+	for _, target := range plan.UploadTargets {
+		_, err = after.MarkUploadFinished(t.Context(), completion(target))
+		require.NoError(t, err)
+	}
+	require.EqualValues(t, 2, completed.Load())
+}
+
 func TestNestedCollectors(t *testing.T) {
 	var completed atomic.Int32
 	b := &backend{finish: func(
