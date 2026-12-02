@@ -312,8 +312,9 @@ helm_command+=" --set operator.agent0Connector.serverAddress=agent0.dummy-url.aw
 helm_command+=" --set operator.agent0Connector.secretRef.name=dash0-authorization-secret"
 helm_command+=" --set operator.agent0Connector.secretRef.key=token"
 helm_command+=" --set operator.agent0Connector.insecure=true"
-# eBPF profiler: the Dash0 export in the operator configuration resource makes the operator deploy the debuginfo-proxy
-# as well.
+# eBPF profiler: the v1.0.5 WorkloadAllowlist does not cover the NVIDIA_* env vars of the profiler, so the operator
+# configuration resource only enables the profiling pipelines until v1.0.6 is published. Neither the profiler nor the
+# debuginfo-proxy is deployed, the Helm value still adds the profiler env vars to the operator manager.
 helm_command+=" --set operator.ebpfProfilerEnabled=true"
 # synthetics-worker: insecure adds the optional env vars DASH0_SYNTHETICS_WORKER_INSECURE to the operator manager and
 # SYNTHETICS_INSECURE to the synthetics-worker, the pull policy adds an optional env var to the operator manager. The
@@ -380,8 +381,7 @@ spec:
   prometheusCrdSupport:
     enabled: true
   profiling:
-    ebpfProfiler:
-      enabled: true
+    enabled: true
   syntheticsWorker:
     instances:
       - locationId: $synthetics_worker_location_id
@@ -523,30 +523,6 @@ until [[ -n "$(kubectl get pods \
 done
 log "at least one synthetics-worker pod is running now"
 verify_matching_allowlist app.kubernetes.io/name=dash0-synthetics-worker "synthetics-worker"
-
-# Like for the daemonset collector, wait for one ready pod per daemonset instead of using "kubectl rollout status".
-for component in ebpf-profiler debuginfo-proxy; do
-  log "waiting for the $component daemonset to be created"
-  set -x
-  kubectl wait \
-    --for=create \
-    daemonset "${helm_release_name}-${component}" \
-    --namespace "$operator_namespace" \
-    --timeout=60s
-  set +x
-  log "waiting for at least one pod of the $component daemonset to become ready"
-  deadline=$((SECONDS + 120))
-  until [[ "$(kubectl get daemonset "${helm_release_name}-${component}" \
-    --namespace "$operator_namespace" -o jsonpath='{.status.numberReady}')" -ge 1 ]]; do
-    if (( SECONDS >= deadline )); then
-      log "ERROR: no pod of the $component daemonset became ready within 120 seconds"
-      exit 1
-    fi
-    sleep 5
-  done
-  log "at least one $component pod is ready now"
-  verify_matching_allowlist "app.kubernetes.io/component=$component" "$component"
-done
 
 # The optional settings make the operator render the optional env vars and volumes of the Signal Control collector and
 # the Edge Proxy, so that they are checked against the WorkloadAllowlists as well. This uses create instead of apply, so
