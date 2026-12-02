@@ -16,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
@@ -1061,6 +1062,210 @@ var _ = Describe(
 								)
 							},
 						},
+					),
+				)
+			},
+		)
+
+		Describe(
+			"the CRD schema", func() {
+				const schemaTestViewName = "view-schema-test"
+
+				AfterEach(
+					func() {
+						deleteViewResourceIfItExists(ctx, k8sClient, TestNamespaceName, schemaTestViewName)
+					},
+				)
+
+				prefixStackFilter := func(frames ...dash0v1alpha1.Dash0ViewProfileStackPrefixFrame) dash0v1alpha1.Dash0ViewProfileStackFilter {
+					return dash0v1alpha1.Dash0ViewProfileStackFilter{Kind: "prefix", Prefix: frames}
+				}
+
+				DescribeTable(
+					"validates the view spec",
+					func(modifySpec func(spec *dash0v1alpha1.Dash0ViewSpec), expectedError string) {
+						resource := createViewResource(TestNamespaceName, schemaTestViewName)
+						modifySpec(&resource.Spec)
+						err := k8sClient.Create(ctx, resource)
+						if expectedError == "" {
+							Expect(err).ToNot(HaveOccurred())
+						} else {
+							Expect(err).To(MatchError(ContainSubstring(expectedError)))
+						}
+					},
+					Entry(
+						"accepts a profiles view",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.Type = "profiles"
+							spec.ProfileType = &dash0v1alpha1.Dash0ViewProfileType{
+								SampleType: "cpu",
+								SampleUnit: "nanoseconds",
+								PeriodType: "cpu",
+								PeriodUnit: "nanoseconds",
+								Delta:      true,
+							}
+							spec.FrameFilters = []dash0v1alpha1.Dash0ViewProfileFrameFilter{
+								{Field: "lineNumber", Operator: "gte", Value: "10"},
+								{Field: "sourceFile", Operator: "starts_with", Value: "vendor/"},
+								{Field: "address", Operator: "is_not", Value: "0x4a2f"},
+							}
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								{Kind: "field", Field: "functionName", Operator: "does_not_contain", Value: ptr.To("")},
+								prefixStackFilter(
+									dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{
+										FunctionName: &dash0v1alpha1.Dash0ViewProfileFrameStringMatch{Value: ptr.To("main")},
+										LineNumber:   &dash0v1alpha1.Dash0ViewProfileFrameIntegerMatch{Value: ptr.To(int64(0))},
+										FrameType: &dash0v1alpha1.Dash0ViewProfileFrameTypeMatch{
+											IsNull: ptr.To(true),
+										},
+									},
+									dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{},
+								),
+								{
+									Kind:     "prefix",
+									Operator: "is_not",
+									Prefix:   []dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{{}},
+								},
+							}
+							spec.SumBy = []string{"service.name"}
+							spec.InvertCallStack = ptr.To(true)
+						},
+						"",
+					),
+					Entry(
+						"accepts a services view",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.Type = "services"
+							spec.ServiceMapProperties = &dash0v1alpha1.Dash0ViewServiceMapProperties{
+								Layout:               "force",
+								SelectedMetric:       "requests",
+								ExternalServices:     "hide",
+								ShowIndirectServices: ptr.To(false),
+							}
+						},
+						"",
+					),
+					Entry(
+						"rejects a numeric operator for a text field in a frame filter",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.FrameFilters = []dash0v1alpha1.Dash0ViewProfileFrameFilter{
+								{Field: "functionName", Operator: "gt", Value: "main"},
+							}
+						},
+						"the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber",
+					),
+					Entry(
+						"rejects a substring operator for the address in a frame filter",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.FrameFilters = []dash0v1alpha1.Dash0ViewProfileFrameFilter{
+								{Field: "address", Operator: "contains", Value: "0x4a"},
+							}
+						},
+						"do not apply to the fields lineNumber, columnNumber and address",
+					),
+					Entry(
+						"rejects a numeric operator for a text field in a stack filter",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								{Kind: "field", Field: "sourceFile", Operator: "lt", Value: ptr.To("main.go")},
+							}
+						},
+						"the operators gt, gte, lt and lte only apply to the fields lineNumber and columnNumber",
+					),
+					Entry(
+						"rejects a substring operator for a numeric field in a stack filter",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								{Kind: "field", Field: "lineNumber", Operator: "starts_with", Value: ptr.To("1")},
+							}
+						},
+						"do not apply to the fields lineNumber, columnNumber and address",
+					),
+					Entry(
+						"rejects a stack filter of kind field without a value",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								{Kind: "field", Field: "functionName", Operator: "is"},
+							}
+						},
+						"stack filters of kind field require field, operator and value, and do not support prefix",
+					),
+					Entry(
+						"rejects a stack filter of kind field with a prefix",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								{
+									Kind:     "field",
+									Field:    "functionName",
+									Operator: "is",
+									Value:    ptr.To("main"),
+									Prefix:   []dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{{}},
+								},
+							}
+						},
+						"stack filters of kind field require field, operator and value, and do not support prefix",
+					),
+					Entry(
+						"rejects a stack filter of kind prefix without a prefix",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{{Kind: "prefix"}}
+						},
+						"stack filters of kind prefix require prefix, and do not support field and value",
+					),
+					Entry(
+						"rejects a stack filter of kind prefix with a field and a value",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							filter := prefixStackFilter(dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{})
+							filter.Field = "functionName"
+							filter.Value = ptr.To("main")
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{filter}
+						},
+						"stack filters of kind prefix require prefix, and do not support field and value",
+					),
+					Entry(
+						"rejects an operator other than is and is_not for a stack filter of kind prefix",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							filter := prefixStackFilter(dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{})
+							filter.Operator = "contains"
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{filter}
+						},
+						"stack filters of kind prefix only support the operators is and is_not",
+					),
+					Entry(
+						"rejects a string match with a value and isNull",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								prefixStackFilter(dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{
+									SourceFile: &dash0v1alpha1.Dash0ViewProfileFrameStringMatch{
+										Value:  ptr.To("main.go"),
+										IsNull: ptr.To(false),
+									},
+								}),
+							}
+						},
+						"set exactly one of value and isNull",
+					),
+					Entry(
+						"rejects an integer match without a value and isNull",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								prefixStackFilter(dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{
+									ColumnNumber: &dash0v1alpha1.Dash0ViewProfileFrameIntegerMatch{},
+								}),
+							}
+						},
+						"set exactly one of value and isNull",
+					),
+					Entry(
+						"rejects a frame type match without a value and isNull",
+						func(spec *dash0v1alpha1.Dash0ViewSpec) {
+							spec.StackFilters = []dash0v1alpha1.Dash0ViewProfileStackFilter{
+								prefixStackFilter(dash0v1alpha1.Dash0ViewProfileStackPrefixFrame{
+									FrameType: &dash0v1alpha1.Dash0ViewProfileFrameTypeMatch{},
+								}),
+							}
+						},
+						"set exactly one of value and isNull",
 					),
 				)
 			},
