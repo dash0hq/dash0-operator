@@ -28,12 +28,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: get branch name
+      - name: get target branch name
         id: branch-name
         run: |
-          # For push events: use GITHUB_REF_NAME, for PRs: use GITHUB_HEAD_REF
-          echo "branch_name=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" >> "$GITHUB_OUTPUT"
-          # Also set base_ref_branch as it's used in line 25
           echo "base_ref_branch=${GITHUB_BASE_REF:-main}" >> "$GITHUB_OUTPUT"
 
       - name: find SHA of last successful workflow run on main branch
