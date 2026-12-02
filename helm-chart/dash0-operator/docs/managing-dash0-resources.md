@@ -14,17 +14,16 @@ You can manage your Dash0 dashboards via the Dash0 operator.
 **Pre-requisites for this feature:**
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization (either `token`
-  or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up Perses dashboard resources in namespaces that have a Dash0 monitoring resource
   deployed.
 * The operator will not synchronize Perses dashboard resources in namespaces where the Dash0 monitoring resource has the
   setting [`synchronizePersesDashboards`](configuration.md#monitoringresource.spec.synchronizePersesDashboards) set to `false`.
   (This setting is optional and defaults to `true` when omitted.)
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 The custom resource definition for Perses dashboards needs to be installed in the cluster.
 There are two ways to achieve this:
@@ -131,16 +130,15 @@ You can manage your Dash0 check rules via the Dash0 operator.
 **Pre-requisites for this feature:**
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization (either `token`
-  or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up Prometheus rule resources in namespaces that have a Dash0 monitoring resource deployed.
 * The operator will not synchronize Prometheus rule resources in namespaces where the Dash0 monitoring resource has the
   setting [`synchronizePrometheusRules`](configuration.md#monitoringresource.spec.synchronizePrometheusRules) set to `false`.
   (This setting is optional and defaults to `true` when omitted.)
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 The custom resource definition for Prometheus rules also needs to be installed in the cluster.
 There are two ways to achieve this:
@@ -272,14 +270,13 @@ You can manage your Dash0 synthetic checks via the Dash0 operator.
 **Pre-requisites for this feature:**
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization (either `token`
-  or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up synthetic check resources in namespaces that have a Dash0 monitoring resource
   deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 synthetic checks via the operator.
 The Dash0 operator will watch for synthetic check resources in all namespaces that have a Dash0 monitoring resource
@@ -360,14 +357,13 @@ You can manage your Dash0 views via the Dash0 operator.
 **Pre-requisites for this feature:**
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization (either `token`
-  or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up Dash0 view resources in namespaces that have a Dash0 monitoring resource
   deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 views via the operator.
 The Dash0 operator will watch for view resources in all namespaces that have a Dash0 monitoring resource deployed, and
@@ -446,14 +442,13 @@ You can manage your Dash0 notification channels via the Dash0 operator.
 
 Pre-requisites for this feature:
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization
-  (either `token` or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up notification channel resources in namespaces that have a Dash0 monitoring resource
   deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 notification channels via the operator.
 The Dash0 operator will watch for notification channel resources in all namespaces that have a Dash0 monitoring resource
@@ -831,14 +826,13 @@ is stored in Dash0.
 
 Pre-requisites for this feature:
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization
-  (either `token` or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up spam filter resources in namespaces that have a Dash0 monitoring resource
   deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 spam filters via the operator.
 The Dash0 operator will watch for spam filter resources in all namespaces that have a Dash0 monitoring resource
@@ -904,13 +898,12 @@ An eval is an LLM judge that scores a sample of the generative AI spans that mat
 
 Pre-requisites for this feature:
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization
-  (either `token` or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up eval resources in namespaces that have a Dash0 monitoring resource deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 evals via the operator.
 The Dash0 operator will watch for `Dash0GenerativeAiEvaluation` resources in all namespaces that have a Dash0 monitoring
@@ -1015,14 +1008,13 @@ an OTTL expression computes from each matching span or log record.
 
 Pre-requisites for this feature:
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization
-  (either `token` or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up signal-to-metrics resources in namespaces that have a Dash0 monitoring resource
   deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 signal-to-metrics rules via the operator.
 The Dash0 operator will watch for signal-to-metrics resources in all namespaces that have a Dash0 monitoring resource
@@ -1115,6 +1107,89 @@ Status:
   Synchronized At:        2026-05-16T12:00:00Z
 ```
 
+### Managing telemetry transformation rules
+
+The CRD and reconciler do not require an in-cluster SignalControl deployment.
+
+Create a rule in a namespace that already has a `Dash0Monitoring` resource. The operator uses the Dash0 API connections
+in that monitoring resource's `spec.dash0Api`, or falls back to those in the operator configuration's
+[`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
+The namespace selects the API configuration. It does not restrict which telemetry the rule transforms in the target
+dataset. Use `spec.conditions` to restrict matching telemetry when needed.
+
+Here is an example rule. It is disabled and uses synthetic log data:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0TelemetryTransformationRule
+metadata:
+  name: normalize-synthetic-logs
+spec:
+  enabled: false
+  display:
+    name: Normalize synthetic logs
+    description: Sets a fixed severity on synthetic demo logs.
+  signal: logs
+  context: log
+  priority: 200
+  conditions:
+    - 'attributes["demo.synthetic"] == true'
+  transformations:
+    - name: Normalize severity
+      statements:
+        - 'set(severity_text, "INFO")'
+    - name: Mark normalized logs
+      statements:
+        - 'set(attributes["demo.transformation"], "normalized")'
+  examples:
+    - name: Synthetic log
+      otlp:
+        resourceLogs:
+          - resource:
+              attributes:
+                - key: service.name
+                  value:
+                    stringValue: synthetic-transformation-demo
+            scopeLogs:
+              - scope:
+                  name: synthetic-demo
+                logRecords:
+                  - timeUnixNano: "1793707200000000000"
+                    severityText: info
+                    body:
+                      stringValue: Synthetic example log
+                    attributes:
+                      - key: demo.synthetic
+                        value:
+                          boolValue: true
+```
+
+`spec.enabled: false` still synchronizes the rule to Dash0, but keeps its transformations inactive. Its named
+transformations and their OTTL statements run in list order. Conditions are optional. `spec.examples[].otlp` is a
+nested OTLP/JSON export request object, not a JSON string.
+
+`spec.priority` orders the rules for one signal: 0, 100, 200, 300 or 400, lowest first, 200 by default. Rules with the
+same priority run in order of `metadata.name`, compared across all rules in the dataset, including those from other
+namespaces.
+
+`spec.display.name` is the rule's name in Dash0. The optional `spec.display.description` is a note on what the rule is
+for, shown with its name.
+
+Updates use PUT with full replacement semantics. Omitting `spec.examples` removes the rule's previously stored
+examples in Dash0. Examples persist with the rule and do not expire according to telemetry retention settings.
+Use only synthetic, non-secret data. Do not copy production telemetry, credentials, or personal data into examples.
+Users with Kubernetes read access to the rule, including the agent0-connector under its default RBAC rules, can read
+its examples. Credential redaction does not cover arbitrary values inside OTLP attributes or log bodies.
+
+The operator derives a stable origin from the cluster identity, dataset, Kubernetes namespace, and resource name,
+so updates address the same remote rule. Changing the selected dataset creates a separate rule in the new dataset;
+it does not move or delete the previous rule. Delete the resource before changing its target configuration if the
+previous rule must be removed.
+
+Deleting the Kubernetes resource deletes its rule in the configured targets. The operator tries this once; if the
+delete fails, the rule stays in Dash0. Keep the namespace's `Dash0Monitoring`, API configuration, and credentials in
+place until the rule is deleted. Synchronization results and errors appear in the transformation rule's status.
+
 ### Managing Dash0 Teams
 
 You can manage your Dash0 teams via the Dash0 operator.
@@ -1124,13 +1199,12 @@ They do not belong to a dataset.
 Pre-requisites for this feature:
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization
-  (either `token` or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up team resources in namespaces that have a Dash0 monitoring resource deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, you can manage Dash0 teams via the operator.
 The Dash0 operator will watch for team resources in all namespaces that have a Dash0 monitoring resource deployed, and
@@ -1200,13 +1274,12 @@ You can manage your Dash0 service level objectives (SLOs) via the Dash0 operator
 **Pre-requisites for this feature:**
 
 * A Dash0 operator configuration resource has to be installed in the cluster.
-* The operator configuration resource must have the `apiEndpoint` property.
-* The operator configuration resource must have at least one Dash0 export configured with authorization (either `token`
-  or `secret-ref`).
+* The operator configuration resource must have at least one connection to the Dash0 API with authorization (either
+  `token` or `secretRef`), see [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
 * The operator will only pick up SLO resources in namespaces that have a Dash0 monitoring resource deployed.
-* Optional: In addition to the global/default API endpoint and authorization described above, it is possible to define
-  namespace-specific overrides by providing one or more Dash0 export(s) with an API endpoint and token in the Dash0
-  monitoring resource.
+* Optional: In addition to the global/default Dash0 API connections described above, it is possible to define
+  namespace-specific overrides via `spec.dash0Api` in the Dash0 monitoring resource, see
+  [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 With the prerequisites in place, the Dash0 operator will watch for SLO resources in all namespaces that have a Dash0
 monitoring resource deployed, and synchronize them with the Dash0 backend:
@@ -1316,7 +1389,7 @@ alert on resources that cannot be synchronized:
   resource rejected by the Dash0 API). The attributes describe the most recent synchronization attempt.
   The gauge also reports resources that cannot be synchronized because a precondition fails before a request is sent
   to the Dash0 API (see `error.type` below). A resource for which synchronization is not configured (no Dash0
-  monitoring resource in the namespace, no `apiEndpoint`, synchronization disabled) is not reported. An auth token in
+  monitoring resource in the namespace, no `dash0Api`, synchronization disabled) is not reported. An auth token in
   the operator configuration resource that cannot be resolved is not reported either. In that case, PrometheusRule and
   PersesDashboard resources are no longer synchronized at all and are removed from the gauge.
 * `dash0.operator.manager.api_sync.synchronizations` is a counter for synchronization attempts, by outcome.
@@ -1341,8 +1414,8 @@ a failed precondition has no `dash0.operator.sync.action` and no `dash0.operator
 
 * `monitoring_resource_lookup_failed`: the Dash0 monitoring resource of the namespace could not be looked up. The
   operator does not retry this, the resource stays reported until it is synchronized again.
-* `api_config_unavailable`: the Dash0 monitoring resource of the namespace configures API access (`apiEndpoint`), but
-  the auth token of none of its Dash0 exports can be resolved. Right after the operator has started, resources can be
+* `api_config_unavailable`: the Dash0 monitoring resource of the namespace configures API access (`dash0Api`), but
+  the auth token of none of its Dash0 API connections can be resolved. Right after the operator has started, resources can be
   reported with this value (and counted as failed synchronization attempts) for a short time, until the operator has
   processed the Dash0 monitoring resource of the namespace. Use a `for` duration in the check rule, like in the example
   below, to not alert on that.

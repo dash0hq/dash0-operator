@@ -189,7 +189,7 @@ go-fix: ## Run go fix against code.
 test: go-unit-tests helm-unit-tests ## Run all unit tests (Go, Helm chart unit tests).
 
 .PHONY: go-unit-tests
-go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
+go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
 
 .PHONY: operator-manager-unit-tests
 operator-manager-unit-tests: manifests generate fmt vet envtest ## Run the Go unit tests for the operator code.
@@ -214,6 +214,18 @@ agent0-connector-unit-tests: ## Run the Go unit tests for the agent0-connector i
 .PHONY: collector-telemetry-unit-tests
 collector-telemetry-unit-tests: ## Run the Go unit tests for the collector image's custom internal-telemetry factory.
 	cd images/collector/src/telemetry && go test -race ./...
+
+.PHONY: collector-k8sinventory-patched
+collector-k8sinventory-patched: ## Generate the patched copy of the contrib module internal/k8sinventory, see images/collector/src/k8sinventory-patch/README.md.
+	images/collector/src/k8sinventory-patch/prepare-patched-k8sinventory.sh images/collector/src/builder/config.yaml images/collector/src/k8sinventory
+
+.PHONY: collector-k8sinventory-unit-tests
+collector-k8sinventory-unit-tests: collector-k8sinventory-patched ## Run the Go unit tests for the collector image's patched copy of the contrib module internal/k8sinventory.
+	cd images/collector/src/k8sinventory && go test -race ./...
+
+.PHONY: collector-watch-stall-tests
+collector-watch-stall-tests: collector-k8sinventory-patched ## Run the tests that check that the k8s_events and k8s_objects receivers recover from a stalled watch (takes about a minute).
+	cd images/collector/src/watchstalltest && go test -race ./...
 
 .PHONY: configreloader-unit-tests
 configreloader-unit-tests: ## Run the Go unit tests for the configuration reloader image Go app.
@@ -282,30 +294,30 @@ golangci-lint-install:
 	}
 
 .PHONY: golangci-lint
-golangci-lint: golangci-lint-install ## Run static code analysis for Go code.
+golangci-lint: golangci-lint-install collector-k8sinventory-patched ## Run static code analysis for Go code.
 	@echo "-------------------------------- (linting Go code)"
 	@set -eo pipefail; \
 	while IFS= read -r -d '' f; do \
 		dir=$$(dirname "$$f"); echo $$dir; \
 		(cd "$$dir" && $(GOLANGCI_LINT) run); \
-	done < <(find . -maxdepth 5 -type f -name go.mod -print0)
+	done < <(find . -maxdepth 5 -type f -name go.mod -not -path ./images/collector/src/k8sinventory/\* -print0)
 
 .PHONY: golangci-lint-fix
-golangci-lint-fix: golangci-lint-install ## Run static code analysis for Go code and fix issues automatically.
+golangci-lint-fix: golangci-lint-install collector-k8sinventory-patched ## Run static code analysis for Go code and fix issues automatically.
 	@set -eo pipefail; \
 	while IFS= read -r -d '' f; do \
 		dir=$$(dirname "$$f"); echo $$dir; \
 		(cd "$$dir" && $(GOLANGCI_LINT) run --fix); \
-	done < <(find . -maxdepth 5 -type f -name go.mod -print0)
+	done < <(find . -maxdepth 5 -type f -name go.mod -not -path ./images/collector/src/k8sinventory/\* -print0)
 
 .PHONY: go-mod-tidy
-go-mod-tidy: ## Run go mod tidy for all modules
+go-mod-tidy: collector-k8sinventory-patched ## Run go mod tidy for all modules
 	@echo "-------------------------------- (running go mod tidy for all modules)"
 	@set -eo pipefail; \
 	while IFS= read -r -d '' f; do \
 		dir=$$(dirname "$$f"); echo $$dir; \
 		(cd "$$dir" && GOBIN=$(LOCALBIN) go mod tidy); \
-	done < <(find . -maxdepth 5 -type f -name go.mod -print0)
+	done < <(find . -maxdepth 5 -type f -name go.mod -not -path ./images/collector/src/k8sinventory/\* -print0)
 
 .PHONY: ginkgo-suite-check
 ginkgo-suite-check: ## Check whether every package with Ginkgo specs has a suite bootstrap.
@@ -417,6 +429,7 @@ GO_VERSION_CHECK_GOMOD_DOCKERFILE_PAIRS := \
 GO_VERSION_CHECK_GOMOD_GOMOD_PAIRS := \
   gomod:go.mod:images/pkg/common/go.mod \
   gomod:go.mod:images/pkg/nodeuid/go.mod \
+  gomod:images/collector/src/telemetry/go.mod:images/collector/src/watchstalltest/go.mod \
   gomod:go.mod:test/e2e/go.mod \
   gomod:test/e2e/go.mod:test/e2e/pkg/shared/go.mod \
   gomod:test/e2e/pkg/shared/go.mod:test/e2e/otlp-sink/telemetrymatcher/go.mod

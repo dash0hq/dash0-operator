@@ -308,6 +308,24 @@ rules:
   - patch
   - update
 
+- apiGroups:
+  - operator.dash0.com
+  resources:
+  - dash0telemetrytransformationrules
+  verbs:
+  - get
+  - list
+  - watch
+
+- apiGroups:
+  - operator.dash0.com
+  resources:
+  - dash0telemetrytransformationrules/status
+  verbs:
+  - get
+  - patch
+  - update
+
 # Permissions required to watch Dash0 view resources:
 - apiGroups:
   - operator.dash0.com

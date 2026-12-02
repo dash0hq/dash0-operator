@@ -89,10 +89,14 @@ spec:
 {{- if include "dash0-operator.createOperatorConfigurationResource" . }}
         - --operator-configuration-managed-via-helm=true
 {{- if .Values.operator.dash0Export.enabled }}
-{{- if not .Values.operator.dash0Export.endpoint }}
-{{- fail "Error: operator.dash0Export.enabled is set to true, but you did not provide a value for operator.dash0Export.endpoint. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
-{{- end }}{{/* closes "not .Values.operator.dash0Export.endpoint" */}}
+{{- if not (or .Values.operator.dash0Export.endpoint .Values.operator.dash0Export.apiEndpoint) }}
+{{- fail "Error: operator.dash0Export.enabled is set to true, but you provided neither operator.dash0Export.endpoint nor operator.dash0Export.apiEndpoint. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
+{{- end }}{{/* closes "not (or .Values.operator.dash0Export.endpoint .Values.operator.dash0Export.apiEndpoint)" */}}
+{{- if .Values.operator.dash0Export.endpoint }}
         - --operator-configuration-endpoint={{ .Values.operator.dash0Export.endpoint }}
+{{- else if and (or .Values.operator.telemetryCollectionEnabled .Values.operator.selfMonitoringEnabled) (not .Values.operator.exports) }}
+{{- fail "Error: operator.dash0Export.endpoint is not set and operator.exports is empty, so there is no export for the collected telemetry and the operator's self-monitoring telemetry. Either provide operator.dash0Export.endpoint or operator.exports, or, to only manage Dash0 resources via the Dash0 API, set operator.telemetryCollectionEnabled and operator.selfMonitoringEnabled to false." -}}
+{{- end }}{{/* closes "if .Values.operator.dash0Export.endpoint" */}}
 {{- if .Values.operator.dash0Export.token }}
         - --operator-configuration-token={{ .Values.operator.dash0Export.token }}
 {{- else if (and .Values.operator.dash0Export.secretRef.name .Values.operator.dash0Export.secretRef.key) }}

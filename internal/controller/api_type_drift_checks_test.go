@@ -127,6 +127,7 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		clientType: reflect.TypeFor[dash0apiclient.SignalToMetricsSpec](),
 		allowedDifferences: map[string]string{
 			"only in client: alternativeDatasetId": "not supported by Dash0SignalToMetrics yet",
+			"only in client: dropMatched":          "not supported by Dash0SignalToMetrics yet",
 			"only in client: targetDatasetMode":    "not supported by Dash0SignalToMetrics yet",
 		},
 	}},
@@ -135,6 +136,12 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TimeSeriesAggregationSpec](),
+	}},
+	{"Dash0TelemetryTransformationRule", crdSchemaDriftCheck{
+		crdFile:    "operator.dash0.com_dash0telemetrytransformationrules.yaml",
+		version:    "v1alpha1",
+		schemaPath: "spec",
+		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
 	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0generativeaievaluations.yaml",
