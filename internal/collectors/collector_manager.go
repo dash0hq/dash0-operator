@@ -23,6 +23,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/cluster"
+	"github.com/dash0hq/dash0-operator/internal/util/exporters"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
 )
@@ -42,15 +43,8 @@ type CollectorManager struct {
 	// of the most recent reconciliation, empty if mTLS is disabled. The collector reconciler watches this secret.
 	targetAllocatorMtlsClientCertSecretName atomic.Pointer[string]
 	// exportTlsReferences holds the secret and config map keys that the tls settings of the exports reference, as of the
-	// most recent reconciliation. The collector reconciler watches these secrets and config maps.
-	exportTlsReferences atomic.Pointer[exportTlsReferences]
-}
-
-// exportTlsReferences maps the names of the secrets and config maps in the operator namespace that the tls settings of
-// the exports reference to the referenced keys.
-type exportTlsReferences struct {
-	secretKeys    map[string][]string
-	configMapKeys map[string][]string
+	// most recent reconciliation. The operator configuration reconciler watches these secrets and config maps.
+	exportTlsReferences atomic.Pointer[exporters.TlsReferences]
 }
 
 type CollectorReconcileTrigger string
@@ -144,45 +138,13 @@ func (m *CollectorManager) storeTargetAllocatorMtlsClientCertSecretName(extraCon
 // operator namespace that the tls settings of the exports reference as of the most recent reconciliation, or nil if the
 // object is not referenced.
 func (m *CollectorManager) ExportTlsReferencedKeys(name string, isSecret bool) []string {
-	references := m.exportTlsReferences.Load()
-	if references == nil {
-		return nil
-	}
-	if isSecret {
-		return references.secretKeys[name]
-	}
-	return references.configMapKeys[name]
+	return m.exportTlsReferences.Load().ReferencedKeys(name, isSecret)
 }
 
 func (m *CollectorManager) storeExportTlsReferences(
 	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
 	allMonitoringResources []dash0v1beta1.Dash0Monitoring,
 ) {
-	references := &exportTlsReferences{secretKeys: map[string][]string{}, configMapKeys: map[string][]string{}}
-	addCertificateSource := func(source *dash0common.CertificateSource) {
-		if source == nil {
-			return
-		}
-		if source.SecretKeyRef != nil {
-			references.secretKeys[source.SecretKeyRef.Name] =
-				append(references.secretKeys[source.SecretKeyRef.Name], source.SecretKeyRef.Key)
-		}
-		if source.ConfigMapKeyRef != nil {
-			references.configMapKeys[source.ConfigMapKeyRef.Name] =
-				append(references.configMapKeys[source.ConfigMapKeyRef.Name], source.ConfigMapKeyRef.Key)
-		}
-	}
-	addTls := func(tls *dash0common.TlsConfiguration) {
-		if tls == nil {
-			return
-		}
-		addCertificateSource(tls.Ca)
-		addCertificateSource(tls.Cert)
-		if tls.Key != nil && tls.Key.SecretKeyRef != nil {
-			references.secretKeys[tls.Key.SecretKeyRef.Name] =
-				append(references.secretKeys[tls.Key.SecretKeyRef.Name], tls.Key.SecretKeyRef.Key)
-		}
-	}
 	var allExports []dash0common.Export
 	if operatorConfigurationResource != nil {
 		allExports = append(allExports, operatorConfigurationResource.EffectiveExports()...)
@@ -190,23 +152,15 @@ func (m *CollectorManager) storeExportTlsReferences(
 	for _, monitoringResource := range allMonitoringResources {
 		allExports = append(allExports, monitoringResource.EffectiveExports()...)
 	}
-	for _, export := range allExports {
-		if export.Grpc != nil {
-			addTls(export.Grpc.Tls)
-		}
-		if export.Http != nil {
-			addTls(export.Http.Tls)
-		}
-	}
-	m.exportTlsReferences.Store(references)
+	m.exportTlsReferences.Store(exporters.NewTlsReferences(allExports))
 }
 
 // ReconcileOpenTelemetryCollector can be triggered by a
-//  1. a reconcile request from the Dash0OperatorConfiguration resource.
+//  1. a reconcile request from the Dash0OperatorConfiguration resource, also issued for a change of a secret or config
+//     map that the tls settings of an export reference.
 //  2. a reconcile request from a Dash0Monitoring resource in the cluster.
 //  3. a change event on one of the OpenTelemetry collector related resources that the operator manages (a change to one
-//     of "our" config maps or similar), on the target-allocator mTLS client cert secret, or on a secret or config map
-//     that the tls settings of an export reference.
+//     of "our" config maps or similar), or on the target-allocator mTLS client cert secret.
 //  4. a file change event picked up by the extra config map watcher
 //  5. this replica becoming leader after warnings about GOMEMLIMIT inversions have been skipped
 //

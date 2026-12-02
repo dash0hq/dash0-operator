@@ -3069,6 +3069,7 @@ func triggerSecretRefExchangeAndStartSelfMonitoringIfPossible(
 		selfMonitoringConfiguration.Export,
 		selfMonitoringConfiguration.Token,
 		selfMonitoringConfiguration.ResolvedSecretHeaderValues,
+		selfMonitoringConfiguration.ResolvedTls,
 		pseudoClusterUid,
 		operatorConfigurationResource.Spec.ClusterName,
 		operatorDeploymentSelfReference.Namespace,

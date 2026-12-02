@@ -6,6 +6,7 @@ package common // import "github.com/dash0hq/dash0-operator/images/pkg/common"
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"log"
 	"net/url"
 	"os"
@@ -42,6 +43,9 @@ type OTelSdkConfig struct {
 	Insecure bool
 	// InsecureSkipVerify skips the verification of the server certificate for endpoints that use TLS.
 	InsecureSkipVerify bool
+	// Tls holds the certificates for endpoints that use TLS, nil if the system's CA certificates are used and no client
+	// certificate is sent.
+	Tls *TlsCertificates
 
 	ServiceName      string
 	ServiceVersion   string
@@ -53,6 +57,15 @@ type OTelSdkConfig struct {
 
 	LogLevel string
 	Headers  map[string]string
+}
+
+// TlsCertificates holds PEM-encoded certificates for a TLS connection. Empty fields are not used.
+type TlsCertificates struct {
+	// CaCertificate is used instead of the system's CA certificates to verify the server's certificate.
+	CaCertificate string
+	// ClientCertificate and ClientKey are sent to the server for mutual TLS, they are either both set or both empty.
+	ClientCertificate string
+	ClientKey         string
 }
 
 const (
@@ -351,8 +364,7 @@ func createMetricExporterFromConfig(ctx context.Context, oTelSdkConfig *OTelSdkC
 				options = append(options, otlpmetricgrpc.WithInsecure())
 			}
 		}
-		if tlsConfig := tlsConfigWithoutVerification(oTelSdkConfig); tlsConfig != nil {
-			log.Printf("Skipping the certificate verification for self-monitoring metrics\n")
+		if tlsConfig := tlsClientConfig(oTelSdkConfig, "metrics"); tlsConfig != nil {
 			options = append(options, otlpmetricgrpc.WithTLSCredentials(credentials.NewTLS(tlsConfig)))
 		}
 		if len(oTelSdkConfig.Headers) > 0 {
@@ -377,8 +389,7 @@ func createMetricExporterFromConfig(ctx context.Context, oTelSdkConfig *OTelSdkC
 			log.Printf("Using an HTTP export for self-monitoring metrics (via WithEndpoint): %s\n", oTelSdkConfig.Endpoint)
 			options = []otlpmetrichttp.Option{otlpmetrichttp.WithEndpoint(oTelSdkConfig.Endpoint)}
 		}
-		if tlsConfig := tlsConfigWithoutVerification(oTelSdkConfig); tlsConfig != nil {
-			log.Printf("Skipping the certificate verification for self-monitoring metrics\n")
+		if tlsConfig := tlsClientConfig(oTelSdkConfig, "metrics"); tlsConfig != nil {
 			options = append(options, otlpmetrichttp.WithTLSClientConfig(tlsConfig))
 		}
 		if len(oTelSdkConfig.Headers) > 0 {
@@ -421,8 +432,7 @@ func createLogExporterFromConfig(ctx context.Context, oTelSdkConfig *OTelSdkConf
 				options = append(options, otlploggrpc.WithInsecure())
 			}
 		}
-		if tlsConfig := tlsConfigWithoutVerification(oTelSdkConfig); tlsConfig != nil {
-			log.Printf("Skipping the certificate verification for logs self-monitoring\n")
+		if tlsConfig := tlsClientConfig(oTelSdkConfig, "logs"); tlsConfig != nil {
 			options = append(options, otlploggrpc.WithTLSCredentials(credentials.NewTLS(tlsConfig)))
 		}
 		if len(oTelSdkConfig.Headers) > 0 {
@@ -447,8 +457,7 @@ func createLogExporterFromConfig(ctx context.Context, oTelSdkConfig *OTelSdkConf
 			log.Printf("Using an HTTP export for logs self-monitoring (via WithEndpoint): %s\n", oTelSdkConfig.Endpoint)
 			options = []otlploghttp.Option{otlploghttp.WithEndpoint(oTelSdkConfig.Endpoint)}
 		}
-		if tlsConfig := tlsConfigWithoutVerification(oTelSdkConfig); tlsConfig != nil {
-			log.Printf("Skipping the certificate verification for logs self-monitoring\n")
+		if tlsConfig := tlsClientConfig(oTelSdkConfig, "logs"); tlsConfig != nil {
 			options = append(options, otlploghttp.WithTLSClientConfig(tlsConfig))
 		}
 		if len(oTelSdkConfig.Headers) > 0 {
@@ -615,14 +624,42 @@ func hasHttpOrHttpsScheme(endpoint string) bool {
 	return strings.HasPrefix(endpointLowerCase, "http://") || strings.HasPrefix(endpointLowerCase, "https://")
 }
 
-// tlsConfigWithoutVerification returns a TLS config that skips the verification of the server certificate if that is
-// requested and the endpoint uses TLS, otherwise nil. The OTel exporters prefer TLS credentials over an insecure
-// connection, so they must not be set for plaintext endpoints.
-func tlsConfigWithoutVerification(oTelSdkConfig *OTelSdkConfig) *tls.Config {
-	if !oTelSdkConfig.InsecureSkipVerify || usesPlaintext(oTelSdkConfig) {
+// tlsClientConfig returns a TLS config with the certificates from oTelSdkConfig.Tls, or that skips the verification of
+// the server certificate if that is requested, for endpoints that use TLS. It returns nil if there is nothing to
+// configure, and for plaintext endpoints, since the OTel exporters prefer TLS credentials over an insecure connection.
+func tlsClientConfig(oTelSdkConfig *OTelSdkConfig, signal string) *tls.Config {
+	certificates := oTelSdkConfig.Tls
+	if (!oTelSdkConfig.InsecureSkipVerify && certificates == nil) || usesPlaintext(oTelSdkConfig) {
 		return nil
 	}
-	return &tls.Config{InsecureSkipVerify: true}
+	tlsConfig := &tls.Config{}
+	if oTelSdkConfig.InsecureSkipVerify {
+		log.Printf("Skipping the certificate verification for self-monitoring %s\n", signal)
+		tlsConfig.InsecureSkipVerify = true
+	}
+	if certificates == nil {
+		return tlsConfig
+	}
+	if certificates.CaCertificate != "" {
+		caCertificates := x509.NewCertPool()
+		if caCertificates.AppendCertsFromPEM([]byte(certificates.CaCertificate)) {
+			log.Printf("Verifying the server certificate with the configured CA certificate for self-monitoring %s\n", signal)
+			tlsConfig.RootCAs = caCertificates
+		} else {
+			log.Printf("Ignoring the CA certificate for self-monitoring %s, it is not PEM-encoded\n", signal)
+		}
+	}
+	if certificates.ClientCertificate != "" {
+		clientCertificate, err :=
+			tls.X509KeyPair([]byte(certificates.ClientCertificate), []byte(certificates.ClientKey))
+		if err == nil {
+			log.Printf("Sending the configured client certificate for self-monitoring %s\n", signal)
+			tlsConfig.Certificates = []tls.Certificate{clientCertificate}
+		} else {
+			log.Printf("Ignoring the client certificate for self-monitoring %s: %v\n", signal, err)
+		}
+	}
+	return tlsConfig
 }
 
 func usesPlaintext(oTelSdkConfig *OTelSdkConfig) bool {
