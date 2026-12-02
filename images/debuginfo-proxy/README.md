@@ -67,7 +67,7 @@ health service reports process readiness, not the reachability of every backend.
 ## Completion routing and replicas
 
 In passthrough mode, upload IDs remain unchanged. In fanout mode, the proxy wraps each upstream upload ID in a base64url
-JSON route containing the stable exporter name, a fingerprint of its endpoint/TLS/headers configuration, the original
+JSON route containing the stable exporter name, a fingerprint of its endpoint, headers and `tls.insecure`, the original
 upload ID, the build ID, artifact type, and expiration. Completion restores the original ID and calls only that exporter.
 Routes are encoded, not encrypted or authenticated: they are routing information, not authorization tokens. This relies
 on the trusted-cluster network boundary. Routes can only select a configured exporter, never an arbitrary endpoint.
@@ -78,11 +78,13 @@ wraps the inner proxy's opaque upload ID and restores it before forwarding compl
 downstream ID; the proxy never initiates another upload to recover a completion and relies on the backend's idempotent
 completion contract.
 
-Keep the mode, exporter names, and endpoint/TLS/headers configuration stable while uploads are outstanding. Reordering
-exporters is safe. Removing, renaming or changing a fanout exporter produces an explicit error for its pending routes.
-Changing credentials also changes its fingerprint. Do not repoint an endpoint to a different logical store while uploads
-are pending. Drain outstanding uploads before changing configuration, or wait out the 15-minute route lifetime and any
-backend upload lifetime. Upload IDs and signed URLs are not logged; do not add them to access logs outside this service.
+Keep the mode, exporter names, endpoints, headers and `tls.insecure` stable while uploads are outstanding. Reordering
+exporters is safe. Removing or renaming a fanout exporter, or changing any of these values, produces an explicit error
+for its pending routes. Changing header credentials also changes its fingerprint. Other TLS options (CA, client
+certificate, server name) and collector dependency updates do not change the fingerprint, so pending routes survive a
+proxy upgrade. Do not repoint an endpoint to a different logical store while uploads are pending. Drain outstanding
+uploads before changing configuration, or wait out the 15-minute route lifetime and any backend upload lifetime. Upload
+IDs and signed URLs are not logged; do not add them to access logs outside this service.
 
 ## Failures and compatibility
 
