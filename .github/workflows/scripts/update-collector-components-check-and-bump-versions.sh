@@ -49,24 +49,6 @@ component_types=( \
   providers \
 )
 
-# versions.yaml on the main branch of the collector repositories is sometimes bumped several hours before the
-# corresponding GitHub release (and thus the Go module tags) is actually published. This function verifies that the
-# release matching the target version has actually been published before we proceed.
-function require_published_release {
-  local repo="$1"
-  local expected_version="$2"
-  local latest_release_tag
-  latest_release_tag=$(gh api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null || true)
-  if [[ -z "$latest_release_tag" ]]; then
-    echo "Could not determine the latest release for $repo, skipping update for now."
-    exit 0
-  fi
-  if [[ "$latest_release_tag" != "v$expected_version" ]]; then
-    echo "Latest published release of $repo is $latest_release_tag, but versions.yaml points to v$expected_version. The release has likely not been published yet, skipping update for now."
-    exit 0
-  fi
-}
-
 # Checks whether the given Go module belongs to the given module set of the given versions.yaml file.
 function module_is_in_module_set {
   local module="$1"
@@ -174,8 +156,19 @@ function update_components {
   return 0
 }
 
-curl -s https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector/refs/heads/main/versions.yaml > "$core_versions_yaml"
-curl -s https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/refs/heads/main/versions.yaml > "$contrib_versions_yaml"
+# versions.yaml on the main branch of the collector repositories runs ahead of the published Go module tags: it is
+# bumped several hours before a release, and a module that becomes stable moves to the stable module set right away,
+# although its first stable version is only tagged with the next release. Hence versions.yaml is read at the tag of the
+# latest published release of each repository.
+core_release_tag=$(gh api repos/open-telemetry/opentelemetry-collector/releases/latest --jq '.tag_name' 2>/dev/null || true)
+contrib_release_tag=$(gh api repos/open-telemetry/opentelemetry-collector-contrib/releases/latest --jq '.tag_name' 2>/dev/null || true)
+if [[ -z "$core_release_tag" || -z "$contrib_release_tag" ]]; then
+  echo "Could not determine the latest releases of the collector repositories, skipping update for now."
+  exit 0
+fi
+
+curl -fsS "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector/refs/tags/$core_release_tag/versions.yaml" > "$core_versions_yaml"
+curl -fsS "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/refs/tags/$contrib_release_tag/versions.yaml" > "$contrib_versions_yaml"
 
 trap "{ rm -f ""$core_versions_yaml""; rm -f ""$contrib_versions_yaml""; }" EXIT
 
@@ -236,8 +229,6 @@ if version_differs "$current_core_stable_version" "$new_core_stable_version" \
   || version_differs "$current_core_beta_version" "$new_core_beta_version" \
   || version_differs "$current_contrib_stable_version" "$new_contrib_stable_version" \
   || version_differs "$current_contrib_beta_version" "$new_contrib_beta_version"; then
-  require_published_release "open-telemetry/opentelemetry-collector" "$new_core_beta_version"
-  require_published_release "open-telemetry/opentelemetry-collector-contrib" "$new_contrib_beta_version"
   update_components
   components_updated=true
   echo
