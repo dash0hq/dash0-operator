@@ -15,14 +15,20 @@ dataset-scoped resources in the dataset of the Dash0 API connection that applies
 * If the Dash0 monitoring resource in that namespace has
   [`spec.dash0Api`](configuration.md#namespace-specific-exports-and-api-sync-overrides) set, the operator uses the
   connections defined there.
-  A namespace whose Dash0 monitoring resource has a Dash0 export of its own, but no `spec.dash0Api`, is not
-  synchronized at all.
+  A namespace whose Dash0 monitoring resource has a Dash0 export of its own, but no `spec.dash0Api` (and no deprecated
+  `apiEndpoint` in its Dash0 exports), is not synchronized at all.
 * Otherwise, the operator uses the connections from
   [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]) in the Dash0 operator
   configuration resource.
 * Each connection's [`dataset`](configuration.md#operatorconfigurationresource.spec.dash0Api[].dataset) selects the
   dataset. A connection without a `dataset` uses the `default` dataset.
   If several connections apply, the operator synchronizes the resource to each of them.
+
+If `spec.dash0Api` is not set, each Dash0 export that still sets the deprecated
+[`apiEndpoint`](configuration.md#operatorconfigurationresource.spec.exports[].dash0.apiEndpoint) serves as a connection,
+with the dataset of that export.
+This applies to the Dash0 monitoring resource as well as to the operator configuration resource.
+Use `spec.dash0Api` instead of `apiEndpoint`.
 
 The dataset is never taken from the resource itself.
 YAML downloaded from the Dash0 UI can contain the labels `dash0.com/dataset`, `dash0.com/id`, `dash0.com/source` and
