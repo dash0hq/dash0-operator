@@ -153,6 +153,11 @@ func (h *MonitoringMutatingWebhookHandler) normalizeMonitoringResourceSpec(
 			return false, &errorResponse
 		}
 		patchRequired = true
+	} else if monitoringSpec.NormalizedTransformSpec != nil {
+		// The normalized spec is derived from spec.transform; a merge-style update that removes spec.transform leaves
+		// it behind, so it has to be cleared explicitly.
+		monitoringSpec.NormalizedTransformSpec = nil
+		patchRequired = true
 	}
 
 	return patchRequired, nil
