@@ -1454,7 +1454,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 		DescribeTable("should remove the OpenTelemetry injector from LD_PRELOAD",
 			func(testConfig envVarModificationTest) {
 				container := &corev1.Container{Env: testConfig.envVars}
-				workloadModifier.removeEnvironmentVariables(container)
+				workloadModifier.removeEnvironmentVariables(container, &metav1.ObjectMeta{})
 				Expect(container.Env).To(HaveLen(len(testConfig.expectations)))
 				VerifyEnvVarsFromMap(
 					testConfig.expectations,
@@ -2150,7 +2150,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testActor,
 					logger,
 				)
-				modifier.removeEnvironmentVariables(container)
+				modifier.removeEnvironmentVariables(container, &metav1.ObjectMeta{})
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
@@ -3041,7 +3041,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testConfig.namespaceInstrumentationConfig,
 					testActor,
 					logger,
-				).removeEnvironmentVariables(container)
+				).removeEnvironmentVariables(container, &metav1.ObjectMeta{})
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
@@ -3207,7 +3207,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testConfig.namespaceInstrumentationConfig,
 					testActor,
 					logger,
-				).removeEnvironmentVariables(container)
+				).removeEnvironmentVariables(container, &metav1.ObjectMeta{})
 
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, container.Env)
 			},
@@ -3517,7 +3517,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testConfig.namespaceInstrumentationConfig,
 					testActor,
 					logger,
-				).removeEnvironmentVariables(container)
+				).removeEnvironmentVariables(container, &metav1.ObjectMeta{})
 
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, container.Env)
 			},
@@ -3626,148 +3626,44 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			}),
 		)
 
-		type disabledRuntimesTest struct {
+		type injectorConfigFileTest struct {
 			existingEnvVars                       []corev1.EnvVar
-			clusterInstrumentationConfig          *util.ClusterInstrumentationConfig
 			expectedPreInstrumentationCheckResult bool
-			expectedConfigFile                    string
 		}
 
-		const (
-			injectorConfigFileWithoutJvm               = "/__otel_auto_instrumentation/injector/injector-without-jvm.conf"
-			injectorConfigFileWithoutPython            = "/__otel_auto_instrumentation/injector/injector-without-python.conf"
-			injectorConfigFileWithoutPythonAndRuby     = "/__otel_auto_instrumentation/injector/injector-without-python-ruby.conf"
-			injectorConfigFileWithoutDotnetJvmNodeJs   = "/__otel_auto_instrumentation/injector/injector-without-dotnet-jvm-nodejs.conf"
-			legacyInjectorConfigFilePythonAndRuby      = "/__otel_auto_instrumentation/injector/injector-with-python-and-ruby.conf"
-			legacyInjectorConfigFilePythonRubyDisabled = "/__otel_auto_instrumentation/injector/injector.conf"
-		)
+		DescribeTable("should point OTEL_INJECTOR_CONFIG_FILE at injector.conf",
+			func(testConfig injectorConfigFileTest) {
+				container := &corev1.Container{Env: testConfig.existingEnvVars}
+				Expect(otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer([]corev1.Container{*container})).
+					To(Equal(testConfig.expectedPreInstrumentationCheckResult))
 
-		DescribeTable("should update the injector config file for the runtimes disabled cluster-wide",
-			func(testConfig disabledRuntimesTest) {
-				container := &corev1.Container{}
-				if testConfig.existingEnvVars != nil {
-					container.Env = testConfig.existingEnvVars
-				}
-
-				preInstrumentationCheckResult := otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer([]corev1.Container{
-					*container,
-				}, testConfig.clusterInstrumentationConfig)
-				Expect(preInstrumentationCheckResult).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
-
-				NewResourceModifier(
-					testConfig.clusterInstrumentationConfig,
-					dash0v1beta1.NamespaceInstrumentationConfig{},
-					testActor,
-					logger,
-				).addEnvironmentVariables(
-					container,
-					&metav1.ObjectMeta{},
-					&metav1.ObjectMeta{},
-				)
+				workloadModifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, &metav1.ObjectMeta{})
 
 				VerifyEnvVarsFromMap(map[string]*EnvVarExpectation{
-					envVarOtelInjectorConfigFileName: {Value: testConfig.expectedConfigFile},
+					envVarOtelInjectorConfigFileName: {Value: envVarOtelInjectorConfigFileValue},
 				}, container.Env)
 			},
-			Entry("should set injector.conf if the env var does not exist and all runtimes are enabled", disabledRuntimesTest{
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
+			Entry("should set the env var if it does not exist", injectorConfigFileTest{
 				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
 			}),
-			Entry("should set injector-without-python.conf if the env var does not exist and Python is disabled", disabledRuntimesTest{
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimePython),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutPython,
-			}),
-			Entry("should set injector.conf if the existing env var is empty", disabledRuntimesTest{
+			Entry("should set the env var if it is empty", injectorConfigFileTest{
 				existingEnvVars:                       []corev1.EnvVar{{Name: envVarOtelInjectorConfigFileName, Value: ""}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
 				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
 			}),
-			Entry("should do nothing if all runtimes are enabled and the container already uses injector.conf", disabledRuntimesTest{
+			Entry("should do nothing if the env var already points at injector.conf", injectorConfigFileTest{
 				existingEnvVars: []corev1.EnvVar{
 					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
 				},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
 				expectedPreInstrumentationCheckResult: false,
-				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
 			}),
-			Entry("should change to injector-without-jvm.conf when disabling JVM auto-instrumentation", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
-				},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+			Entry("should replace a legacy configuration file", injectorConfigFileTest{
+				existingEnvVars: []corev1.EnvVar{{
+					Name:  envVarOtelInjectorConfigFileName,
+					Value: "/__otel_auto_instrumentation/injector/injector-with-python-and-ruby.conf",
+				}},
 				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutJvm,
 			}),
-			Entry("should do nothing if JVM auto-instrumentation is already disabled for the container", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutJvm},
-				},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
-				expectedPreInstrumentationCheckResult: false,
-				expectedConfigFile:                    injectorConfigFileWithoutJvm,
-			}),
-			Entry("should change to injector.conf when enabling JVM auto-instrumentation again", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutJvm},
-				},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
-			}),
-			Entry("should list the disabled runtimes in alphabetical order", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: envVarOtelInjectorConfigFileValue},
-				},
-				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
-					util.AutoInstrumentationRuntimeNodeJs,
-					util.AutoInstrumentationRuntimeDotnet,
-					util.AutoInstrumentationRuntimeJvm,
-				),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutDotnetJvmNodeJs,
-			}),
-			Entry("should list a runtime that is disabled twice only once", disabledRuntimesTest{
-				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
-					util.AutoInstrumentationRuntimeJvm,
-					util.AutoInstrumentationRuntimeJvm,
-				),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutJvm,
-			}),
-			Entry("should change to injector-without-python-ruby.conf when additionally disabling Ruby", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: injectorConfigFileWithoutPython},
-				},
-				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
-					util.AutoInstrumentationRuntimePython,
-					util.AutoInstrumentationRuntimeRuby,
-				),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutPythonAndRuby,
-			}),
-			Entry("should replace the legacy injector-with-python-and-ruby.conf", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: legacyInjectorConfigFilePythonAndRuby},
-				},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    envVarOtelInjectorConfigFileValue,
-			}),
-			Entry("should replace the legacy injector.conf that disabled Python and Ruby", disabledRuntimesTest{
-				existingEnvVars: []corev1.EnvVar{
-					{Name: envVarOtelInjectorConfigFileName, Value: legacyInjectorConfigFilePythonRubyDisabled},
-				},
-				clusterInstrumentationConfig: clusterInstrumentationConfigWithDisabledRuntimes(
-					util.AutoInstrumentationRuntimePython,
-					util.AutoInstrumentationRuntimeRuby,
-				),
-				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutPythonAndRuby,
-			}),
-			Entry("should replace an existing env var that uses ValueFrom", disabledRuntimesTest{
+			Entry("should replace an existing env var that uses ValueFrom", injectorConfigFileTest{
 				existingEnvVars: []corev1.EnvVar{{
 					Name: envVarOtelInjectorConfigFileName,
 					ValueFrom: &corev1.EnvVarSource{
@@ -3776,10 +3672,407 @@ var _ = Describe("Dash0 Workload Modification", func() {
 						},
 					},
 				}},
-				clusterInstrumentationConfig:          clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
 				expectedPreInstrumentationCheckResult: true,
-				expectedConfigFile:                    injectorConfigFileWithoutJvm,
 			}),
+		)
+
+		const autoInstrumentationDisabledTestContainerName = "app"
+
+		ownershipAnnotation := func(original *string, applied string) string {
+			originalJson := "null"
+			if original != nil {
+				originalJson = fmt.Sprintf("%q", *original)
+			}
+			return fmt.Sprintf(
+				`{"%s":{"%s":{"original":%s,"applied":"%s"}}}`,
+				autoInstrumentationDisabledTestContainerName,
+				envVarOtelInjectorAutoInstrumentationDisabledName,
+				originalJson,
+				applied,
+			)
+		}
+
+		podMetaWithOwnershipAnnotation := func(annotation string) *metav1.ObjectMeta {
+			podMeta := &metav1.ObjectMeta{}
+			if annotation != "" {
+				podMeta.Annotations = map[string]string{envVarOwnershipAnnotationName: annotation}
+			}
+			return podMeta
+		}
+
+		verifyOwnershipAnnotation := func(podMeta *metav1.ObjectMeta, expectedAnnotation string) {
+			if expectedAnnotation == "" {
+				Expect(podMeta.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+			} else {
+				Expect(podMeta.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(expectedAnnotation))
+			}
+		}
+
+		verifyAutoInstrumentationDisabledEnvVar := func(envVars []corev1.EnvVar, expectedValue *string) {
+			envVar := FindEnvVarByName(envVars, envVarOtelInjectorAutoInstrumentationDisabledName)
+			if expectedValue == nil {
+				Expect(envVar).To(BeNil())
+				return
+			}
+			Expect(envVar).ToNot(BeNil())
+			Expect(envVar.ValueFrom).To(BeNil())
+			Expect(envVar.Value).To(Equal(*expectedValue))
+		}
+
+		type autoInstrumentationDisabledTest struct {
+			existingValue                         *string
+			existingAnnotation                    string
+			disabledRuntimes                      []util.AutoInstrumentationRuntime
+			expectedPreInstrumentationCheckResult bool
+			expectedValue                         *string
+			expectedAnnotation                    string
+		}
+
+		DescribeTable("should add the runtimes disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED",
+			func(testConfig autoInstrumentationDisabledTest) {
+				container := &corev1.Container{Name: autoInstrumentationDisabledTestContainerName}
+				if testConfig.existingValue != nil {
+					container.Env = []corev1.EnvVar{{
+						Name:  envVarOtelInjectorAutoInstrumentationDisabledName,
+						Value: *testConfig.existingValue,
+					}}
+				}
+				podMeta := podMetaWithOwnershipAnnotation(testConfig.existingAnnotation)
+				clusterInstrumentationConfig := clusterInstrumentationConfigWithDisabledRuntimes(
+					testConfig.disabledRuntimes...,
+				)
+				modifier := NewResourceModifier(
+					clusterInstrumentationConfig,
+					dash0v1beta1.NamespaceInstrumentationConfig{},
+					testActor,
+					logger,
+				)
+
+				Expect(otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					clusterInstrumentationConfig,
+				)).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
+
+				instrumentationIssues := modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+				Expect(instrumentationIssues).To(BeEmpty())
+
+				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
+				verifyOwnershipAnnotation(podMeta, testConfig.expectedAnnotation)
+
+				By("instrumenting the container again")
+				Expect(otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					clusterInstrumentationConfig,
+				)).To(BeFalse())
+				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
+				verifyOwnershipAnnotation(podMeta, testConfig.expectedAnnotation)
+			},
+			Entry("should not set the env var if no runtime is disabled", autoInstrumentationDisabledTest{
+				expectedPreInstrumentationCheckResult: false,
+			}),
+			Entry("should leave the user's value alone if no runtime is disabled", autoInstrumentationDisabledTest{
+				existingValue:                         new("nodejs"),
+				expectedPreInstrumentationCheckResult: false,
+				expectedValue:                         new("nodejs"),
+			}),
+			Entry("should set the env var if a runtime is disabled", autoInstrumentationDisabledTest{
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm"),
+				expectedAnnotation:                    ownershipAnnotation(nil, "jvm"),
+			}),
+			Entry("should list all disabled runtimes in alphabetical order", autoInstrumentationDisabledTest{
+				disabledRuntimes: []util.AutoInstrumentationRuntime{
+					util.AutoInstrumentationRuntimeNodeJs,
+					util.AutoInstrumentationRuntimeDotnet,
+					util.AutoInstrumentationRuntimeJvm,
+				},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("dotnet,jvm,nodejs"),
+				expectedAnnotation:                    ownershipAnnotation(nil, "dotnet,jvm,nodejs"),
+			}),
+			Entry("should merge the disabled runtimes with the user's value", autoInstrumentationDisabledTest{
+				existingValue: new("nodejs"),
+				disabledRuntimes: []util.AutoInstrumentationRuntime{
+					util.AutoInstrumentationRuntimePython,
+					util.AutoInstrumentationRuntimeRuby,
+				},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("nodejs,python,ruby"),
+				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "nodejs,python,ruby"),
+			}),
+			Entry("should normalize whitespace and empty items when merging", autoInstrumentationDisabledTest{
+				existingValue:                         new(" nodejs , ,"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm,nodejs"),
+				expectedAnnotation:                    ownershipAnnotation(new(" nodejs , ,"), "jvm,nodejs"),
+			}),
+			Entry("should merge with an empty user value", autoInstrumentationDisabledTest{
+				existingValue:                         new(""),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm"),
+				expectedAnnotation:                    ownershipAnnotation(new(""), "jvm"),
+			}),
+			Entry("should leave the user's value alone if it already lists the disabled runtimes", autoInstrumentationDisabledTest{
+				existingValue:                         new("nodejs,jvm"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: false,
+				expectedValue:                         new("nodejs,jvm"),
+			}),
+			Entry("should leave the user's value alone if it disables all runtimes", autoInstrumentationDisabledTest{
+				existingValue:                         new("*"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: false,
+				expectedValue:                         new("*"),
+			}),
+			Entry("should do nothing if the operator has already merged the disabled runtimes", autoInstrumentationDisabledTest{
+				existingValue:                         new("jvm,nodejs"),
+				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: false,
+				expectedValue:                         new("jvm,nodejs"),
+				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+			}),
+			Entry("should merge the user's value with the new list when the disabled runtimes change", autoInstrumentationDisabledTest{
+				existingValue:                         new("jvm,nodejs"),
+				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimePython},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("nodejs,python"),
+				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "nodejs,python"),
+			}),
+			Entry("should restore the user's value when no runtime is disabled anymore", autoInstrumentationDisabledTest{
+				existingValue:                         new("jvm,nodejs"),
+				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("nodejs"),
+			}),
+			Entry("should remove the env var when no runtime is disabled anymore and the user had not set it", autoInstrumentationDisabledTest{
+				existingValue:                         new("jvm"),
+				existingAnnotation:                    ownershipAnnotation(nil, "jvm"),
+				expectedPreInstrumentationCheckResult: true,
+			}),
+			Entry("should restore an empty user value when no runtime is disabled anymore", autoInstrumentationDisabledTest{
+				existingValue:                         new("jvm"),
+				existingAnnotation:                    ownershipAnnotation(new(""), "jvm"),
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new(""),
+			}),
+			Entry("should treat a value that differs from the applied value as the user's new value", autoInstrumentationDisabledTest{
+				existingValue:                         new("python"),
+				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm,python"),
+				expectedAnnotation:                    ownershipAnnotation(new("python"), "jvm,python"),
+			}),
+			Entry("should set the env var again if the user has removed it", autoInstrumentationDisabledTest{
+				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm"),
+				expectedAnnotation:                    ownershipAnnotation(nil, "jvm"),
+			}),
+			Entry("should ignore an annotation that cannot be parsed", autoInstrumentationDisabledTest{
+				existingValue:                         new("nodejs"),
+				existingAnnotation:                    "not json",
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm,nodejs"),
+				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+			}),
+		)
+
+		It("should leave OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED alone and report an issue if it uses ValueFrom", func() {
+			valueFrom := &corev1.EnvVarSource{
+				ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: "config"},
+					Key:                  "disabled-runtimes",
+				},
+			}
+			container := &corev1.Container{
+				Name: autoInstrumentationDisabledTestContainerName,
+				Env: []corev1.EnvVar{{
+					Name:      envVarOtelInjectorAutoInstrumentationDisabledName,
+					ValueFrom: valueFrom,
+				}},
+			}
+			podMeta := podMetaWithOwnershipAnnotation(ownershipAnnotation(nil, "jvm"))
+			clusterInstrumentationConfig := clusterInstrumentationConfigWithDisabledRuntimes(
+				util.AutoInstrumentationRuntimeJvm,
+			)
+
+			Expect(otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+				podMeta,
+				[]corev1.Container{*container},
+				clusterInstrumentationConfig,
+			)).To(BeFalse())
+
+			instrumentationIssues := NewResourceModifier(
+				clusterInstrumentationConfig,
+				dash0v1beta1.NamespaceInstrumentationConfig{},
+				testActor,
+				logger,
+			).addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+			Expect(instrumentationIssues).To(HaveLen(1))
+			Expect(instrumentationIssues[0]).To(ContainSubstring(envVarOtelInjectorAutoInstrumentationDisabledName))
+			envVar := FindEnvVarByName(container.Env, envVarOtelInjectorAutoInstrumentationDisabledName)
+			Expect(envVar.Value).To(BeEmpty())
+			Expect(envVar.ValueFrom).To(Equal(valueFrom))
+			verifyOwnershipAnnotation(podMeta, "")
+		})
+
+		type revertAutoInstrumentationDisabledTest struct {
+			existingValue      *string
+			existingAnnotation string
+			expectedValue      *string
+		}
+
+		DescribeTable("should restore the user's OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED when uninstrumenting workloads",
+			func(testConfig revertAutoInstrumentationDisabledTest) {
+				container := &corev1.Container{
+					Name: autoInstrumentationDisabledTestContainerName,
+					Env:  []corev1.EnvVar{{Name: envVarLdPreloadName, Value: envVarLdPreloadValue}},
+				}
+				if testConfig.existingValue != nil {
+					container.Env = append(container.Env, corev1.EnvVar{
+						Name:  envVarOtelInjectorAutoInstrumentationDisabledName,
+						Value: *testConfig.existingValue,
+					})
+				}
+				podMeta := podMetaWithOwnershipAnnotation(testConfig.existingAnnotation)
+
+				workloadModifier.removeEnvironmentVariables(container, podMeta)
+
+				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
+				verifyOwnershipAnnotation(podMeta, "")
+			},
+			Entry("should remove the env var if the user had not set it", revertAutoInstrumentationDisabledTest{
+				existingValue:      new("jvm"),
+				existingAnnotation: ownershipAnnotation(nil, "jvm"),
+			}),
+			Entry("should restore the user's value", revertAutoInstrumentationDisabledTest{
+				existingValue:      new("jvm,nodejs"),
+				existingAnnotation: ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedValue:      new("nodejs"),
+			}),
+			Entry("should restore an empty user value", revertAutoInstrumentationDisabledTest{
+				existingValue:      new("jvm"),
+				existingAnnotation: ownershipAnnotation(new(""), "jvm"),
+				expectedValue:      new(""),
+			}),
+			Entry("should leave a value alone that the user has changed since", revertAutoInstrumentationDisabledTest{
+				existingValue:      new("python"),
+				existingAnnotation: ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedValue:      new("python"),
+			}),
+			Entry("should leave the user's value alone if there is no annotation", revertAutoInstrumentationDisabledTest{
+				existingValue: new("nodejs"),
+				expectedValue: new("nodejs"),
+			}),
+			Entry("should not set the env var if the user has removed it since", revertAutoInstrumentationDisabledTest{
+				existingAnnotation: ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+			}),
+		)
+
+		It("should track OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED per container across instrumentation and uninstrumentation", func() {
+			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
+			workload.Spec.Template.Spec.Containers = []corev1.Container{
+				{
+					Name:  "app",
+					Image: "app:latest",
+					Env:   []corev1.EnvVar{{Name: envVarOtelInjectorAutoInstrumentationDisabledName, Value: "nodejs"}},
+				},
+				{
+					Name:  "sidecar",
+					Image: "sidecar:latest",
+				},
+			}
+			workload.Spec.Template.Annotations = map[string]string{
+				envVarOwnershipAnnotationName: fmt.Sprintf(
+					`{"removed-container":{"%s":{"original":null,"applied":"jvm"}}}`,
+					envVarOtelInjectorAutoInstrumentationDisabledName,
+				),
+			}
+			modifier := NewResourceModifier(
+				clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+				DefaultNamespaceInstrumentationConfig,
+				testActor,
+				logger,
+			)
+
+			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
+
+			containers := workload.Spec.Template.Spec.Containers
+			VerifyEnvVar(EnvVarExpectation{Value: "jvm,nodejs"}, containers[0].Env,
+				envVarOtelInjectorAutoInstrumentationDisabledName, "app")
+			VerifyEnvVar(EnvVarExpectation{Value: "jvm"}, containers[1].Env,
+				envVarOtelInjectorAutoInstrumentationDisabledName, "sidecar")
+			Expect(workload.Spec.Template.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(fmt.Sprintf(
+				`{
+					"app":{"%[1]s":{"original":"nodejs","applied":"jvm,nodejs"}},
+					"sidecar":{"%[1]s":{"original":null,"applied":"jvm"}}
+				}`,
+				envVarOtelInjectorAutoInstrumentationDisabledName,
+			)))
+			Expect(workload.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+
+			Expect(modifier.RevertDeployment(workload).HasBeenModified).To(BeTrue())
+
+			containers = workload.Spec.Template.Spec.Containers
+			VerifyEnvVar(EnvVarExpectation{Value: "nodejs"}, containers[0].Env,
+				envVarOtelInjectorAutoInstrumentationDisabledName, "app")
+			VerifyEnvVarOrUnset(nil, containers[1].Env, envVarOtelInjectorAutoInstrumentationDisabledName, "sidecar")
+			Expect(workload.Spec.Template.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+		})
+
+		DescribeTable("OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED in pods",
+			func(existingValue string, existingAnnotation *string, expectedValue string) {
+				pod := BasicPod(TestNamespaceName, PodNamePrefix)
+				pod.Spec.Containers[0].Env = []corev1.EnvVar{
+					{Name: envVarOtelInjectorAutoInstrumentationDisabledName, Value: existingValue},
+				}
+				if existingAnnotation != nil {
+					pod.Annotations = map[string]string{envVarOwnershipAnnotationName: *existingAnnotation}
+				}
+				modifier := NewResourceModifier(
+					clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeDotnet),
+					DefaultNamespaceInstrumentationConfig,
+					testActor,
+					logger,
+				)
+
+				Expect(modifier.ModifyPod(pod, nil).HasBeenModified).To(BeTrue())
+
+				containerName := pod.Spec.Containers[0].Name
+				VerifyEnvVar(EnvVarExpectation{Value: expectedValue}, pod.Spec.Containers[0].Env,
+					envVarOtelInjectorAutoInstrumentationDisabledName, containerName)
+				Expect(pod.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(fmt.Sprintf(
+					`{"%s":{"%s":{"original":"nodejs","applied":"%s"}}}`,
+					containerName, envVarOtelInjectorAutoInstrumentationDisabledName, expectedValue,
+				)))
+
+				Expect(modifier.RevertPod(pod).HasBeenModified).To(BeTrue())
+
+				VerifyEnvVar(EnvVarExpectation{Value: "nodejs"}, pod.Spec.Containers[0].Env,
+					envVarOtelInjectorAutoInstrumentationDisabledName, containerName)
+				Expect(pod.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+			},
+			Entry("should merge the value from the user's manifest", "nodejs", nil, "dotnet,nodejs"),
+			Entry("should use the original value of a pod template that has been instrumented before",
+				"jvm,nodejs",
+				new(fmt.Sprintf(
+					`{"%s":{"%s":{"original":"nodejs","applied":"jvm,nodejs"}}}`,
+					"test-container-0", envVarOtelInjectorAutoInstrumentationDisabledName,
+				)),
+				"dotnet,nodejs",
+			),
 		)
 
 		DescribeTable("migrate the legacy Dash0 injector log level",

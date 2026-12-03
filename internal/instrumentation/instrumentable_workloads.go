@@ -19,7 +19,7 @@ import (
 
 type instrumentableWorkload interface {
 	getObjectMeta() *metav1.ObjectMeta
-	getPodSpec() corev1.PodSpec
+	getPodTemplate() *corev1.PodTemplateSpec
 	getKind() string
 	asRuntimeObject() runtime.Object
 	asClientObject() client.Object
@@ -40,8 +40,8 @@ type cronJobWorkload struct {
 }
 
 func (w *cronJobWorkload) getObjectMeta() *metav1.ObjectMeta { return &w.cronJob.ObjectMeta }
-func (w *cronJobWorkload) getPodSpec() corev1.PodSpec {
-	return w.cronJob.Spec.JobTemplate.Spec.Template.Spec
+func (w *cronJobWorkload) getPodTemplate() *corev1.PodTemplateSpec {
+	return &w.cronJob.Spec.JobTemplate.Spec.Template
 }
 func (w *cronJobWorkload) getKind() string                 { return "CronJob" }
 func (w *cronJobWorkload) asRuntimeObject() runtime.Object { return w.cronJob }
@@ -66,8 +66,8 @@ type daemonSetWorkload struct {
 }
 
 func (w *daemonSetWorkload) getObjectMeta() *metav1.ObjectMeta { return &w.daemonSet.ObjectMeta }
-func (w *daemonSetWorkload) getPodSpec() corev1.PodSpec {
-	return w.daemonSet.Spec.Template.Spec
+func (w *daemonSetWorkload) getPodTemplate() *corev1.PodTemplateSpec {
+	return &w.daemonSet.Spec.Template
 }
 func (w *daemonSetWorkload) getKind() string                 { return "DaemonSet" }
 func (w *daemonSetWorkload) asRuntimeObject() runtime.Object { return w.daemonSet }
@@ -92,8 +92,8 @@ type deploymentWorkload struct {
 }
 
 func (w *deploymentWorkload) getObjectMeta() *metav1.ObjectMeta { return &w.deployment.ObjectMeta }
-func (w *deploymentWorkload) getPodSpec() corev1.PodSpec {
-	return w.deployment.Spec.Template.Spec
+func (w *deploymentWorkload) getPodTemplate() *corev1.PodTemplateSpec {
+	return &w.deployment.Spec.Template
 }
 func (w *deploymentWorkload) getKind() string                 { return "Deployment" }
 func (w *deploymentWorkload) asRuntimeObject() runtime.Object { return w.deployment }
@@ -118,8 +118,8 @@ type replicaSetWorkload struct {
 }
 
 func (w *replicaSetWorkload) getObjectMeta() *metav1.ObjectMeta { return &w.replicaSet.ObjectMeta }
-func (w *replicaSetWorkload) getPodSpec() corev1.PodSpec {
-	return w.replicaSet.Spec.Template.Spec
+func (w *replicaSetWorkload) getPodTemplate() *corev1.PodTemplateSpec {
+	return &w.replicaSet.Spec.Template
 }
 func (w *replicaSetWorkload) getKind() string                 { return "ReplicaSet" }
 func (w *replicaSetWorkload) asRuntimeObject() runtime.Object { return w.replicaSet }
@@ -144,8 +144,8 @@ type statefulSetWorkload struct {
 }
 
 func (w *statefulSetWorkload) getObjectMeta() *metav1.ObjectMeta { return &w.statefulSet.ObjectMeta }
-func (w *statefulSetWorkload) getPodSpec() corev1.PodSpec {
-	return w.statefulSet.Spec.Template.Spec
+func (w *statefulSetWorkload) getPodTemplate() *corev1.PodTemplateSpec {
+	return &w.statefulSet.Spec.Template
 }
 func (w *statefulSetWorkload) getKind() string                 { return "StatefulSet" }
 func (w *statefulSetWorkload) asRuntimeObject() runtime.Object { return w.statefulSet }

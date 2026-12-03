@@ -276,7 +276,7 @@ type PossibleCollectorUrls struct {
 }
 
 // AutoInstrumentationRuntime is a runtime the OpenTelemetry injector can auto-instrument, named as in the injector's
-// auto_instrumentation_disabled setting.
+// OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED setting.
 type AutoInstrumentationRuntime string
 
 const (

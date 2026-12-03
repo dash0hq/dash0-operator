@@ -364,11 +364,16 @@ In namespaces that use `instrumentWorkloads.mode=pods`, it applies to pods creat
 The setting has no effect on workloads in namespaces that use `instrumentWorkloads.mode=none` or do not have a
 Dash0Monitoring resource.
 
-The environment variable `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` on a container (see
-[Disabling Auto-Instrumentation for Specific Runtimes](#disabling-auto-instrumentation-for-specific-runtimes)) replaces
-the list of runtimes that are disabled via Helm, it does not add to it.
-If you set this environment variable on a container, also list the runtimes that are disabled in the whole cluster in
-its value.
+The operator disables the auto-instrumentation for these runtimes by adding them to the environment variable
+`OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of each container.
+If a container already sets this environment variable (see
+[Disabling Auto-Instrumentation for Specific Runtimes](#disabling-auto-instrumentation-for-specific-runtimes)), the
+operator adds the runtimes that are disabled in the whole cluster to the runtimes listed in its value.
+The operator records the original value in the pod template annotation `dash0.com/env-var-ownership` and restores it
+when it removes the instrumentation from the workload.
+A value of `"*"` is left as is.
+A value that is set via `valueFrom` is left as is as well, and the operator reports this with a Kubernetes event of type
+`Warning`; list the runtimes that are disabled in the whole cluster in the referenced value in this case.
 
 ## Disabling Workload Instrumentation for the Whole Cluster
 
@@ -578,6 +583,7 @@ Regardless of the instrumentation delivery:
 * Add a volume mount `dash0-instrumentation` to all containers of the pod
 * Add environment variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `LD_PRELOAD`, and several Dash0-specific variables prefixed with `DASH0_`) to all containers of the pod
 * Add the [OpenTelemetry injector](https://github.com/open-telemetry/opentelemetry-injector) (see below for details) as a startup hook (via the `LD_PRELOAD` environment variable) to all containers of the pod
+* If auto-instrumentation has been [disabled for a runtime in the whole cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster), add the runtime to the environment variable `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of all containers of the pod, and record the container's original value of this variable in the pod annotation `dash0.com/env-var-ownership`
 * Add the following labels to the workload metadata:
     * `dash0.com/instrumented`: `true` or `false` depending on whether the workload has been successfully instrumented or not
     * `dash0.com/operator-image`: the fully qualified name of the Dash0 operator image that has instrumented this workload

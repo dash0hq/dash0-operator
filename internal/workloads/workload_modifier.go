@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
@@ -44,8 +45,9 @@ const (
 	envVarLdPreloadName                                                 = "LD_PRELOAD"
 	envVarLdPreloadValue                                                = "/__otel_auto_instrumentation/injector/libotelinject.so"
 	envVarOtelInjectorConfigFileName                                    = "OTEL_INJECTOR_CONFIG_FILE"
-	otelInjectorDirectory                                               = "/__otel_auto_instrumentation/injector"
-	envVarOtelInjectorConfigFileValue                                   = otelInjectorDirectory + "/injector.conf"
+	envVarOtelInjectorConfigFileValue                                   = "/__otel_auto_instrumentation/injector/injector.conf"
+	envVarOtelInjectorAutoInstrumentationDisabledName                   = "OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED"
+	autoInstrumentationDisabledForAllRuntimes                           = "*"
 	envVarOtelJavaagentConfigurationFileName                            = "OTEL_JAVAAGENT_CONFIGURATION_FILE"
 	envVarOtelJavaagentConfigurationFileValue                           = "/__otel_auto_instrumentation/agents/jvm/otel-javaagent-defaults.properties"
 	envVarOtelExporterOtlpEndpointName                                  = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -233,11 +235,19 @@ type modifyPodSpecResult struct {
 
 func InstrumentationIsUpToDate(
 	objectMeta *metav1.ObjectMeta,
+	podMeta *metav1.ObjectMeta,
 	containers []corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
 ) bool {
 	if !util.HasBeenInstrumentedSuccessfullyByThisVersion(objectMeta, clusterInstrumentationConfig.Images) {
+		return false
+	}
+	if otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+		podMeta,
+		containers,
+		clusterInstrumentationConfig,
+	) {
 		return false
 	}
 	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
@@ -246,7 +256,7 @@ func InstrumentationIsUpToDate(
 	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
 		return false
 	}
-	if otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
+	if otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(containers) {
 		return false
 	}
 	if otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
@@ -438,6 +448,9 @@ func (m *ResourceModifier) modifyPodSpec(
 		m.removeInitContainer(podSpec)
 		m.removeSafeToEvictLocalVolumesAnnotation(podMeta)
 	}
+	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
+		ownership.retainContainers(podSpec.Containers)
+	})
 	instrumentationIssuesPerContainer := map[string][]string{}
 	for idx := range podSpec.Containers {
 		container := &podSpec.Containers[idx]
@@ -689,8 +702,13 @@ func (m *ResourceModifier) addEnvironmentVariables(
 		container,
 		corev1.EnvVar{
 			Name:  envVarOtelInjectorConfigFileName,
-			Value: otelInjectorConfigFileFor(m.clusterInstrumentationConfig),
+			Value: envVarOtelInjectorConfigFileValue,
 		},
+	)
+	instrumentationIssues = m.addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar(
+		container,
+		podMeta,
+		instrumentationIssues,
 	)
 
 	m.addOTelPropagatorsEnvVar(container)
@@ -1365,25 +1383,113 @@ func captureSqlQueryParametersCanBeUpdatedForContainer(
 	return false
 }
 
-// otelInjectorConfigFileFor returns the value for the OTEL_INJECTOR_CONFIG_FILE environment variable, that is, the
-// injector configuration file that disables auto-instrumentation for the runtimes that have been disabled cluster-wide.
-// The instrumentation image ships one configuration file per combination of disabled runtimes, see
-// images/instrumentation/opentelemetry-injector/generate-injector-configs.sh.
-func otelInjectorConfigFileFor(clusterInstrumentationConfig *util.ClusterInstrumentationConfig) string {
-	disabledRuntimes := clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes
-	if len(disabledRuntimes) == 0 {
-		return envVarOtelInjectorConfigFileValue
+// addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar adds the runtimes for which auto-instrumentation has been
+// disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED, in addition to the runtimes the user has listed
+// in this environment variable. The injector lets this environment variable replace the auto_instrumentation_disabled
+// setting of its configuration file, hence the operator cannot use the configuration file for the cluster-wide list.
+func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar(
+	container *corev1.Container,
+	podMeta *metav1.ObjectMeta,
+	instrumentationIssues []string,
+) []string {
+	disabledRuntimes := m.clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes
+	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
+		envVar := util.GetEnvVar(container, envVarOtelInjectorAutoInstrumentationDisabledName)
+		if envVar != nil && envVar.ValueFrom != nil {
+			ownership.remove(container.Name, envVarOtelInjectorAutoInstrumentationDisabledName)
+			if len(disabledRuntimes) > 0 {
+				msg := fmt.Sprintf(
+					"Dash0 cannot add the runtimes for which auto-instrumentation has been disabled in the whole "+
+						"cluster (%s) to the environment variable %s as it is specified via ValueFrom, the "+
+						"auto-instrumentation for these runtimes stays enabled for this container unless the "+
+						"referenced value lists them.",
+					joinRuntimes(disabledRuntimes),
+					envVarOtelInjectorAutoInstrumentationDisabledName,
+				)
+				m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
+				instrumentationIssues = append(instrumentationIssues, msg)
+			}
+			return
+		}
+		userValue := ownership.userValue(container, envVarOtelInjectorAutoInstrumentationDisabledName)
+		ownership.apply(
+			container,
+			envVarOtelInjectorAutoInstrumentationDisabledName,
+			userValue,
+			desiredOtelInjectorAutoInstrumentationDisabledValue(userValue, disabledRuntimes),
+		)
+	})
+	return instrumentationIssues
+}
+
+// desiredOtelInjectorAutoInstrumentationDisabledValue merges the user's value of
+// OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED with the runtimes disabled cluster-wide. It returns the user's value
+// unchanged if it already disables all of these runtimes, and nil if the environment variable is not needed.
+func desiredOtelInjectorAutoInstrumentationDisabledValue(
+	userValue *string,
+	disabledRuntimes []util.AutoInstrumentationRuntime,
+) *string {
+	if userValue != nil && strings.TrimSpace(*userValue) == autoInstrumentationDisabledForAllRuntimes {
+		return userValue
 	}
-	disabledRuntimeNames := make([]string, 0, len(disabledRuntimes))
+	var runtimes []string
+	if userValue != nil {
+		for runtime := range strings.SplitSeq(*userValue, ",") {
+			if trimmed := strings.TrimSpace(runtime); trimmed != "" {
+				runtimes = append(runtimes, trimmed)
+			}
+		}
+	}
+	userValueIsComplete := true
 	for _, runtime := range disabledRuntimes {
-		disabledRuntimeNames = append(disabledRuntimeNames, string(runtime))
+		if !slices.Contains(runtimes, string(runtime)) {
+			runtimes = append(runtimes, string(runtime))
+			userValueIsComplete = false
+		}
 	}
-	return fmt.Sprintf("%s/injector-without-%s.conf", otelInjectorDirectory, strings.Join(disabledRuntimeNames, "-"))
+	if userValueIsComplete {
+		return userValue
+	}
+	slices.Sort(runtimes)
+	return ptr.To(strings.Join(slices.Compact(runtimes), ","))
+}
+
+func otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
+	containers []corev1.Container,
+	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
+) bool {
+	ownership, _ := readEnvVarOwnership(podMeta)
+	for _, container := range containers {
+		envVar := util.GetEnvVar(&container, envVarOtelInjectorAutoInstrumentationDisabledName)
+		if envVar != nil && envVar.ValueFrom != nil {
+			continue
+		}
+		var currentValue *string
+		if envVar != nil {
+			currentValue = ptr.To(envVar.Value)
+		}
+		desiredValue := desiredOtelInjectorAutoInstrumentationDisabledValue(
+			ownership.userValue(&container, envVarOtelInjectorAutoInstrumentationDisabledName),
+			clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes,
+		)
+		if !ptr.Equal(currentValue, desiredValue) {
+			return true
+		}
+	}
+	return false
+}
+
+func joinRuntimes(runtimes []util.AutoInstrumentationRuntime) string {
+	runtimeNames := make([]string, 0, len(runtimes))
+	for _, runtime := range runtimes {
+		runtimeNames = append(runtimeNames, string(runtime))
+	}
+	return strings.Join(runtimeNames, ",")
 }
 
 func otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(
 	containers []corev1.Container,
-	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 ) bool {
 	for _, container := range containers {
 		envVarOnContainer := util.GetEnvVar(new(container), envVarOtelInjectorConfigFileName)
@@ -1401,9 +1507,7 @@ func otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(
 		}
 
 		currentEnvVarValue := (*envVarOnContainer).Value
-		desiredValue := otelInjectorConfigFileFor(clusterInstrumentationConfig)
-
-		if strings.TrimSpace(currentEnvVarValue) != strings.TrimSpace(desiredValue) {
+		if strings.TrimSpace(currentEnvVarValue) != envVarOtelInjectorConfigFileValue {
 			// The container has the wrong value for OTEL_INJECTOR_CONFIG_FILE, this will be updated in
 			// addEnvironmentVariables.
 			return true
@@ -1633,8 +1737,9 @@ func (m *ResourceModifier) revertPodSpec(podSpec *corev1.PodSpec, podMeta *metav
 	m.removeInitContainer(podSpec)
 	for idx := range podSpec.Containers {
 		container := &podSpec.Containers[idx]
-		m.uninstrumentContainer(container)
+		m.uninstrumentContainer(container, podMeta)
 	}
+	delete(podMeta.Annotations, envVarOwnershipAnnotationName)
 
 	return modifyPodSpecResult{
 		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec),
@@ -1698,9 +1803,9 @@ func (m *ResourceModifier) removeInitContainer(podSpec *corev1.PodSpec) {
 	})
 }
 
-func (m *ResourceModifier) uninstrumentContainer(container *corev1.Container) {
+func (m *ResourceModifier) uninstrumentContainer(container *corev1.Container, podMeta *metav1.ObjectMeta) {
 	m.removeMount(container)
-	m.removeEnvironmentVariables(container)
+	m.removeEnvironmentVariables(container, podMeta)
 }
 
 func (m *ResourceModifier) removeMount(container *corev1.Container) {
@@ -1712,7 +1817,7 @@ func (m *ResourceModifier) removeMount(container *corev1.Container) {
 	})
 }
 
-func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Container) {
+func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Container, podMeta *metav1.ObjectMeta) {
 	if container.Env == nil {
 		return
 	}
@@ -1720,6 +1825,9 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	m.removeLegacyEnvironmentVariables(container)
 	m.removeLdPreload(container)
 	removeEnvironmentVariable(container, envVarOtelInjectorConfigFileName)
+	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
+		ownership.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName)
+	})
 	removeEnvironmentVariable(container, envVarDash0CollectorBaseUrlName)
 
 	m.removeOtelExporterOtlpEnvVarsIfSetByOperator(container)

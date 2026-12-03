@@ -306,6 +306,12 @@ Environment variable definitions in pod spec templates are the most likely sourc
 * `OTEL_INJECTOR_SERVICE_VERSION`
 * `OTEL_INJECTOR_RESOURCE_ATTRIBUTES`
 
+If auto-instrumentation has been
+[disabled for a runtime in the whole cluster](auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster),
+the operator also adds this runtime to `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED`.
+If you define this environment variable via GitOps, list the runtimes that are disabled in the whole cluster in its
+value, so that the operator does not need to change it.
+
 This recommendation does not apply to workloads that are [excluded from workload instrumentation](auto-instrumentation.md#disabling-auto-instrumentation-for-specific-workloads) or workloads in namespaces without a [Dash0 monitoring resource](configuration.md#enable-dash0-monitoring-for-a-namespace) or a monitoring resource with instrumentation disabled.
 
 ### Long Release Names
