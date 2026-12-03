@@ -47,6 +47,7 @@ const (
 	envVarOtelInjectorConfigFileName                                    = "OTEL_INJECTOR_CONFIG_FILE"
 	envVarOtelInjectorConfigFileValue                                   = "/__otel_auto_instrumentation/injector/injector.conf"
 	envVarOtelInjectorAutoInstrumentationDisabledName                   = "OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED"
+	envVarOtelInjectorAutoInstrumentationDisabledReference              = "$(" + envVarOtelInjectorAutoInstrumentationDisabledName + ")"
 	autoInstrumentationDisabledForAllRuntimes                           = "*"
 	envVarOtelJavaagentConfigurationFileName                            = "OTEL_JAVAAGENT_CONFIGURATION_FILE"
 	envVarOtelJavaagentConfigurationFileValue                           = "/__otel_auto_instrumentation/agents/jvm/otel-javaagent-defaults.properties"
@@ -1395,8 +1396,9 @@ func captureSqlQueryParametersCanBeUpdatedForContainer(
 
 // addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar adds the runtimes for which auto-instrumentation has been
 // disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED, in addition to the runtimes the user has listed
-// in this environment variable. The injector lets this environment variable replace the auto_instrumentation_disabled
-// setting of its configuration file, hence the operator cannot use the configuration file for the cluster-wide list.
+// in this environment variable, either directly or via envFrom. The injector lets this environment variable replace the
+// auto_instrumentation_disabled setting of its configuration file, hence the operator cannot use the configuration file
+// for the cluster-wide list.
 func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar(
 	container *corev1.Container,
 	podMeta *metav1.ObjectMeta,
@@ -1426,7 +1428,11 @@ func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnv
 			container,
 			envVarOtelInjectorAutoInstrumentationDisabledName,
 			userValue,
-			desiredOtelInjectorAutoInstrumentationDisabledValue(userValue, disabledRuntimes),
+			desiredOtelInjectorAutoInstrumentationDisabledValue(
+				userValue,
+				len(container.EnvFrom) > 0,
+				disabledRuntimes,
+			),
 		)
 	})
 	return instrumentationIssues
@@ -1435,8 +1441,13 @@ func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnv
 // desiredOtelInjectorAutoInstrumentationDisabledValue merges the user's value of
 // OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED with the runtimes disabled cluster-wide. It returns the user's value
 // unchanged if it already disables all of these runtimes, and nil if the environment variable is not needed.
+// If the user has not set the environment variable in env but the container has envFrom sources, which might provide
+// it, the merged value also contains $(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED), since a value in env overrides the
+// value from envFrom. Kubernetes replaces this reference with the value from envFrom when the container starts, and
+// leaves it as is if envFrom does not provide the variable, in which case the injector ignores it as an unknown runtime.
 func desiredOtelInjectorAutoInstrumentationDisabledValue(
 	userValue *string,
+	containerHasEnvFrom bool,
 	disabledRuntimes []util.AutoInstrumentationRuntime,
 ) *string {
 	if userValue != nil && strings.TrimSpace(*userValue) == autoInstrumentationDisabledForAllRuntimes {
@@ -1460,6 +1471,9 @@ func desiredOtelInjectorAutoInstrumentationDisabledValue(
 	if userValueIsComplete {
 		return userValue
 	}
+	if userValue == nil && containerHasEnvFrom {
+		runtimes = append(runtimes, envVarOtelInjectorAutoInstrumentationDisabledReference)
+	}
 	slices.Sort(runtimes)
 	return ptr.To(strings.Join(slices.Compact(runtimes), ","))
 }
@@ -1481,6 +1495,7 @@ func otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneCont
 		}
 		desiredValue := desiredOtelInjectorAutoInstrumentationDisabledValue(
 			ownership.userValue(&container, envVarOtelInjectorAutoInstrumentationDisabledName),
+			len(container.EnvFrom) > 0,
 			clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes,
 		)
 		if !ptr.Equal(currentValue, desiredValue) {
