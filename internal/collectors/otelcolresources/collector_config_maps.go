@@ -480,8 +480,10 @@ func newExporterBatching(
 }
 
 // otlpGrpcMaxRecvMsgSizeMiB derives the max_recv_msg_size_mib of a collector's OTLP gRPC receiver from the capacity of
-// the sending queues of its exporters. A sending queue rejects every request that is larger than its capacity, so the
-// receiver can reject such a request before decoding it, instead of using up memory for data that cannot be exported.
+// the sending queues of its exporters. A sending queue rejects every request that is larger than its capacity. The
+// receiver checks a request before processors drop parts of it, so a request that would only fit into the queue after
+// filtering is rejected as well. That is acceptable, since such a request would typically not fit into the queue, and
+// rejecting it in the receiver avoids using up memory for decoding it.
 // A collector that only receives the batches of other collectors (upstreamCollectorMemoryLimits) is limited further to
 // the largest batch these can send. The capacity of their sending queues bounds that: a batch consists of requests that
 // their queue accepted and keeps accounting for until the batch has been exported.
