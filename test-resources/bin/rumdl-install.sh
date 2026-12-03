@@ -58,7 +58,8 @@ case "$version/$platform" in
 esac
 
 tmp_dir=$(mktemp -d)
-trap 'rm -rf "$tmp_dir"' EXIT
+staged_path=""
+trap 'rm -rf "$tmp_dir" "$staged_path"' EXIT
 
 archive="rumdl-v$version-$platform.tar.gz"
 echo "downloading $archive"
@@ -76,5 +77,9 @@ fi
 
 tar -xzf "$tmp_dir/$archive" -C "$tmp_dir" rumdl
 mkdir -p "$(dirname "$target_path")"
-mv "$tmp_dir/rumdl" "$target_path"
-chmod +x "$target_path"
+# Stage the binary next to the target, so that the final mv is an atomic rename even when $tmp_dir is on another file
+# system; concurrent installs (e.g. parallel hook runs) then never see a partially written binary.
+staged_path=$(mktemp "$target_path.XXXXXX")
+mv "$tmp_dir/rumdl" "$staged_path"
+chmod +x "$staged_path"
+mv -f "$staged_path" "$target_path"
