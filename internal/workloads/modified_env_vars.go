@@ -51,6 +51,11 @@ type modifiedEnvVarEntry struct {
 // set), for workloads without an entry for this variable. It returns nil if the operator has set the variable.
 type legacyUserValueFunc func(currentValue *string) *string
 
+// operatorHasSetValue is a legacyUserValueFunc for a variable that the operator has set.
+func operatorHasSetValue(*string) *string {
+	return nil
+}
+
 // updateModifiedEnvVars reads the dash0.com/modified-env-vars annotation from the pod metadata, applies the update and
 // writes the result back.
 func (m *ResourceModifier) updateModifiedEnvVars(podMeta *metav1.ObjectMeta, update func(modifiedEnvVars)) {

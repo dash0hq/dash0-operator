@@ -1037,6 +1037,7 @@ func InstrumentedDeploymentWithMoreBellsAndWhistles(namespace string, name strin
 			},
 		},
 	}
+	addInstrumentationLabelsAndAnnotations(&deployment.Spec.Template.ObjectMeta, true)
 
 	return deployment
 }
