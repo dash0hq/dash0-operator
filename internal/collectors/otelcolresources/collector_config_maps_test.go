@@ -4136,6 +4136,64 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		}
 	})
 
+	DescribeTable("should derive the message size limit of the OTLP gRPC receivers from the sending queue capacities", func(
+		daemonSetMemoryLimit string,
+		deploymentMemoryLimit string,
+		signalControlMemoryLimit string,
+		sendingQueueSizeMiB *uint32,
+		sceOnlyMode bool,
+		expectedDaemonSetMiB int,
+		expectedSignalControlMiB int,
+	) {
+		parseMemoryLimit := func(limit string) resource.Quantity {
+			if limit == "" {
+				return resource.Quantity{}
+			}
+			return resource.MustParse(limit)
+		}
+		config := &oTelColConfig{
+			OperatorNamespace: OperatorNamespace,
+			NamePrefix:        namePrefix,
+			Exporters:         cmTestSingleDefaultOtlpExporter(),
+			SignalControl: SignalControlConfig{
+				Enabled:     true,
+				Endpoint:    "decision-maker.example.com:443",
+				ApiEndpoint: "https://control-plane-api.dash0.com",
+				Dataset:     "default",
+			},
+			SignalControlSceOnlyMode:          sceOnlyMode,
+			SendingQueueSizeMiB:               sendingQueueSizeMiB,
+			DaemonSetCollectorMemoryLimit:     parseMemoryLimit(daemonSetMemoryLimit),
+			DeploymentCollectorMemoryLimit:    parseMemoryLimit(deploymentMemoryLimit),
+			SignalControlCollectorMemoryLimit: parseMemoryLimit(signalControlMemoryLimit),
+		}
+		maxRecvMsgSizePath := []string{"receivers", "otlp", "protocols", "grpc", "max_recv_msg_size_mib"}
+
+		daemonSetConfigMap, err := assembleDaemonSetCollectorConfigMap(
+			config, monitoredNamespaces, nil, nil, nil, nil, TargetAllocatorMtlsConfig{}, false)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ReadFromMap(parseConfigMapContent(daemonSetConfigMap), maxRecvMsgSizePath)).
+			To(Equal(expectedDaemonSetMiB))
+
+		signalControlConfigMap, err := assembleSignalControlCollectorConfigMap(config, monitoredNamespaces, false)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ReadFromMap(parseConfigMapContent(signalControlConfigMap), maxRecvMsgSizePath)).
+			To(Equal(expectedSignalControlMiB))
+	},
+		// memory_limiter soft limits: 500Mi -> 372 MiB, 1Gi -> 871 MiB, 2Gi -> 1742 MiB; the queues get 20% of it.
+		Entry("with the default memory limits", "500Mi", "500Mi", "1Gi", nil, false, 74, 74),
+		Entry("with the default queue capacity if the collectors have no memory limit", "", "", "", nil, false, 64, 64),
+		Entry("with the configured queue capacity", "500Mi", "500Mi", "1Gi", ptr.To(uint32(100)), false, 100, 100),
+		Entry("with the largest producer queue capacity for the Signal Control collector",
+			"500Mi", "1Gi", "2Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity if the daemonset's exceeds it",
+			"2Gi", "500Mi", "1Gi", nil, false, 348, 174),
+		Entry("with the Signal Control collector's own queue capacity if the deployment's exceeds it",
+			"500Mi", "2Gi", "1Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity in SCE-only mode",
+			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
+	)
+
 	DescribeTable("should keep the queues of exporters to other backends than Dash0 draining", func(
 		exportersUnderTest func() otlpExporters,
 	) {

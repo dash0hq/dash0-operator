@@ -227,9 +227,11 @@ receivers:
         endpoint: "{{ .SelfIpReference }}:4317"
         {{- /*
         The producers' OTLP exporter batches by item count, not by byte size, so batches can exceed grpc-go's 4 MiB
-        default. The limit is the same one the producers' own OTLP receivers use.
+        default. The capacity of the producers' sending queues bounds the size of their batches. The limit is the
+        largest of these capacities, but at most the capacity of this collector's own sending queues, since a larger
+        request would typically not fit into them (see otlpGrpcMaxRecvMsgSizeMiB in collector_config_maps.go).
         */}}
-        max_recv_msg_size_mib: 8388608
+        max_recv_msg_size_mib: {{ .OtlpGrpcMaxRecvMsgSizeMiB }}
         {{- /*
         The producers reach this collector through the service's virtual IP, where kube-proxy picks a backend once per
         connection. Their gRPC connections would otherwise live forever and pin each producer to one pod, so the
