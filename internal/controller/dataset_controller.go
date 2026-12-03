@@ -29,6 +29,7 @@ import (
 	dash0dashv1alpha1 "github.com/dash0hq/dash0-operator/api/dash0/v1alpha1"
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
@@ -46,8 +47,7 @@ type DatasetReconciler struct {
 	initialSyncHasHappend atomic.Bool
 	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
 	startedAt             time.Time
-
-	namespacedApiConfigDeleteTimeout time.Duration
+	deleteTimeout         time.Duration
 }
 
 const (
@@ -58,9 +58,11 @@ const (
 	// delete request; when there is no config at all, the finalizer must not block the namespace forever.
 	datasetApiConfigStartupGracePeriod = 2 * time.Minute
 
-	// datasetNamespacedApiConfigDeleteTimeout is how long a delete waits for the API config of a namespace whose
-	// monitoring resource has a Dash0 export. The config is missing for good when no token of the export can be read.
-	datasetNamespacedApiConfigDeleteTimeout = 10 * time.Minute
+	// datasetDeleteTimeout is how long a delete keeps the finalizer while it waits for the API config of a namespace
+	// whose monitoring resource has a Dash0 export, or while the Dash0 API keeps failing with an error that is retried.
+	// The config is missing for good when no token of the export can be read, and the API can be unreachable for good,
+	// for example when a network policy blocks it.
+	datasetDeleteTimeout = 10 * time.Minute
 )
 
 var (
@@ -84,8 +86,7 @@ func NewDatasetReconciler(
 		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
 		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
 		startedAt:            time.Now(),
-
-		namespacedApiConfigDeleteTimeout: datasetNamespacedApiConfigDeleteTimeout,
+		deleteTimeout:        datasetDeleteTimeout,
 	}
 }
 
@@ -353,6 +354,12 @@ func (r *DatasetReconciler) Reconcile(
 		return reconcile.Result{}, nil
 	}
 
+	finalizerAdded, err := r.addFinalizerBeforeFirstSync(ctx, datasetResource, logger)
+	if err != nil {
+		logger.Error(err, "Failed to add the finalizer to the dataset resource, requeuing reconcile request.")
+		return ctrl.Result{}, err
+	}
+
 	syncResults, _ := synchronizeViaApiAndUpdateStatus(
 		ctx,
 		r,
@@ -362,21 +369,48 @@ func (r *DatasetReconciler) Reconcile(
 		logger,
 	)
 
-	// Without a sync there is nothing to delete in Dash0. Adding the finalizer only after a sync also keeps it from
-	// coming back after the operator's pre-delete hook has removed it and deleted the monitoring resources.
-	if syncResults != nil && controllerutil.AddFinalizer(datasetResource, dash0dashv1alpha1.DatasetFinalizerId) {
-		if err := r.Update(ctx, datasetResource); err != nil {
-			if apierrors.IsNotFound(err) {
-				// The resource was deleted before it had the finalizer, so no delete reconcile request will follow.
-				synchronizeViaApiAndUpdateStatus(ctx, r, unstructuredResource, datasetResource, deleteAction, logger)
-				return reconcile.Result{}, nil
-			}
-			logger.Error(err, "Failed to add the finalizer to the dataset resource, requeuing reconcile request.")
+	// Without a sync there is nothing to delete in Dash0.
+	if syncResults == nil && finalizerAdded {
+		controllerutil.RemoveFinalizer(datasetResource, dash0dashv1alpha1.DatasetFinalizerId)
+		if err = r.Update(ctx, datasetResource); err != nil && !apierrors.IsNotFound(err) {
+			logger.Error(err, "Failed to remove the finalizer from the dataset resource, requeuing reconcile request.")
 			return ctrl.Result{}, err
 		}
 	}
 
 	return reconcile.Result{}, nil
+}
+
+// addFinalizerBeforeFirstSync adds the finalizer before the first sync, so a resource deleted during the sync still
+// gets its dataset deleted in Dash0, and returns true when it has added it. It skips a namespace whose monitoring
+// resource is missing or being deleted: the pre-delete hook may already have removed the finalizers, and adding one
+// again would block the deletion of the dataset CRD once the operator is gone.
+func (r *DatasetReconciler) addFinalizerBeforeFirstSync(
+	ctx context.Context,
+	datasetResource *dash0dashv1alpha1.Dash0Dataset,
+	logger logd.Logger,
+) (bool, error) {
+	if controllerutil.ContainsFinalizer(datasetResource, dash0dashv1alpha1.DatasetFinalizerId) {
+		return false, nil
+	}
+	monitoringResource, err := resources.FindUniqueOrMostRecentResourceInScope(
+		ctx,
+		r.Client,
+		datasetResource.Namespace,
+		&dash0v1beta1.Dash0Monitoring{},
+		logger,
+	)
+	if err != nil {
+		return false, err
+	}
+	if monitoringResource == nil || monitoringResource.IsMarkedForDeletion() {
+		return false, nil
+	}
+	controllerutil.AddFinalizer(datasetResource, dash0dashv1alpha1.DatasetFinalizerId)
+	if err = r.Update(ctx, datasetResource); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return true, nil
 }
 
 // deleteDatasetAndRemoveFinalizer deletes the dataset in Dash0 and then removes the finalizer, so Kubernetes can delete
@@ -404,9 +438,16 @@ func (r *DatasetReconciler) deleteDatasetAndRemoveFinalizer(
 		deleteAction,
 		logger,
 	)
-	waitForNamespacedApiConfig := preconditionsNotMetYet &&
-		time.Since(datasetResource.DeletionTimestamp.Time) < r.namespacedApiConfigDeleteTimeout
-	if waitForNamespacedApiConfig || (syncResults == nil && r.mightStillReceiveDefaultApiConfigs()) {
+	deleteTimedOut := time.Since(datasetResource.DeletionTimestamp.Time) >= r.deleteTimeout
+	waitForDefaultApiConfig := false
+	if syncResults == nil {
+		if waitForDefaultApiConfig, err = r.mightStillReceiveDefaultApiConfigs(
+			ctx, datasetResource.Namespace, logger,
+		); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	if (preconditionsNotMetYet && !deleteTimedOut) || waitForDefaultApiConfig {
 		logger.Info(
 			"Cannot delete the dataset in Dash0 yet, keeping the finalizer and retrying.",
 			"name", client.ObjectKeyFromObject(datasetResource).String(),
@@ -427,10 +468,11 @@ func (r *DatasetReconciler) deleteDatasetAndRemoveFinalizer(
 			if syncError == "" {
 				continue
 			}
-			if isRetryableSynchronizationError(syncError, statusCode) {
+			if isRetryableSynchronizationError(syncError, statusCode) && !deleteTimedOut {
 				return reconcile.Result{}, fmt.Errorf("failed to delete the dataset in Dash0: %s", syncError)
 			}
-			// Retrying would not help, and keeping the finalizer would block the deletion of the resource forever.
+			// Retrying would not help, or has not helped for too long, and keeping the finalizer would block the
+			// deletion of the resource forever.
 			logger.Warn(
 				"Cannot delete the dataset in Dash0, the dataset stays in Dash0. Removing the finalizer.",
 				"name", client.ObjectKeyFromObject(datasetResource).String(),
@@ -449,9 +491,24 @@ func (r *DatasetReconciler) deleteDatasetAndRemoveFinalizer(
 }
 
 // mightStillReceiveDefaultApiConfigs returns true when there is no default API config yet, but the operator has started
-// so recently that the operator configuration resource might not have been reconciled.
-func (r *DatasetReconciler) mightStillReceiveDefaultApiConfigs() bool {
-	return len(r.defaultApiConfigs.Get()) == 0 && time.Since(r.startedAt) < datasetApiConfigStartupGracePeriod
+// so recently that the operator configuration resource might not have been reconciled. A namespace without a
+// monitoring resource never gets an API config, so waiting for one would only delay the deletion.
+func (r *DatasetReconciler) mightStillReceiveDefaultApiConfigs(
+	ctx context.Context,
+	namespace string,
+	logger logd.Logger,
+) (bool, error) {
+	if len(r.defaultApiConfigs.Get()) > 0 || time.Since(r.startedAt) >= datasetApiConfigStartupGracePeriod {
+		return false, nil
+	}
+	monitoringResource, err := resources.FindUniqueOrMostRecentResourceInScope(
+		ctx,
+		r.Client,
+		namespace,
+		&dash0v1beta1.Dash0Monitoring{},
+		logger,
+	)
+	return monitoringResource != nil, err
 }
 
 func (r *DatasetReconciler) MapResourceToApiCalls(
