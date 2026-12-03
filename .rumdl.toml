@@ -1,0 +1,58 @@
+# Configuration for rumdl (https://github.com/rvben/rumdl), which checks and fixes the formatting of the markdown files
+# in this repository (make markdown-lint, make markdown-reflow, test-resources/bin/markdown-reflow.sh).
+#
+# The only rule that is enabled is MD013 in sentence-per-line mode: every sentence starts on a new line, and a sentence
+# is never broken across multiple lines, no matter how long it is.
+
+[global]
+enable = ["MD013"]
+# The check takes a few milliseconds for the whole repository, a cache directory in the working tree is not worth it.
+cache = false
+
+# Files that have not been converted to one sentence per line yet. They are neither checked nor reflowed, not even when
+# they are passed to rumdl explicitly. Remove a file from this list when reformatting it.
+# The patterns need the ./ prefix, without it a pattern like README.md would match files of that name in every directory.
+exclude = [
+  "./.claude/skills/dependency-update-impact-check/SKILL.md",
+  "./.claude/skills/dependency-update-impact-check/base-images-and-toolchain.md",
+  "./.claude/skills/dependency-update-impact-check/collector.md",
+  "./.claude/skills/dependency-update-impact-check/go-modules.md",
+  "./.claude/skills/dependency-update-impact-check/instrumentation.md",
+  "./.claude/skills/kubectl-parsing-drift-check/SKILL.md",
+  "./.claude/skills/use-local-collector-component/SKILL.md",
+  "./.github/ISSUE_TEMPLATE/bug_report.md",
+  "./.github/ISSUE_TEMPLATE/feature_request.md",
+  "./CLAUDE.md",
+  "./CONTRIBUTING.md",
+  "./README.md",
+  "./SECURITY.md",
+  "./helm-chart/dash0-operator/README.md",
+  "./helm-chart/dash0-operator/docs/advanced-configuration.md",
+  "./helm-chart/dash0-operator/docs/agent0-integration.md",
+  "./helm-chart/dash0-operator/docs/auto-instrumentation.md",
+  "./helm-chart/dash0-operator/docs/configuration.md",
+  "./helm-chart/dash0-operator/docs/installation.md",
+  "./helm-chart/dash0-operator/docs/managing-dash0-resources.md",
+  "./helm-chart/dash0-operator/docs/metrics-and-scraping.md",
+  "./helm-chart/dash0-operator/docs/platform-specific.md",
+  "./helm-chart/dash0-operator/docs/profiling.md",
+  "./helm-chart/dash0-operator/docs/signal-control-edge.md",
+  "./helm-chart/dash0-operator/docs/synthetics-worker.md",
+  "./helm-chart/dash0-operator/docs/troubleshooting.md",
+  "./helm-chart/dash0-operator/docs/upgrading.md",
+  "./images/collector/src/k8sinventory-patch/README.md",
+  "./images/debuginfo-proxy/README.md",
+  "./images/filelogoffsetsync/README.md",
+  "./images/filelogoffsetvolumeownership/README.md",
+  "./images/instrumentation/test/README.md",
+  "./images/target-allocator/README.md",
+  "./images/volumeownership/README.md",
+  "./olm/docs/installation.md",
+  "./test-resources/many-k8s-entities/README.md",
+  "./test/e2e/decision-maker-mock/README.md",
+]
+
+[MD013]
+line-length = 0
+reflow = true
+reflow-mode = "sentence-per-line"
