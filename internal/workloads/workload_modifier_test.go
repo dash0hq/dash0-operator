@@ -1929,9 +1929,12 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					clusterInstrumentationConfig = clusterInstrumentationConfigWithInitContainer
 				}
 
-				preInstrumentationCheckResult := otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer([]corev1.Container{
-					*container,
-				}, clusterInstrumentationConfig)
+				podMeta := instrumentedPodMeta()
+				preInstrumentationCheckResult := otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					clusterInstrumentationConfig,
+				)
 				Expect(preInstrumentationCheckResult).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
 
 				capturingLogger, capturingLogSink := NewCapturingLogger()
@@ -1945,7 +1948,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				instrumentationIssues := modifier.addEnvironmentVariables(
 					container,
 					&metav1.ObjectMeta{},
-					&metav1.ObjectMeta{},
+					podMeta,
 				)
 
 				envVars := container.Env
@@ -2179,7 +2182,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testActor,
 					logger,
 				)
-				modifier.removeEnvironmentVariables(container, &metav1.ObjectMeta{})
+				modifier.removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
@@ -2261,14 +2264,25 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					envVarOtelExporterOtlpProtocolName: {Value: common.ProtocolGrpc},
 				},
 			}),
-			Entry("should leave OTEL_EXPORTER_OTLP_* in place when only endpoint is set", otelExporterEnvVarsTest{
+			Entry("should remove OTEL_EXPORTER_OTLP_ENDPOINT when only the endpoint is set to a value the operator would set", otelExporterEnvVarsTest{
 				existingEnvVars: []corev1.EnvVar{
 					{
 						Name:  envVarOtelExporterOtlpEndpointName,
 						Value: OTelCollectorNodeLocalBaseUrlTest,
 					}},
 				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelExporterOtlpEndpointName: {Value: OTelCollectorNodeLocalBaseUrlTest},
+					envVarOtelExporterOtlpEndpointName: nil,
+					envVarOtelExporterOtlpProtocolName: nil,
+				},
+			}),
+			Entry("should leave OTEL_EXPORTER_OTLP_* in place when only endpoint is set to a value the operator would not set", otelExporterEnvVarsTest{
+				existingEnvVars: []corev1.EnvVar{
+					{
+						Name:  envVarOtelExporterOtlpEndpointName,
+						Value: "http://some-endpoint.tld",
+					}},
+				expectedEnvVars: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: {Value: "http://some-endpoint.tld"},
 					envVarOtelExporterOtlpProtocolName: nil,
 				},
 			}),

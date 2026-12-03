@@ -250,7 +250,7 @@ func InstrumentationIsUpToDate(
 	) {
 		return false
 	}
-	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
+	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(podMeta, containers, clusterInstrumentationConfig) {
 		return false
 	}
 	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(podMeta, containers, namespaceInstrumentationConfig) {
@@ -681,7 +681,7 @@ func (m *ResourceModifier) addEnvironmentVariables(
 	//   should not have any detrimental effects. Plus, the only reason for not being able to modfiy LD_PRELOAD would be
 	//   if it is set via valueFrom, which probably never happens in practice anyway.
 	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
-		instrumentationIssues = m.addOrUpdateOtelExporterOtlpEnvVars(container, collectorBaseUrl, instrumentationIssues)
+		instrumentationIssues = m.addOrUpdateOtelExporterOtlpEnvVars(container, ownership, instrumentationIssues)
 		m.addOrUpdateOtelLogsExporterEnvVar(container, ownership)
 		instrumentationIssues = m.addOrAppendToLdPreloadEnvVar(container, instrumentationIssues)
 		addOrReplaceEnvironmentVariable(
@@ -992,36 +992,27 @@ func legacyOtelLogsExporterUserValue(
 
 func (m *ResourceModifier) addOrUpdateOtelExporterOtlpEnvVars(
 	container *corev1.Container,
-	otelExporterOtlpEndpointValue string,
+	ownership envVarOwnership,
 	instrumentationIssues []string,
 ) []string {
-	if otelExportEnvVarsCanBeUpdatedForContainer(container, m.clusterInstrumentationConfig) {
-		// It is safe to set/update the OTEL_EXPORTER_OTLP_* env vars, and at least one of them needs to be changed.
-		addOrReplaceEnvironmentVariable(
-			container,
-			corev1.EnvVar{
-				Name:  envVarOtelExporterOtlpEndpointName,
-				Value: otelExporterOtlpEndpointValue,
-			},
-		)
-		addOrReplaceEnvironmentVariable(
-			container,
-			corev1.EnvVar{
-				Name:  envVarOtelExporterOtlpProtocolName,
-				Value: defaultOtelExporterOtlpProtocol,
-			},
-		)
+	values, ok := otelExporterOtlpValues(ownership, container, m.clusterInstrumentationConfig)
+	if ok {
+		ownership.apply(container, envVarOtelExporterOtlpEndpointName, values.userEndpoint, values.desiredEndpoint)
+		ownership.apply(container, envVarOtelExporterOtlpProtocolName, values.userProtocol, values.desiredProtocol)
+	} else {
+		for _, envVarName := range []string{envVarOtelExporterOtlpEndpointName, envVarOtelExporterOtlpProtocolName} {
+			if usesValueFrom(container, envVarName) {
+				ownership.remove(container.Name, envVarName)
+			}
+		}
+	}
+	if ok && values.operatorSetsBoth {
 		return instrumentationIssues
 	}
 
-	if otelExporterOtlpEnvVarsAlreadyHaveDesiredValues(container, otelExporterOtlpEndpointValue) {
-		// Both env vars are already set to the values we would set. There is nothing to do and nothing to warn about.
-		return instrumentationIssues
-	}
-
-	// At least one of the OTEL_EXPORTER_OTLP_* env vars is set to a value that we did not set (a manual configuration),
-	// so it is not safe to update them. Replacing/overwriting them could lead to breaking the telemetry export of a
-	// container that is configured manually. For example:
+	// The user has configured the OTEL_EXPORTER_OTLP_* env vars to export somewhere else (a manual configuration), so
+	// it is not safe to update them. Replacing/overwriting them could lead to breaking the telemetry export of a container that
+	// is configured manually. For example:
 	// * If a Go workload uses otlptracegrpc.New(context.Background()), this will respect OTEL_EXPORTER_OTLP_ENDPOINT
 	//   but not OTEL_EXPORTER_OTLP_PROTOCOL, and with us overriding the endpoint to an HTTP endpoint, the workload
 	//   would send GRPC traffic to an endpoint expecting HTTP traffic. This can also occur in other scenarios where
@@ -1034,83 +1025,99 @@ func (m *ResourceModifier) addOrUpdateOtelExporterOtlpEnvVars(
 }
 
 func otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
 	containers []corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 ) bool {
-	for _, container := range containers {
-		if otelExportEnvVarsCanBeUpdatedForContainer(new(container), clusterInstrumentationConfig) {
-			return true
-		}
-	}
-	return false
+	ownership, _ := readEnvVarOwnership(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		values, ok := otelExporterOtlpValues(ownership, &container, clusterInstrumentationConfig)
+		return ok &&
+			(envVarDiffersFrom(&container, envVarOtelExporterOtlpEndpointName, values.desiredEndpoint) ||
+				envVarDiffersFrom(&container, envVarOtelExporterOtlpProtocolName, values.desiredProtocol))
+	})
 }
 
-// otelExportEnvVarsCanBeUpdatedForContainer reports whether the operator can (and needs to) set or update the
-// OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_PROTOCOL env vars on the given container. It returns true only if
-// touching the env vars is safe (i.e. they have not been configured manually to a value the operator would not set)
-// AND at least one of them needs to be changed to match the current configuration. It returns false when the env vars
-// are already set to the desired values (nothing to do) or when they have been configured manually and must not be
-// overwritten.
-func otelExportEnvVarsCanBeUpdatedForContainer(
+type otelExporterOtlpEnvVarValues struct {
+	userEndpoint    *string
+	userProtocol    *string
+	desiredEndpoint *string
+	desiredProtocol *string
+
+	// operatorSetsBoth is true if the user has set neither variable, or if the user's endpoint is one of the
+	// operator's collector URLs and the user's protocol is either not set or the operator's protocol.
+	operatorSetsBoth bool
+}
+
+// otelExporterOtlpValues returns the user's values and the desired values of OTEL_EXPORTER_OTLP_ENDPOINT and
+// OTEL_EXPORTER_OTLP_PROTOCOL. If the operator does not set both variables, both keep their current value. It returns
+// false if one of the variables uses ValueFrom.
+func otelExporterOtlpValues(
+	ownership envVarOwnership,
 	container *corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
-) bool {
-	otelExporterOtlpEndpointIsSet, otelExporterOtlpEndpointIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
-	otelExporterOtlpProtocolIsSet, otelExporterOtlpProtocolIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-
-	if !otelExporterOtlpEndpointIsSet && !otelExporterOtlpProtocolIsSet {
-		// Neither env var is set (or both are empty). It is safe to add both.
-		return true
+) (otelExporterOtlpEnvVarValues, bool) {
+	if usesValueFrom(container, envVarOtelExporterOtlpEndpointName) ||
+		usesValueFrom(container, envVarOtelExporterOtlpProtocolName) {
+		return otelExporterOtlpEnvVarValues{}, false
 	}
-
-	if !otelExporterOtlpEndpointIsSet ||
-		!isOperatorCollectorEndpoint(
-			container,
-			otelExporterOtlpEndpointIdx,
-			clusterInstrumentationConfig.PossibleCollectorUrls,
-		) {
-		// Either OTEL_EXPORTER_OTLP_ENDPOINT is set to a value we did not set (a manual configuration we must not
-		// overwrite), or only OTEL_EXPORTER_OTLP_PROTOCOL is set while OTEL_EXPORTER_OTLP_ENDPOINT is missing. In the
-		// latter case we do not assume it is safe to instrument the container (why would anyone set
-		// OTEL_EXPORTER_OTLP_PROTOCOL without OTEL_EXPORTER_OTLP_ENDPOINT?). In both cases we must not touch the env vars.
-		return false
+	legacyEndpoint, legacyProtocol := legacyOtelExporterOtlpUserValues(
+		container,
+		clusterInstrumentationConfig.PossibleCollectorUrls,
+	)
+	values := otelExporterOtlpEnvVarValues{
+		userEndpoint: ownership.userValue(container, envVarOtelExporterOtlpEndpointName, legacyEndpoint),
+		userProtocol: ownership.userValue(container, envVarOtelExporterOtlpProtocolName, legacyProtocol),
 	}
-
-	// At this point OTEL_EXPORTER_OTLP_ENDPOINT is set to one of the collector base URLs that the operator uses.
-
-	if otelExporterOtlpProtocolIsSet &&
-		!envVarHasValue(container, otelExporterOtlpProtocolIdx, defaultOtelExporterOtlpProtocol) {
-		// OTEL_EXPORTER_OTLP_PROTOCOL is set to a value that is different from what we would set. Replacing/overwriting
-		// any OTEL_EXPORTER_OTLP_* setting could break the telemetry export of a container that is configured manually.
-		return false
+	if pointers.IsEmpty(values.userEndpoint) {
+		values.operatorSetsBoth = pointers.IsEmpty(values.userProtocol)
+	} else {
+		values.operatorSetsBoth =
+			isOperatorCollectorUrl(*values.userEndpoint, clusterInstrumentationConfig.PossibleCollectorUrls) &&
+				(pointers.IsEmpty(values.userProtocol) ||
+					strings.TrimSpace(*values.userProtocol) == defaultOtelExporterOtlpProtocol)
 	}
-
-	endpointMatchesCurrentConfig :=
-		envVarHasValue(container, otelExporterOtlpEndpointIdx, clusterInstrumentationConfig.OTelCollectorBaseUrl)
-	if endpointMatchesCurrentConfig && otelExporterOtlpProtocolIsSet {
-		// Both env vars are already set to the values we would set for the current configuration, nothing to do.
-		return false
+	if values.operatorSetsBoth {
+		values.desiredEndpoint = ptr.To(clusterInstrumentationConfig.OTelCollectorBaseUrl)
+		values.desiredProtocol = ptr.To(defaultOtelExporterOtlpProtocol)
+	} else {
+		values.desiredEndpoint = envVarValue(container, envVarOtelExporterOtlpEndpointName)
+		values.desiredProtocol = envVarValue(container, envVarOtelExporterOtlpProtocolName)
 	}
-
-	// Either OTEL_EXPORTER_OTLP_ENDPOINT needs to be updated to match the current configuration (e.g. when switching
-	// between the node-local URL and the service URL), or OTEL_EXPORTER_OTLP_PROTOCOL still needs to be added.
-	return true
+	return values, true
 }
 
-// otelExporterOtlpEnvVarsAlreadyHaveDesiredValues reports whether OTEL_EXPORTER_OTLP_ENDPOINT and
-// OTEL_EXPORTER_OTLP_PROTOCOL are both already set to the values the operator would set for the current configuration.
-func otelExporterOtlpEnvVarsAlreadyHaveDesiredValues(
+// revertOtelExporterOtlpEnvVars restores the user's values of OTEL_EXPORTER_OTLP_ENDPOINT and
+// OTEL_EXPORTER_OTLP_PROTOCOL. If the user has configured them to export somewhere else, both are left alone.
+func (m *ResourceModifier) revertOtelExporterOtlpEnvVars(container *corev1.Container, ownership envVarOwnership) {
+	if values, ok := otelExporterOtlpValues(ownership, container, m.clusterInstrumentationConfig); ok &&
+		values.operatorSetsBoth {
+		restoreEnvironmentVariable(container, envVarOtelExporterOtlpEndpointName, values.userEndpoint)
+		restoreEnvironmentVariable(container, envVarOtelExporterOtlpProtocolName, values.userProtocol)
+	}
+	ownership.remove(container.Name, envVarOtelExporterOtlpEndpointName)
+	ownership.remove(container.Name, envVarOtelExporterOtlpProtocolName)
+}
+
+// legacyOtelExporterOtlpUserValues assumes that the operator has set OTEL_EXPORTER_OTLP_ENDPOINT if it points to one
+// of the operator's collector URLs and OTEL_EXPORTER_OTLP_PROTOCOL is either not set or has the operator's value. Both
+// variables are evaluated together before either of them is changed.
+func legacyOtelExporterOtlpUserValues(
 	container *corev1.Container,
-	otelExporterOtlpEndpointValue string,
-) bool {
-	endpointIsSet, endpointIdx := envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
+	possibleCollectorUrls util.PossibleCollectorUrls,
+) (legacyUserValueFunc, legacyUserValueFunc) {
+	endpointIdx := findEnvVarIdx(container, envVarOtelExporterOtlpEndpointName)
+	if endpointIdx < 0 || !isOperatorCollectorEndpoint(container, endpointIdx, possibleCollectorUrls) {
+		return nil, nil
+	}
 	protocolIsSet, protocolIdx := envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-	return endpointIsSet &&
-		envVarHasValue(container, endpointIdx, otelExporterOtlpEndpointValue) &&
-		protocolIsSet &&
-		envVarHasValue(container, protocolIdx, defaultOtelExporterOtlpProtocol)
+	if !protocolIsSet {
+		return operatorHasSetValue, nil
+	}
+	if envVarHasValue(container, protocolIdx, defaultOtelExporterOtlpProtocol) {
+		return operatorHasSetValue, operatorHasSetValue
+	}
+	return nil, nil
 }
 
 func (m *ResourceModifier) addOrAppendToLdPreloadEnvVar(
@@ -1571,13 +1578,18 @@ func envVarHasValue(container *corev1.Container, idx int, value string) bool {
 }
 
 // isOperatorCollectorEndpoint reports whether the env var at idx holds an OTLP endpoint that the operator could have
-// written. The service URL has to match exactly, while any node-local URL is accepted, no matter which host port it
-// carries.
+// written, see isOperatorCollectorUrl.
 func isOperatorCollectorEndpoint(container *corev1.Container, idx int, possibleUrls util.PossibleCollectorUrls) bool {
 	if container.Env[idx].ValueFrom != nil {
 		return false
 	}
-	currentValue := strings.TrimSpace(container.Env[idx].Value)
+	return isOperatorCollectorUrl(container.Env[idx].Value, possibleUrls)
+}
+
+// isOperatorCollectorUrl reports whether the value is an OTLP endpoint that the operator could have written. The
+// service URL has to match exactly, while any node-local URL is accepted, no matter which host port it carries.
+func isOperatorCollectorUrl(value string, possibleUrls util.PossibleCollectorUrls) bool {
+	currentValue := strings.TrimSpace(value)
 	if currentValue == possibleUrls.ServiceBaseUrl {
 		return true
 	}
@@ -1769,6 +1781,7 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	removeEnvironmentVariable(container, envVarDash0CollectorBaseUrlName)
 	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
 		ownership.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName, nil)
+		m.revertOtelExporterOtlpEnvVars(container, ownership)
 		ownership.revert(
 			container,
 			util.OtelPropagatorsEnvVarName,
@@ -1781,7 +1794,6 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 		)
 	})
 
-	m.removeOtelExporterOtlpEnvVarsIfSetByOperator(container)
 	m.removeOtelJavaagentConfigurationFileIfSetByOperator(container)
 	m.removeCaptureSqlQueryParametersIfCurrentValueMatchesConfig(container)
 
@@ -1833,28 +1845,6 @@ func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container,
 		return strings.TrimSpace(lib) == ldPreloadEntry || lib == ""
 	})
 	container.Env[idx].Value = strings.Join(libraries, separator)
-}
-
-func (m *ResourceModifier) removeOtelExporterOtlpEnvVarsIfSetByOperator(container *corev1.Container) {
-	otelExporterOtlpEndpointIsSet, otelExporterOtlpEndpointIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
-	otelExporterOtlpProtocolIsSet, otelExporterOtlpProtocolIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-	if !otelExporterOtlpEndpointIsSet || !otelExporterOtlpProtocolIsSet {
-		return
-	}
-
-	if !isOperatorCollectorEndpoint(
-		container,
-		otelExporterOtlpEndpointIdx,
-		m.clusterInstrumentationConfig.PossibleCollectorUrls,
-	) ||
-		!envVarHasValue(container, otelExporterOtlpProtocolIdx, defaultOtelExporterOtlpProtocol) {
-		return
-	}
-
-	removeEnvironmentVariable(container, envVarOtelExporterOtlpEndpointName)
-	removeEnvironmentVariable(container, envVarOtelExporterOtlpProtocolName)
 }
 
 func (m *ResourceModifier) removeOtelJavaagentConfigurationFileIfSetByOperator(container *corev1.Container) {

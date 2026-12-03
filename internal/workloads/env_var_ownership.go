@@ -51,6 +51,11 @@ type envVarOwnershipEntry struct {
 // set), for workloads without an ownership entry for this variable. It returns nil if the operator has set the variable.
 type legacyUserValueFunc func(currentValue *string) *string
 
+// operatorHasSetValue is a legacyUserValueFunc for a variable that the operator has set.
+func operatorHasSetValue(*string) *string {
+	return nil
+}
+
 // updateEnvVarOwnership reads the dash0.com/env-var-ownership annotation from the pod metadata, applies the update and
 // writes the result back.
 func (m *ResourceModifier) updateEnvVarOwnership(podMeta *metav1.ObjectMeta, update func(envVarOwnership)) {
