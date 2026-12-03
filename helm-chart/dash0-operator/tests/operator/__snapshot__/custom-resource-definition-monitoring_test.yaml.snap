@@ -331,6 +331,114 @@ monitoring resource CRD should match snapshot:
                               description: Time to wait for a keepalive ping acknowledgement.
                               type: string
                           type: object
+                        tls:
+                          description: |-
+                            Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                            certificate and key for mutual TLS. Cannot be combined with `insecure=true`. Ignored for an 'http://' endpoint
+                            unless `insecure` is set to false.
+                          minProperties: 1
+                          properties:
+                            ca:
+                              description: |-
+                                The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                certificates.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            cert:
+                              description: The client certificate in PEM format for mutual TLS. Requires key.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            key:
+                              description: The private key of the client certificate in PEM format. Requires cert.
+                              properties:
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the private key.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              required:
+                                - secretKeyRef
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                            - message: cert and key have to be provided together
+                              rule: has(self.cert) == has(self.key)
                       required:
                         - endpoint
                       type: object
@@ -392,6 +500,113 @@ monitoring resource CRD should match snapshot:
                         insecureSkipVerify:
                           description: Whether verification of TLS certificates should be skipped. Ignored when the endpoint uses an insecure connection.
                           type: boolean
+                        tls:
+                          description: |-
+                            Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                            certificate and key for mutual TLS. Ignored when the endpoint uses an insecure connection.
+                          minProperties: 1
+                          properties:
+                            ca:
+                              description: |-
+                                The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                certificates.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            cert:
+                              description: The client certificate in PEM format for mutual TLS. Requires key.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            key:
+                              description: The private key of the client certificate in PEM format. Requires cert.
+                              properties:
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the private key.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              required:
+                                - secretKeyRef
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                            - message: cert and key have to be provided together
+                              rule: has(self.cert) == has(self.key)
                       required:
                         - endpoint
                       type: object
@@ -550,6 +765,114 @@ monitoring resource CRD should match snapshot:
                                 description: Time to wait for a keepalive ping acknowledgement.
                                 type: string
                             type: object
+                          tls:
+                            description: |-
+                              Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                              certificate and key for mutual TLS. Cannot be combined with `insecure=true`. Ignored for an 'http://' endpoint
+                              unless `insecure` is set to false.
+                            minProperties: 1
+                            properties:
+                              ca:
+                                description: |-
+                                  The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                  certificates.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              cert:
+                                description: The client certificate in PEM format for mutual TLS. Requires key.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              key:
+                                description: The private key of the client certificate in PEM format. Requires cert.
+                                properties:
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the private key.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                required:
+                                  - secretKeyRef
+                                type: object
+                            type: object
+                            x-kubernetes-validations:
+                              - message: cert and key have to be provided together
+                                rule: has(self.cert) == has(self.key)
                         required:
                           - endpoint
                         type: object
@@ -611,6 +934,113 @@ monitoring resource CRD should match snapshot:
                           insecureSkipVerify:
                             description: Whether verification of TLS certificates should be skipped. Ignored when the endpoint uses an insecure connection.
                             type: boolean
+                          tls:
+                            description: |-
+                              Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                              certificate and key for mutual TLS. Ignored when the endpoint uses an insecure connection.
+                            minProperties: 1
+                            properties:
+                              ca:
+                                description: |-
+                                  The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                  certificates.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              cert:
+                                description: The client certificate in PEM format for mutual TLS. Requires key.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              key:
+                                description: The private key of the client certificate in PEM format. Requires cert.
+                                properties:
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the private key.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                required:
+                                  - secretKeyRef
+                                type: object
+                            type: object
+                            x-kubernetes-validations:
+                              - message: cert and key have to be provided together
+                                rule: has(self.cert) == has(self.key)
                         required:
                           - endpoint
                         type: object
@@ -1403,6 +1833,114 @@ monitoring resource CRD should match snapshot:
                               description: Time to wait for a keepalive ping acknowledgement.
                               type: string
                           type: object
+                        tls:
+                          description: |-
+                            Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                            certificate and key for mutual TLS. Cannot be combined with `insecure=true`. Ignored for an 'http://' endpoint
+                            unless `insecure` is set to false.
+                          minProperties: 1
+                          properties:
+                            ca:
+                              description: |-
+                                The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                certificates.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            cert:
+                              description: The client certificate in PEM format for mutual TLS. Requires key.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            key:
+                              description: The private key of the client certificate in PEM format. Requires cert.
+                              properties:
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the private key.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              required:
+                                - secretKeyRef
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                            - message: cert and key have to be provided together
+                              rule: has(self.cert) == has(self.key)
                       required:
                         - endpoint
                       type: object
@@ -1464,6 +2002,113 @@ monitoring resource CRD should match snapshot:
                         insecureSkipVerify:
                           description: Whether verification of TLS certificates should be skipped. Ignored when the endpoint uses an insecure connection.
                           type: boolean
+                        tls:
+                          description: |-
+                            Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                            certificate and key for mutual TLS. Ignored when the endpoint uses an insecure connection.
+                          minProperties: 1
+                          properties:
+                            ca:
+                              description: |-
+                                The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                certificates.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            cert:
+                              description: The client certificate in PEM format for mutual TLS. Requires key.
+                              properties:
+                                configMapKeyRef:
+                                  description: A reference to a key in a Kubernetes config map containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the config map which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the config map containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the certificate.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              type: object
+                              x-kubernetes-validations:
+                                - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                  rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                            key:
+                              description: The private key of the client certificate in PEM format. Requires cert.
+                              properties:
+                                secretKeyRef:
+                                  description: A reference to a key in a Kubernetes secret containing the private key.
+                                  properties:
+                                    key:
+                                      description: The key within the secret which contains the value.
+                                      minLength: 1
+                                      type: string
+                                    name:
+                                      description: The name of the secret containing the value.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - key
+                                    - name
+                                  type: object
+                              required:
+                                - secretKeyRef
+                              type: object
+                          type: object
+                          x-kubernetes-validations:
+                            - message: cert and key have to be provided together
+                              rule: has(self.cert) == has(self.key)
                       required:
                         - endpoint
                       type: object
@@ -1617,6 +2262,114 @@ monitoring resource CRD should match snapshot:
                                 description: Time to wait for a keepalive ping acknowledgement.
                                 type: string
                             type: object
+                          tls:
+                            description: |-
+                              Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                              certificate and key for mutual TLS. Cannot be combined with `insecure=true`. Ignored for an 'http://' endpoint
+                              unless `insecure` is set to false.
+                            minProperties: 1
+                            properties:
+                              ca:
+                                description: |-
+                                  The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                  certificates.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              cert:
+                                description: The client certificate in PEM format for mutual TLS. Requires key.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              key:
+                                description: The private key of the client certificate in PEM format. Requires cert.
+                                properties:
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the private key.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                required:
+                                  - secretKeyRef
+                                type: object
+                            type: object
+                            x-kubernetes-validations:
+                              - message: cert and key have to be provided together
+                                rule: has(self.cert) == has(self.key)
                         required:
                           - endpoint
                         type: object
@@ -1678,6 +2431,113 @@ monitoring resource CRD should match snapshot:
                           insecureSkipVerify:
                             description: Whether verification of TLS certificates should be skipped. Ignored when the endpoint uses an insecure connection.
                             type: boolean
+                          tls:
+                            description: |-
+                              Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+                              certificate and key for mutual TLS. Ignored when the endpoint uses an insecure connection.
+                            minProperties: 1
+                            properties:
+                              ca:
+                                description: |-
+                                  The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+                                  certificates.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              cert:
+                                description: The client certificate in PEM format for mutual TLS. Requires key.
+                                properties:
+                                  configMapKeyRef:
+                                    description: A reference to a key in a Kubernetes config map containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the config map which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the config map containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the certificate.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: exactly one of secretKeyRef or configMapKeyRef has to be provided
+                                    rule: has(self.secretKeyRef) != has(self.configMapKeyRef)
+                              key:
+                                description: The private key of the client certificate in PEM format. Requires cert.
+                                properties:
+                                  secretKeyRef:
+                                    description: A reference to a key in a Kubernetes secret containing the private key.
+                                    properties:
+                                      key:
+                                        description: The key within the secret which contains the value.
+                                        minLength: 1
+                                        type: string
+                                      name:
+                                        description: The name of the secret containing the value.
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - key
+                                      - name
+                                    type: object
+                                required:
+                                  - secretKeyRef
+                                type: object
+                            type: object
+                            x-kubernetes-validations:
+                              - message: cert and key have to be provided together
+                                rule: has(self.cert) == has(self.key)
                         required:
                           - endpoint
                         type: object

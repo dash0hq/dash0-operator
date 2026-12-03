@@ -2341,6 +2341,154 @@ tests:
       - failedTemplate:
           errorMessage: "Error: operator.exports[0].http has no endpoint."
 
+  - it: should render the tls settings of exports
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+              tls:
+                ca:
+                  configMapKeyRef:
+                    name: my-ca-bundle
+                    key: ca.crt
+          - http:
+              endpoint: https://otlp.example.com
+              encoding: proto
+              tls:
+                cert:
+                  secretKeyRef:
+                    name: my-client-cert
+                    key: tls.crt
+                key:
+                  secretKeyRef:
+                    name: my-client-cert
+                    key: tls.key
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: |-
+            .*
+            exports:
+              - grpc:
+                  endpoint: otelcol:4317
+                  tls:
+                    ca:
+                      configMapKeyRef:
+                        key: ca.crt
+                        name: my-ca-bundle
+              - http:
+                  encoding: proto
+                  endpoint: https://otlp.example.com
+                  tls:
+                    cert:
+                      secretKeyRef:
+                        key: tls.crt
+                        name: my-client-cert
+                    key:
+                      secretKeyRef:
+                        key: tls.key
+                        name: my-client-cert
+
+  - it: should disallow empty tls settings
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+              tls: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[0].grpc.tls is empty, at least one of ca, cert or key is required."
+
+  - it: should disallow a CA certificate with both secretKeyRef and configMapKeyRef
+    set:
+      operator:
+        exports:
+          - http:
+              endpoint: https://otlp.example.com
+              encoding: proto
+              tls:
+                ca:
+                  secretKeyRef:
+                    name: my-ca-bundle
+                    key: ca.crt
+                  configMapKeyRef:
+                    name: my-ca-bundle
+                    key: ca.crt
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[0].http.tls.ca needs exactly one of secretKeyRef or configMapKeyRef."
+
+  - it: should disallow a client certificate with neither secretKeyRef nor configMapKeyRef
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+              tls:
+                cert: {}
+                key:
+                  secretKeyRef:
+                    name: my-client-cert
+                    key: tls.key
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[0].grpc.tls.cert needs exactly one of secretKeyRef or configMapKeyRef."
+
+  - it: should disallow a private key from a config map
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+              tls:
+                cert:
+                  secretKeyRef:
+                    name: my-client-cert
+                    key: tls.crt
+                key:
+                  configMapKeyRef:
+                    name: my-client-cert
+                    key: tls.key
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[0].grpc.tls.key has no secretKeyRef, the private key can only be read from a secret."
+
+  - it: should disallow a client certificate without a private key
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+          - http:
+              endpoint: https://otlp.example.com
+              encoding: proto
+              tls:
+                cert:
+                  secretKeyRef:
+                    name: my-client-cert
+                    key: tls.crt
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[1].http.tls has only one of cert and key, cert and key have to be provided together."
+
+  - it: should disallow combining tls settings with insecure=true for a grpc export
+    set:
+      operator:
+        exports:
+          - grpc:
+              endpoint: otelcol:4317
+              insecure: true
+              tls:
+                ca:
+                  configMapKeyRef:
+                    name: my-ca-bundle
+                    key: ca.crt
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.exports[0].grpc has both insecure=true and tls settings."
+
   - it: should render the default filelog offset storage settings
     asserts:
       - matchRegex:

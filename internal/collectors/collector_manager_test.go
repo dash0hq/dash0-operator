@@ -156,6 +156,31 @@ var _ = Describe("The collector manager", Ordered, func() {
 			VerifyCollectorResources(ctx, k8sClient, operatorNamespace, EndpointDash0Test, AuthorizationDefaultEnvVar, AuthorizationTokenTest)
 		})
 
+		It("should leave the collectors unchanged without an error if the tls settings of a default export reference a missing secret", func() {
+			CreateOperatorConfigurationResourceWithSpec(
+				ctx,
+				k8sClient,
+				dash0v1alpha1.Dash0OperatorConfigurationSpec{
+					Exports: []dash0common.Export{{
+						Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: EndpointGrpcTest,
+							Tls: &dash0common.TlsConfiguration{
+								Ca: &dash0common.CertificateSource{
+									SecretKeyRef: &dash0common.SecretKeySelector{Name: "missing-ca", Key: "ca.crt"},
+								},
+							},
+						},
+					}},
+				},
+			)
+			hasBeenReconciled, err := collectorManager.ReconcileOpenTelemetryCollector(
+				ctx,
+			)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hasBeenReconciled).To(BeTrue())
+			VerifyCollectorResourcesDoNotExist(ctx, k8sClient, operatorNamespace)
+		})
+
 		It("should do nothing if there is no operator configuration resource even if there is a monitoring resource with export", func() {
 			// With the new implementation, an operator configuration is required for default exporters.
 			// Monitoring resources only provide namespaced exporters.

@@ -226,6 +226,41 @@ func cmTestHttpExporterWithInsecure() otlpExporters {
 	}
 }
 
+func cmTestExportersWithTls() otlpExporters {
+	grpcExporter, err := convertGrpcExporterToOtlpExporter(&dash0common.GrpcConfiguration{
+		Endpoint:           grpcEndpointTest,
+		InsecureSkipVerify: new(true),
+		Tls: &dash0common.TlsConfiguration{
+			Ca: &dash0common.CertificateSource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+			},
+			Cert: &dash0common.CertificateSource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+			},
+			Key: &dash0common.PrivateKeySource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+			},
+		},
+	}, "default_0")
+	Expect(err).ToNot(HaveOccurred())
+	httpExporterNs1, err := convertHttpExporterToOtlpExporter(&dash0common.HttpConfiguration{
+		Endpoint: "https://otlp.example.com:4318",
+		Encoding: dash0common.Proto,
+		Tls: &dash0common.TlsConfiguration{
+			Ca: &dash0common.CertificateSource{
+				ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+			},
+		},
+	}, "ns/"+namespace1+"_0")
+	Expect(err).ToNot(HaveOccurred())
+	return otlpExporters{
+		Default: []otlpExporter{*grpcExporter},
+		Namespaced: map[string][]otlpExporter{
+			namespace1: {*httpExporterNs1},
+		},
+	}
+}
+
 func cmTestDash0ExporterWithKeepalive() otlpExporters {
 	export := Dash0ExportWithEndpointAndToken()
 	export.Dash0.Keepalive = &dash0common.KeepaliveClientConfig{
@@ -1010,6 +1045,33 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			httpOtlpExporter := httpExporter.(map[string]any)
 			Expect(httpOtlpExporter["endpoint"]).To(Equal(httpInsecureEndpointTest))
 			Expect(httpOtlpExporter["encoding"]).To(Equal("proto"))
+		}, daemonSetAndDeployment)
+
+		DescribeTable("should render the tls settings of gRPC and HTTP exporters", func(cmTypeDef configMapTypeDefinition) {
+			configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         cmTestExportersWithTls(),
+				KubernetesInfrastructureMetricsCollectionEnabled: true,
+			}, monitoredNamespaces, nil, nil, false)
+
+			Expect(err).ToNot(HaveOccurred())
+			collectorConfig := parseConfigMapContent(configMap)
+			exporters := collectorConfig["exporters"].(map[string]any)
+
+			grpcExporter := exporters["otlp_grpc/default_0"].(map[string]any)
+			Expect(grpcExporter["tls"]).To(Equal(map[string]any{
+				"insecure_skip_verify": true,
+				"ca_file":              "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_CA_CRT:-}",
+				"cert_file":            "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_CRT:-}",
+				"key_file":             "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_KEY:-}",
+				"reload_interval":      "5m",
+			}))
+
+			httpExporter := exporters["otlp_http/ns/"+namespace1+"_0/proto"].(map[string]any)
+			Expect(httpExporter["tls"]).To(Equal(map[string]any{
+				"ca_file": "${env:DASH0_EXPORT_TLS_HTTP_NS_NAMESPACE_1_0_CA_CRT:-}",
+			}))
 		}, daemonSetAndDeployment)
 
 		DescribeTable("should render Dash0 exporter with keepalive config", func(cmTypeDef configMapTypeDefinition) {

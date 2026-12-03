@@ -62,6 +62,9 @@ var knownUnredactedFields = map[string]string{
 	// operator resolves it into the workload, and the custom resource only ever holds the reference.
 	"secretKeyRef.key": "the name of an entry in a Kubernetes secret, not its value",
 	"secretRef.key":    "the name of an entry in a Kubernetes secret, not its value",
+	// The name of the entry within a Kubernetes config map that holds a CA or client certificate, which is not a
+	// credential. The private key of a client certificate can only be read from a secret.
+	"configMapKeyRef.key": "the name of an entry in a Kubernetes config map, not its value",
 	// The names of the Kubernetes secrets that hold the target-allocator's mTLS certificates, not their content.
 	"mTls.serverCertSecretName": "the name of a Kubernetes secret, not its content",
 	"mTls.clientCertSecretName": "the name of a Kubernetes secret, not its content",

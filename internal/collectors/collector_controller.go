@@ -105,6 +105,14 @@ func (r *CollectorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&corev1.Secret{},
 			&handler.EnqueueRequestForObject{},
 			builder.WithPredicates(r.targetAllocatorMtlsClientCertSecretPredicate())).
+		Watches(
+			&corev1.Secret{},
+			&handler.EnqueueRequestForObject{},
+			builder.WithPredicates(r.exportTlsReferencePredicate())).
+		Watches(
+			&corev1.ConfigMap{},
+			&handler.EnqueueRequestForObject{},
+			builder.WithPredicates(r.exportTlsReferencePredicate())).
 		Complete(r)
 }
 
@@ -136,6 +144,51 @@ func (r *CollectorReconciler) targetAllocatorMtlsClientCertSecretPredicate() pre
 func caCertOf(object client.Object) []byte {
 	if secret, ok := object.(*corev1.Secret); ok {
 		return secret.Data[otelcolresources.TargetAllocatorMtlsCaCertKey]
+	}
+	return nil
+}
+
+// exportTlsReferencePredicate matches events for the secrets and config maps that the tls settings of the exports
+// reference. Updates only match if they change the value of a referenced key. The references are looked up for every
+// event, since they change with the exports of the operator configuration and monitoring resources.
+func (r *CollectorReconciler) exportTlsReferencePredicate() predicate.Funcs {
+	referencedKeys := func(object client.Object) []string {
+		if object.GetNamespace() != r.operatorNamespace {
+			return nil
+		}
+		_, isSecret := object.(*corev1.Secret)
+		return r.collectorManager.ExportTlsReferencedKeys(object.GetName(), isSecret)
+	}
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool {
+			return len(referencedKeys(e.Object)) > 0
+		},
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			for _, key := range referencedKeys(e.ObjectNew) {
+				if !bytes.Equal(valueOf(e.ObjectOld, key), valueOf(e.ObjectNew, key)) {
+					return true
+				}
+			}
+			return false
+		},
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			return len(referencedKeys(e.Object)) > 0
+		},
+		GenericFunc: func(e event.GenericEvent) bool {
+			return len(referencedKeys(e.Object)) > 0
+		},
+	}
+}
+
+func valueOf(object client.Object, key string) []byte {
+	switch o := object.(type) {
+	case *corev1.Secret:
+		return o.Data[key]
+	case *corev1.ConfigMap:
+		if value, ok := o.Data[key]; ok {
+			return []byte(value)
+		}
+		return o.BinaryData[key]
 	}
 	return nil
 }
