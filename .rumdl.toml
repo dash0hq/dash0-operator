@@ -9,10 +9,14 @@ enable = ["MD013"]
 # The check takes a few milliseconds for the whole repository, a cache directory in the working tree is not worth it.
 cache = false
 
-# Files that have not been converted to one sentence per line yet. They are neither checked nor reflowed, not even when
-# they are passed to rumdl explicitly. Remove a file from this list when reformatting it.
+# Files that are neither checked nor reflowed, not even when they are passed to rumdl explicitly.
 # The patterns need the ./ prefix, without it a pattern like README.md would match files of that name in every directory.
 exclude = [
+  # The issue templates stay excluded permanently: GitHub renders every line break in an issue body, so a reflow would
+  # join each label with the placeholder text below it.
+  "./.github/ISSUE_TEMPLATE/bug_report.md",
+  "./.github/ISSUE_TEMPLATE/feature_request.md",
+  # Files that have not been converted to one sentence per line yet. Remove a file from this list when reformatting it.
   "./CLAUDE.md",
   "./CONTRIBUTING.md",
   "./helm-chart/dash0-operator/docs/advanced-configuration.md",
