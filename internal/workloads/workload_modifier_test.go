@@ -2949,12 +2949,15 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					container.Env = testConfig.existingEnvVars
 				}
 
-				// addEnvironmentVariables/addOTelPropagatorsEnvVar and
+				// addEnvironmentVariables/addOrUpdateOTelPropagatorsEnvVar and
 				// otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer are called at different points in time, but
 				// they deliberately share the exact same logic. We opportunistically test both methods here.
-				preInstrumentationCheckResult := otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer([]corev1.Container{
-					*container,
-				}, testConfig.namespaceInstrumentationConfig)
+				podMeta := instrumentedPodMeta()
+				preInstrumentationCheckResult := otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					testConfig.namespaceInstrumentationConfig,
+				)
 				Expect(preInstrumentationCheckResult).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
 
 				NewResourceModifier(
@@ -2965,7 +2968,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				).addEnvironmentVariables(
 					container,
 					&metav1.ObjectMeta{},
-					&metav1.ObjectMeta{},
+					podMeta,
 				)
 
 				envVars := container.Env
@@ -3146,7 +3149,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testConfig.namespaceInstrumentationConfig,
 					testActor,
 					logger,
-				).removeEnvironmentVariables(container, &metav1.ObjectMeta{})
+				).removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
