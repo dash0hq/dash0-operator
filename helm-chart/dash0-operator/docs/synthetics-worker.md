@@ -86,8 +86,8 @@ per `locationId`.
   resource automatically; install with `operator.dash0Export.enabled=false` and create the resource yourself instead
   (see [Configuration](configuration.md)).
 - **Fixed image repository on GKE Autopilot.** The GKE Autopilot workload allowlist only accepts the default image
-  repository `ghcr.io/dash0hq/dash0-synthetics-worker`, so only the tag or digest of `operator.syntheticsWorkerImage`
-  can be changed there.
+  `ghcr.io/dash0hq/dash0-synthetics-worker` (registry `ghcr.io`, repository `dash0hq/dash0-synthetics-worker`), so only
+  the tag or digest of `operator.syntheticsWorkerImage` can be changed there.
 
 ## Related Documentation
 

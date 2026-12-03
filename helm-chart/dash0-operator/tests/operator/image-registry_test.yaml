@@ -1,0 +1,391 @@
+suite: test global and per-image image registry
+templates:
+  - operator/deployment.yaml
+  - operator/pre-delete-hook-uninstrument-all.yaml
+  - operator/post-install-hook-operator-configuration-available-check.yaml
+  - operator/pre-install-hook-allowlist-synchronizer-ready-check.yaml
+  - operator/post-delete-remove-allowlist-synchronizer.yaml
+release:
+  name: test-release
+tests:
+  - it: defaults render the same image refs as before the registry split
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_OPERATOR_IMAGE
+            value: ghcr.io/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_INSTRUMENTATION_IMAGE
+            value: ghcr.io/dash0hq/instrumentation:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: ghcr.io/dash0hq/collector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_TARGET_ALLOCATOR_IMAGE
+            value: ghcr.io/dash0hq/target-allocator:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_CONFIGURATION_RELOADER_IMAGE
+            value: ghcr.io/dash0hq/configuration-reloader:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_FILELOG_OFFSET_SYNC_IMAGE
+            value: ghcr.io/dash0hq/filelog-offset-sync:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE
+            value: ghcr.io/dash0hq/filelog-offset-volume-ownership:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            value: ghcr.io/dash0hq/agent0-connector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_IMAGE
+            value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+
+  - it: global registry without trailing slash rewrites every image
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr
+      operator:
+        signalControl:
+          enabled: true
+        ebpfProfilerEnabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_OPERATOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_INSTRUMENTATION_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/instrumentation:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/collector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/signal-control-collector:1.6.1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_TARGET_ALLOCATOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/target-allocator:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_CONFIGURATION_RELOADER_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/configuration-reloader:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_FILELOG_OFFSET_SYNC_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/filelog-offset-sync:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/filelog-offset-volume-ownership:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_EDGE_PROXY_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/edge-proxy:1.6.1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/agent0-connector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/dash0-synthetics-worker:0.3.1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_EBPF_PROFILER_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:v0.51.5
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_DEBUGINFO_PROXY_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/debuginfo-proxy:99.100.101
+
+  - it: global registry with one trailing slash renders the same refs
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/
+      operator:
+        signalControl:
+          enabled: true
+        ebpfProfilerEnabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/collector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_EBPF_PROFILER_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:v0.51.5
+
+  - it: global registry with several trailing slashes renders the same refs
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr///
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/collector:99.100.101
+
+  - it: per-image registry is used when global is unset
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      operator:
+        image:
+          registry: mirror.example.com
+        collectorImage:
+          registry: mirror.example.com/
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: mirror.example.com/dash0hq/collector:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_INSTRUMENTATION_IMAGE
+            value: ghcr.io/dash0hq/instrumentation:99.100.101
+
+  - it: global registry wins over per-image registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: global.example.com/prefix
+      operator:
+        image:
+          registry: ignored.example.com
+        collectorImage:
+          registry: also-ignored.example.com
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: global.example.com/prefix/dash0hq/operator-controller:99.100.101
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: global.example.com/prefix/dash0hq/collector:99.100.101
+
+  - it: per-image repository override combines with the global registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr
+      operator:
+        collectorImage:
+          repository: custom-org/custom-collector
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: mirror.example.com/ghcr/custom-org/custom-collector:99.100.101
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+
+  - it: digest refs honour the global registry
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr/
+      operator:
+        image:
+          digest: sha256:e05496f5bcc3c2caf7d2a2944bfc084872d69dd1e9c365a521719c5bbcf4430c
+        collectorImage:
+          digest: sha256:3e8c25853217c7393dbd95e17fe2117bb31b39478bbea4479cc5e7c1257dda03
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller@sha256:e05496f5bcc3c2caf7d2a2944bfc084872d69dd1e9c365a521719c5bbcf4430c
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_IMAGE
+            value: mirror.example.com/ghcr/dash0hq/collector@sha256:3e8c25853217c7393dbd95e17fe2117bb31b39478bbea4479cc5e7c1257dda03
+
+  - it: pre-delete hook job honours the global registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/pre-delete-hook-uninstrument-all.yaml
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr/
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+
+  - it: post-install hook job honours the global registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/post-install-hook-operator-configuration-available-check.yaml
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr/
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+
+  - it: allowlist synchronizer ready-check job honours the global registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/pre-install-hook-allowlist-synchronizer-ready-check.yaml
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr/
+      operator:
+        gke:
+          autopilot:
+            enabled: true
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+
+  - it: allowlist synchronizer remove job honours the global registry
+    chart:
+      version: 4.5.6
+      appVersion: 99.100.101
+    template: operator/post-delete-remove-allowlist-synchronizer.yaml
+    set:
+      global:
+        image:
+          registry: mirror.example.com/ghcr/
+      operator:
+        gke:
+          autopilot:
+            enabled: true
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+
+  - it: fails when repository still includes a registry host
+    template: operator/deployment.yaml
+    set:
+      operator:
+        collectorImage:
+          repository: myreg.com/dash0hq/collector
+    asserts:
+      - failedTemplate:
+          errorMessage: 'Error: operator.collectorImage.repository ("myreg.com/dash0hq/collector") looks like it still includes a registry host. Move the registry to operator.collectorImage.registry (or set global.image.registry) and keep only the repository path in operator.collectorImage.repository, for example "dash0hq/operator-controller".'

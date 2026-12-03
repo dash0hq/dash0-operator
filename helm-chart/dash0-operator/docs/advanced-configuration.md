@@ -25,6 +25,7 @@ This guide covers advanced configuration topics for the Dash0 operator, includin
 - [Disable Self-Monitoring](#disable-self-monitoring)
 - [Exporting Data to Other Observability Backends](#exporting-data-to-other-observability-backends)
   - [Note regarding TLS when using arbitrary OTLP-compatible backends](#note-regarding-tls-when-using-arbitrary-otlp-compatible-backends)
+- [Using a Container Image Registry Mirror](#using-a-container-image-registry-mirror)
 
 ## Filelog Offset Storage
 
@@ -1029,8 +1030,35 @@ For self-monitoring telemetry, `insecureSkipVerify` is only applied by the opera
 exports. The OpenTelemetry collectors and other operator components send their self-monitoring telemetry with
 certificate verification, which fails if the certificate of the endpoint cannot be verified.
 
+## Using a Container Image Registry Mirror
+
+The chart pulls its images from `ghcr.io` by default.
+If you mirror those images into a private registry or a pull-through cache, set `global.image.registry` once instead of
+overriding every `operator.*Image.repository` value:
+
+```yaml
+global:
+  image:
+    registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr"
+```
+
+That value replaces the per-image registry (`operator.image.registry`, `operator.collectorImage.registry`, and so on)
+for every image the chart uses, including `parca-dev/parca-agent`.
+The repository path is kept, so the example above yields images such as
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:<tag>` and
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:<tag>`.
+
+Each image still has its own `registry`, `repository`, `tag`, `digest`, and `pullPolicy`.
+When `global.image.registry` is unset, the per-image `registry` (default `ghcr.io`) is used.
+A custom `repository` still overrides the path under whatever registry is in effect.
+Setting a per-image `registry` to its default while a global registry is set cannot be told apart from leaving that
+field unset, and is not supported as a way to opt one image out of the global registry.
+
+If the mirror needs credentials, set `operator.imagePullSecrets` as well.
+
 ## Related Documentation
 
 * [Configuration](configuration.md) - Backend connections and namespace monitoring
 * [Platform Specific](platform-specific.md) - Platform-specific notes including OPA and Kyverno compatibility
 * [Installation](installation.md) - Installation guide
+* [Upgrading](upgrading.md) - Breaking changes when upgrading the chart

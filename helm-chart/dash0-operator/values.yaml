@@ -1,6 +1,20 @@
 # This file contains the default values for the Dash0 Operator Helm chart.
 # Values can be overriden via --set or by providing additional yaml files when running helm install.
 
+global:
+  image:
+    # Global image registry applied to every operator.*Image. When set, it overrides the per-image registry
+    # (operator.image.registry, operator.collectorImage.registry, ...).
+    # The repository path is kept, including the org segment (dash0hq/..., parca-dev/...). Example for an ECR
+    # pull-through cache of ghcr.io:
+    #   global.image.registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr"
+    # which yields images such as
+    #   123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:<tag>
+    # Leaving this unset keeps the default per-image registries (ghcr.io). Setting a per-image registry to its
+    # default while a global registry is set cannot be told apart from leaving that field unset, and is not
+    # supported as a way to opt one image out of the global registry.
+    registry:
+
 # Settings for the Dash0 operator:
 operator:
 
@@ -539,9 +553,11 @@ operator:
 
   # the container image to use for the operator manager component (there should usually be no reason to override this)
   image:
-    # Use a different image entirely. Note that Dash0 does not offer support for Dash0 operator setups that do not use
-    # Dash0's official image.
-    repository: "ghcr.io/dash0hq/operator-controller"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry. Note that Dash0 does not offer support for Dash0 operator setups that do
+    # not use Dash0's official image.
+    repository: "dash0hq/operator-controller"
     # overrides the image tag, which defaults to the chart appVersion
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -552,9 +568,11 @@ operator:
   # the container image to use for the instrumentation init container
   # (there should usually be no reason to override this)
   instrumentationImage:
-    # Use a different image for instrumentation entirely. Note that Dash0 does not offer support for Dash0 operator
-    # setups that do not use Dash0's official instrumentation image.
-    repository: "ghcr.io/dash0hq/instrumentation"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry. Note that Dash0 does not offer support for Dash0 operator setups that do
+    # not use Dash0's official instrumentation image.
+    repository: "dash0hq/instrumentation"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -564,7 +582,10 @@ operator:
 
   # the container image to use for the collector component (there should usually be no reason to override this)
   collectorImage:
-    repository: "ghcr.io/dash0hq/collector"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/collector"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -574,7 +595,10 @@ operator:
 
   # the container image to use for the target-allocator component (there should usually be no reason to override this)
   targetAllocatorImage:
-    repository: "ghcr.io/dash0hq/target-allocator"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/target-allocator"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -585,7 +609,10 @@ operator:
   # the container image to use for the configuration reloader of the collector component
   # (there should usually be no reason to override this)
   configurationReloaderImage:
-    repository: "ghcr.io/dash0hq/configuration-reloader"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/configuration-reloader"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -598,7 +625,10 @@ operator:
   # operator.collectors.filelogOffsetSyncStorageVolume
   # (there should usually be no reason to override this)
   filelogOffsetSyncImage:
-    repository: "ghcr.io/dash0hq/filelog-offset-sync"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/filelog-offset-sync"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -611,7 +641,10 @@ operator:
   # operator.collectors.filelogOffsetSyncStorageVolume
   # (there should usually be no reason to override this)
   filelogOffsetVolumeOwnershipImage:
-    repository: "ghcr.io/dash0hq/filelog-offset-volume-ownership"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/filelog-offset-volume-ownership"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -621,7 +654,10 @@ operator:
 
   # the container image to use for the Signal Control collector (there should usually be no reason to override this)
   signalControlCollectorImage:
-    repository: "ghcr.io/dash0hq/signal-control-collector"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/signal-control-collector"
     # The Signal Control collector is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
     tag: "1.6.1"
@@ -632,7 +668,10 @@ operator:
 
   # the container image to use for the Edge Proxy component (there should usually be no reason to override this)
   edgeProxyImage:
-    repository: "ghcr.io/dash0hq/edge-proxy"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/edge-proxy"
     # The Edge Proxy is versioned independently of the operator, so this tag is pinned to that component version; it
     # does not track the chart appVersion.
     tag: "1.6.1"
@@ -643,7 +682,10 @@ operator:
 
   # the container image to use for the agent0-connector component (there should usually be no reason to override this)
   agent0ConnectorImage:
-    repository: "ghcr.io/dash0hq/agent0-connector"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/agent0-connector"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -653,7 +695,10 @@ operator:
 
   # The Parca agent is versioned independently of the operator, as described in docs/profiling.md.
   ebpfProfilerImage:
-    repository: "ghcr.io/parca-dev/parca-agent"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "parca-dev/parca-agent"
     # Never defaults to the operator appVersion.
     tag: "v0.51.5"
     # Pull by digest instead of tag; takes precedence over tag.
@@ -662,7 +707,10 @@ operator:
 
   # The debuginfo upload proxy uses the operator release version by default.
   debuginfoProxyImage:
-    repository: "ghcr.io/dash0hq/debuginfo-proxy"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/debuginfo-proxy"
     # Overrides the image tag, which defaults to the chart appVersion.
     tag:
     # Pull by digest instead of tag; takes precedence over tag.
@@ -672,7 +720,10 @@ operator:
   # the container image to use for the synthetics-worker component (there should usually be no reason to override
   # this)
   syntheticsWorkerImage:
-    repository: "ghcr.io/dash0hq/dash0-synthetics-worker"
+    # Image registry. Overridden by global.image.registry when that is set.
+    registry: "ghcr.io"
+    # Image repository without the registry.
+    repository: "dash0hq/dash0-synthetics-worker"
     # The synthetics-worker is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
     tag: "0.3.1"
