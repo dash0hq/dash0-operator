@@ -1811,6 +1811,10 @@ func (m *ResourceModifier) removeLdPreload(container *corev1.Container) {
 	m.removeEntryFromLdPreload(container, envVarLdPreloadValue)
 }
 
+// removeEntryFromLdPreload removes an entry from LD_PRELOAD, and LD_PRELOAD itself if no other entry is left. Entries
+// are separated by spaces or colons, also both in one value, since the injector is prepended with a space to a
+// colon-separated list. The remaining entries are joined with colons if the value contains a colon, with spaces
+// otherwise.
 func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container, ldPreloadEntry string) {
 	idx := findEnvVarIdx(container, envVarLdPreloadName)
 	if idx < 0 {
@@ -1824,10 +1828,17 @@ func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container,
 		// LD_PRELOAD part.
 		return
 	}
-	if strings.TrimSpace(previousValue) == ldPreloadEntry {
-		container.Env = slices.Delete(container.Env, idx, idx+1)
+	libraries := strings.FieldsFunc(previousValue, func(r rune) bool {
+		return r == ' ' || r == ':'
+	})
+	if !slices.Contains(libraries, ldPreloadEntry) {
 		return
-	} else if !strings.Contains(previousValue, ldPreloadEntry) {
+	}
+	libraries = slices.DeleteFunc(libraries, func(lib string) bool {
+		return lib == ldPreloadEntry
+	})
+	if len(libraries) == 0 {
+		container.Env = slices.Delete(container.Env, idx, idx+1)
 		return
 	}
 
@@ -1835,14 +1846,6 @@ func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container,
 	if strings.Contains(previousValue, ":") {
 		separator = ":"
 	}
-	librariesUntrimmed := strings.Split(previousValue, separator)
-	libraries := make([]string, 0, len(librariesUntrimmed))
-	for _, lib := range librariesUntrimmed {
-		libraries = append(libraries, strings.TrimSpace(lib))
-	}
-	libraries = slices.DeleteFunc(libraries, func(lib string) bool {
-		return strings.TrimSpace(lib) == ldPreloadEntry || lib == ""
-	})
 	container.Env[idx].Value = strings.Join(libraries, separator)
 }
 

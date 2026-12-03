@@ -1636,6 +1636,16 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					envVarLdPreloadName: {Value: "one.so:two.so"},
 				},
 			}),
+			Entry("should remove the OpenTelemetry injector prepended with a space to a colon-separated LD_PRELOAD", envVarModificationTest{
+				envVars: []corev1.EnvVar{
+					{Name: "OTHER", Value: "value"},
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue + " one.so:two.so"},
+				},
+				expectations: map[string]*EnvVarExpectation{
+					"OTHER":             {Value: "value"},
+					envVarLdPreloadName: {Value: "one.so:two.so"},
+				},
+			}),
 			Entry("should remove LD_PRELOAD if the legacy Dash0 injector is the only library", envVarModificationTest{
 				envVars: []corev1.EnvVar{
 					{Name: "OTHER", Value: "value"},
