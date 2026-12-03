@@ -35,6 +35,7 @@ import (
 
 type TeamReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewTeamReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TeamReconciler {
 	return &TeamReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *TeamReconciler) ControllerName() string {
 
 func (r *TeamReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *TeamReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *TeamReconciler) SetDefaultApiConfigs(

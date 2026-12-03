@@ -35,6 +35,7 @@ import (
 
 type GenerativeAiEvaluationReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewGenerativeAiEvaluationReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *GenerativeAiEvaluationReconciler {
 	return &GenerativeAiEvaluationReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *GenerativeAiEvaluationReconciler) ControllerName() string {
 
 func (r *GenerativeAiEvaluationReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *GenerativeAiEvaluationReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *GenerativeAiEvaluationReconciler) SetDefaultApiConfigs(

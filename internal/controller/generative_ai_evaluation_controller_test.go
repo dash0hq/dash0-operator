@@ -68,6 +68,7 @@ var _ = Describe(
 
 				generativeAiEvaluationReconciler := NewGenerativeAiEvaluationReconciler(
 					k8sClient,
+					k8sClient,
 					types.UID(clusterId),
 					generativeAiEvaluationLeaderElectionAware,
 					testApiClientPool(),

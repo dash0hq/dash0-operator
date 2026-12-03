@@ -731,6 +731,7 @@ spec:
 func createTimeSeriesAggregationReconciler(clusterId string) *TimeSeriesAggregationReconciler {
 	timeSeriesAggregationReconciler := NewTimeSeriesAggregationReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		timeSeriesAggregationLeaderElectionAware,
 		testApiClientPool(),

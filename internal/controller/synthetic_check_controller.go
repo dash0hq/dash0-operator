@@ -35,6 +35,7 @@ import (
 
 type SyntheticCheckReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewSyntheticCheckReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SyntheticCheckReconciler {
 	return &SyntheticCheckReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SyntheticCheckReconciler) ControllerName() string {
 
 func (r *SyntheticCheckReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SyntheticCheckReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SyntheticCheckReconciler) SetDefaultApiConfigs(

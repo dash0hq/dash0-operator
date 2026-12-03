@@ -1397,6 +1397,7 @@ func setupSpamFilterReconciler(
 ) (*controller.SpamFilterReconciler, error) {
 	spamFilterReconciler := controller.NewSpamFilterReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -1419,6 +1420,7 @@ func setupTeamReconciler(
 ) (*controller.TeamReconciler, error) {
 	teamReconciler := controller.NewTeamReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -1441,6 +1443,7 @@ func setupGenerativeAiEvaluationReconciler(
 ) (*controller.GenerativeAiEvaluationReconciler, error) {
 	generativeAiEvaluationReconciler := controller.NewGenerativeAiEvaluationReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -1463,6 +1466,7 @@ func setupTimeSeriesAggregationReconciler(
 ) (*controller.TimeSeriesAggregationReconciler, error) {
 	timeSeriesAggregationReconciler := controller.NewTimeSeriesAggregationReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -1520,6 +1524,7 @@ func setupSyntheticCheckReconciler(
 ) (*controller.SyntheticCheckReconciler, error) {
 	syntheticCheckReconciler := controller.NewSyntheticCheckReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -1546,6 +1551,7 @@ func setupSLOReconciler(
 ) (*controller.SLOReconciler, error) {
 	sloReconciler := controller.NewSLOReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -2301,6 +2307,7 @@ func startDash0Controllers(
 
 	viewReconciler := controller.NewViewReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		mgr.GetEventRecorder("dash0-view-controller"),
@@ -2313,6 +2320,7 @@ func startDash0Controllers(
 
 	notificationChannelReconciler := controller.NewNotificationChannelReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -2370,6 +2378,7 @@ func startDash0Controllers(
 	if cliArgs.featureSignalControlEnabled {
 		samplingRuleReconciler = controller.NewSamplingRuleReconciler(
 			k8sClient,
+			mgr.GetAPIReader(),
 			clusterUid,
 			leaderElectionAwareRunnable,
 			apiClientPool,
@@ -2382,6 +2391,7 @@ func startDash0Controllers(
 
 	signalToMetricsReconciler := controller.NewSignalToMetricsReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,
@@ -2393,6 +2403,7 @@ func startDash0Controllers(
 
 	telemetryTransformationRuleReconciler := controller.NewTelemetryTransformationRuleReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,

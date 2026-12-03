@@ -36,6 +36,7 @@ import (
 // TelemetryTransformationRuleReconciler synchronizes transformation rules with their configured Dash0 datasets.
 type TelemetryTransformationRuleReconciler struct {
 	client.Client
+	apiReader              client.Reader
 	pseudoClusterUid       types.UID
 	leaderElectionAware    util.LeaderElectionAware
 	apiClientPool          *ApiClientPool
@@ -51,12 +52,14 @@ type TelemetryTransformationRuleReconciler struct {
 // NewTelemetryTransformationRuleReconciler creates a transformation rule reconciler using the shared API transport.
 func NewTelemetryTransformationRuleReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TelemetryTransformationRuleReconciler {
 	return &TelemetryTransformationRuleReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -110,6 +113,9 @@ func (r *TelemetryTransformationRuleReconciler) ControllerName() string {
 
 // K8sClient returns the Kubernetes client used for synchronization.
 func (r *TelemetryTransformationRuleReconciler) K8sClient() client.Client { return r.Client }
+
+// ApiReader returns a reader that reads directly from the Kubernetes API server, bypassing the cache.
+func (r *TelemetryTransformationRuleReconciler) ApiReader() client.Reader { return r.apiReader }
 
 // GetDefaultApiConfigs returns the operator-wide API configuration.
 func (r *TelemetryTransformationRuleReconciler) GetDefaultApiConfigs() []ApiConfig {

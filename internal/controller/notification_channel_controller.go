@@ -33,6 +33,7 @@ import (
 
 type NotificationChannelReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -50,12 +51,14 @@ var (
 
 func NewNotificationChannelReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *NotificationChannelReconciler {
 	return &NotificationChannelReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -115,6 +118,10 @@ func (r *NotificationChannelReconciler) ControllerName() string {
 
 func (r *NotificationChannelReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *NotificationChannelReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *NotificationChannelReconciler) SetDefaultApiConfigs(

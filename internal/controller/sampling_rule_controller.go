@@ -36,6 +36,7 @@ import (
 
 type SamplingRuleReconciler struct {
 	client.Client
+	apiReader              client.Reader
 	pseudoClusterUid       types.UID
 	leaderElectionAware    util.LeaderElectionAware
 	apiClientPool          *ApiClientPool
@@ -53,12 +54,14 @@ var (
 
 func NewSamplingRuleReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SamplingRuleReconciler {
 	return &SamplingRuleReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SamplingRuleReconciler) ControllerName() string {
 
 func (r *SamplingRuleReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SamplingRuleReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SamplingRuleReconciler) SetDefaultApiConfigs(
