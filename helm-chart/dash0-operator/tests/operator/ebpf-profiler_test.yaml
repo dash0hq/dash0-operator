@@ -195,15 +195,17 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --operator-configuration-ebpf-profiler-enabled=true
 
-  - it: should honor custom repositories tags and pull policies
+  - it: should honor custom registries repositories tags and pull policies
     set:
       operator.ebpfProfilerEnabled: true
       operator.ebpfProfilerImage:
-        repository: registry.example.com/agent
+        registry: registry.example.com
+        repository: agent
         tag: test-agent
         pullPolicy: Always
       operator.debuginfoProxyImage:
-        repository: registry.example.com/proxy
+        registry: registry.example.com
+        repository: proxy
         tag: test-proxy
         pullPolicy: Never
     documentSelector:

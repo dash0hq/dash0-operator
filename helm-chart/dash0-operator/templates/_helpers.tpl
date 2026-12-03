@@ -246,57 +246,57 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 
 {{/* the controller manager container image */}}
 {{- define "dash0-operator.image" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.image "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.image "name" "operator.image" "context" .) -}}
 {{- end }}
 
 {{/* the instrumentation image */}}
 {{- define "dash0-operator.instrumentationImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.instrumentationImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.instrumentationImage "name" "operator.instrumentationImage" "context" .) -}}
 {{- end }}
 
 {{/* the collector image */}}
 {{- define "dash0-operator.collectorImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.collectorImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.collectorImage "name" "operator.collectorImage" "context" .) -}}
 {{- end }}
 
 {{/* the target-allocator image */}}
 {{- define "dash0-operator.targetAllocatorImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.targetAllocatorImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.targetAllocatorImage "name" "operator.targetAllocatorImage" "context" .) -}}
 {{- end }}
 
 {{/* the config reloader image */}}
 {{- define "dash0-operator.configurationReloaderImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.configurationReloaderImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.configurationReloaderImage "name" "operator.configurationReloaderImage" "context" .) -}}
 {{- end }}
 
 {{/* the filelog offset sync image */}}
 {{- define "dash0-operator.filelogOffsetSyncImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.filelogOffsetSyncImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.filelogOffsetSyncImage "name" "operator.filelogOffsetSyncImage" "context" .) -}}
 {{- end }}
 
 {{/* the filelog offset volume ownership image */}}
 {{- define "dash0-operator.filelogOffsetVolumeOwnershipImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.filelogOffsetVolumeOwnershipImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.filelogOffsetVolumeOwnershipImage "name" "operator.filelogOffsetVolumeOwnershipImage" "context" .) -}}
 {{- end }}
 
 {{/* the Signal Control collector image */}}
 {{- define "dash0-operator.signalControlCollectorImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.signalControlCollectorImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.signalControlCollectorImage "name" "operator.signalControlCollectorImage" "context" .) -}}
 {{- end }}
 
 {{/* the Edge Proxy image */}}
 {{- define "dash0-operator.edgeProxyImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.edgeProxyImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.edgeProxyImage "name" "operator.edgeProxyImage" "context" .) -}}
 {{- end }}
 
 {{/* the agent0-connector image */}}
 {{- define "dash0-operator.agent0ConnectorImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.agent0ConnectorImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.agent0ConnectorImage "name" "operator.agent0ConnectorImage" "context" .) -}}
 {{- end }}
 
 {{/* the synthetics-worker image */}}
 {{- define "dash0-operator.syntheticsWorkerImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.syntheticsWorkerImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.syntheticsWorkerImage "name" "operator.syntheticsWorkerImage" "context" .) -}}
 {{- end }}
 
 {{/* The independently versioned profiler must not fall back to the operator version. */}}
@@ -304,18 +304,46 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 {{- if not (or .Values.operator.ebpfProfilerImage.tag .Values.operator.ebpfProfilerImage.digest) -}}
 {{- fail "Error: operator.ebpfProfilerImage.tag or digest must be non-empty when operator.ebpfProfilerEnabled=true." -}}
 {{- end -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.ebpfProfilerImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.ebpfProfilerImage "name" "operator.ebpfProfilerImage" "context" .) -}}
 {{- end }}
 
 {{- define "dash0-operator.debuginfoProxyImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.debuginfoProxyImage "context" .) -}}
+{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.debuginfoProxyImage "name" "operator.debuginfoProxyImage" "context" .) -}}
 {{- end }}
 
+{{/*
+Assembles a container image reference from registry, repository and tag or digest.
+global.image.registry overrides the per-image registry when set. Trailing slashes on the registry and leading
+slashes on the repository are stripped, so "mirror.example.com/ghcr" and "mirror.example.com/ghcr/" resolve to the
+same reference. The repository must be the path without a registry host; a host-looking first path segment fails
+with a migration hint for users who still set the old combined repository value.
+*/}}
 {{- define "dash0-operator.imageRef" -}}
+{{- $globalRegistry := "" -}}
+{{- with .context.Values.global -}}
+{{- with .image -}}
+{{- with .registry -}}
+{{- $globalRegistry = . -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $registry := $globalRegistry | default .image.registry | default "" -}}
+{{- $registry = regexReplaceAll "/+$" $registry "" -}}
+{{- $repository := regexReplaceAll "^/+" (.image.repository | default "") "" -}}
+{{- if and $registry $repository -}}
+{{- $firstSegment := index (splitList "/" $repository) 0 -}}
+{{- if or (contains "." $firstSegment) (contains ":" $firstSegment) (eq $firstSegment "localhost") -}}
+{{- fail (printf "Error: %s.repository (%q) looks like it still includes a registry host. Move the registry to %s.registry (or set global.image.registry) and keep only the repository path in %s.repository, for example \"dash0hq/operator-controller\"." .name $repository .name .name) -}}
+{{- end -}}
+{{- end -}}
+{{- $ref := $repository -}}
+{{- if $registry -}}
+{{- $ref = printf "%s/%s" $registry $repository -}}
+{{- end -}}
 {{- if .image.digest -}}
-{{- printf "%s@%s" .image.repository .image.digest }}
+{{- printf "%s@%s" $ref .image.digest }}
 {{- else -}}
-{{- printf "%s:%s" .image.repository (default .context.Chart.AppVersion .image.tag) }}
+{{- printf "%s:%s" $ref (default .context.Chart.AppVersion .image.tag) }}
 {{- end }}
 {{- end }}
 
