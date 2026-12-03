@@ -696,7 +696,7 @@ func (m *ResourceModifier) addEnvironmentVariables(
 	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
 		instrumentationIssues = m.addOrUpdateOtelExporterOtlpEnvVars(container, modified, instrumentationIssues)
 		m.addOrUpdateOtelLogsExporterEnvVar(container, modified)
-		instrumentationIssues = m.addOrAppendToLdPreloadEnvVar(container, instrumentationIssues)
+		instrumentationIssues = m.addOrAppendToLdPreloadEnvVar(container, modified, instrumentationIssues)
 		addOrReplaceEnvironmentVariable(
 			container,
 			corev1.EnvVar{
@@ -1135,37 +1135,33 @@ func legacyOtelExporterOtlpUserValues(
 
 func (m *ResourceModifier) addOrAppendToLdPreloadEnvVar(
 	container *corev1.Container,
+	modified modifiedEnvVars,
 	instrumentationIssues []string,
 ) []string {
-	idx := findEnvVarIdx(container, envVarLdPreloadName)
-	if idx < 0 {
-		container.Env = append(container.Env, corev1.EnvVar{
-			Name:  envVarLdPreloadName,
-			Value: envVarLdPreloadValue,
-		})
-	} else {
-		// Note: This needs to be a pointer to the env var, otherwise updates would only be local to this function.
-		envVar := &container.Env[idx]
-		if envVar.Value == "" && envVar.ValueFrom != nil {
-			msg := fmt.Sprintf(
-				"Dash0 cannot prepend anything to the environment variable %s as it is specified via "+
-					"ValueFrom, this container will not be instrumented to send telemetry to Dash0.",
-				envVarLdPreloadName)
-			m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
-			instrumentationIssues = append(instrumentationIssues, msg)
-			return instrumentationIssues
-		}
-
-		if !strings.Contains(envVar.Value, envVarLdPreloadValue) {
-			if strings.TrimSpace(envVar.Value) == "" {
-				envVar.Value = envVarLdPreloadValue
-			} else {
-				envVar.Value = fmt.Sprintf("%s %s", envVarLdPreloadValue, envVar.Value)
-			}
-		}
+	if usesValueFrom(container, envVarLdPreloadName) {
+		modified.remove(container.Name, envVarLdPreloadName)
+		msg := fmt.Sprintf(
+			"Dash0 cannot prepend anything to the environment variable %s as it is specified via "+
+				"ValueFrom, this container will not be instrumented to send telemetry to Dash0.",
+			envVarLdPreloadName)
+		m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
+		return append(instrumentationIssues, msg)
 	}
-
+	userValue := modified.userValue(container, envVarLdPreloadName, nil)
+	modified.apply(container, envVarLdPreloadName, userValue, desiredLdPreloadValue(userValue))
 	return instrumentationIssues
+}
+
+// desiredLdPreloadValue prepends the OpenTelemetry injector to the user's value of LD_PRELOAD, unless the user's value
+// already lists it.
+func desiredLdPreloadValue(userValue *string) *string {
+	if pointers.IsEmpty(userValue) {
+		return ptr.To(envVarLdPreloadValue)
+	}
+	if strings.Contains(*userValue, envVarLdPreloadValue) {
+		return userValue
+	}
+	return ptr.To(fmt.Sprintf("%s %s", envVarLdPreloadValue, *userValue))
 }
 
 func (m *ResourceModifier) addOrUpdateOTelPropagatorsEnvVar(container *corev1.Container, modified modifiedEnvVars) {
@@ -1805,10 +1801,11 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	}
 	removeEnvironmentVariable(container, util.EnvVarDash0NodeIp)
 	m.removeLegacyEnvironmentVariables(container)
-	m.removeLdPreload(container)
 	removeEnvironmentVariable(container, envVarOtelInjectorConfigFileName)
 	removeEnvironmentVariable(container, envVarDash0CollectorBaseUrlName)
 	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		modified.revert(container, envVarLdPreloadName, nil)
+		m.removeLdPreload(container)
 		modified.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName, nil)
 		m.revertOtelExporterOtlpEnvVars(container, modified)
 		modified.revert(
@@ -1837,6 +1834,8 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	removeEnvironmentVariable(container, otelInjectorLogLevelEnvVarName)
 }
 
+// removeLdPreload removes the OpenTelemetry injector from LD_PRELOAD, also if the user's value lists it, since the
+// injector is not available after uninstrumenting the workload.
 func (m *ResourceModifier) removeLdPreload(container *corev1.Container) {
 	m.removeEntryFromLdPreload(container, envVarLdPreloadValue)
 }
