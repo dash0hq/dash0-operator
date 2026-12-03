@@ -374,6 +374,11 @@ when it removes the instrumentation from the workload.
 A value of `"*"` is left as is.
 A value that is set via `valueFrom` is left as is as well, and the operator reports this with a Kubernetes event of type
 `Warning`; list the runtimes that are disabled in the whole cluster in the referenced value in this case.
+If the container imports the environment variable via `envFrom`, from a ConfigMap or a Secret, the value the operator
+sets references the imported value as `$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED)`, so Kubernetes combines both
+lists when the container starts.
+An imported value of `"*"` does not combine with the runtimes that are disabled in the whole cluster, only these
+runtimes are disabled for the container then; set `"*"` via `env` instead.
 
 ## Disabling Workload Instrumentation for the Whole Cluster
 

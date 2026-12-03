@@ -48,8 +48,8 @@ func (m *ResourceModifier) updateEnvVarOwnership(podMeta *metav1.ObjectMeta, upd
 	}
 }
 
-// readEnvVarOwnership reads the dash0.com/env-var-ownership annotation. A missing or unparseable annotation yields an
-// empty result, that is, every current value is treated as a value set by the user.
+// readEnvVarOwnership reads the dash0.com/env-var-ownership annotation. A missing, null or unparseable annotation
+// yields an empty result, that is, every current value is treated as a value set by the user.
 func readEnvVarOwnership(podMeta *metav1.ObjectMeta) (envVarOwnership, error) {
 	ownership := envVarOwnership{}
 	value, ok := podMeta.Annotations[envVarOwnershipAnnotationName]
@@ -58,6 +58,9 @@ func readEnvVarOwnership(podMeta *metav1.ObjectMeta) (envVarOwnership, error) {
 	}
 	if err := json.Unmarshal([]byte(value), &ownership); err != nil {
 		return envVarOwnership{}, err
+	}
+	if ownership == nil {
+		return envVarOwnership{}, nil
 	}
 	return ownership, nil
 }
