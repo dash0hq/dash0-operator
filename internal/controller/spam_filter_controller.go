@@ -315,7 +315,7 @@ func (r *SpamFilterReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		msg := "cannot serialize the spam filter resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(ctx, spamFilterResource, synchronizationResults{}, logger)
+			writeOwnedResourceStatus(ctx, r, spamFilterResource, synchronizationResults{}, logger)
 		}
 		return reconcile.Result{}, nil
 	}
@@ -433,18 +433,22 @@ func (r *SpamFilterReconciler) renderSpamFilterUrl(
 	), spamFilterOrigin
 }
 
-func (r *SpamFilterReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SpamFilterReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	spamFilter := synchronizedResource.(*dash0v1alpha1.Dash0SpamFilter)
 
-	// common result
-	spamFilter.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	spamFilter.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	spamFilter.Status.ValidationIssues = nil // we do not validate anything for spam filters
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &spamFilter.Status.SynchronizationStatus,
+			synchronizedAt:        &spamFilter.Status.SynchronizedAt,
+			observedGeneration:    &spamFilter.Status.ObservedGeneration,
+			validationIssues:      &spamFilter.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	spamFilterSyncResults := make([]dash0v1alpha1.Dash0SpamFilterSynchronizationResultPerEndpointAndDataset, 0,
@@ -477,10 +481,6 @@ func (r *SpamFilterReconciler) WriteSynchronizationResultToSynchronizedResource(
 		spamFilterSyncResults = append(spamFilterSyncResults, syncResultPerEndpointAndDataset)
 	}
 	spamFilter.Status.SynchronizationResults = spamFilterSyncResults
-
-	if err := r.Status().Update(ctx, spamFilter); err != nil {
-		logger.Error(err, "Failed to update Dash0 spam filter status.")
-	}
 }
 
 func (r *SpamFilterReconciler) CreateReconcileRequestsForRetryableSyncErrors(

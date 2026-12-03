@@ -815,6 +815,7 @@ func verifySignalToMetricsSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(resource.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(resource.Status.ObservedGeneration).To(Equal(resource.Generation))
 			g.Expect(resource.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(resource.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			g.Expect(resource.Status.ValidationIssues).To(BeNil())

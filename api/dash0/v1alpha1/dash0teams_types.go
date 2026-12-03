@@ -78,6 +78,11 @@ type Dash0TeamStatus struct {
 	SynchronizedAt         metav1.Time                                           `json:"synchronizedAt"`
 	ValidationIssues       []string                                              `json:"validationIssues,omitempty"`
 	SynchronizationResults []Dash0TeamSynchronizationResultPerEndpointAndDataset `json:"synchronizationResults"`
+	// ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+	// attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+	// resource.
+	// +kubebuilder:validation:Optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
 // Dash0TeamSynchronizationResultPerEndpointAndDataset defines the synchronization result per endpoint. Teams

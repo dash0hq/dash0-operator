@@ -328,7 +328,7 @@ func (r *ViewReconciler) Reconcile(ctx context.Context, req reconcile.Request) (
 		msg := "cannot serialize the view resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(ctx, viewResource, synchronizationResults{}, logger)
+			writeOwnedResourceStatus(ctx, r, viewResource, synchronizationResults{}, logger)
 		}
 		return reconcile.Result{}, nil
 	}
@@ -468,18 +468,22 @@ func (r *ViewReconciler) renderViewUrl(
 	), viewOrigin
 }
 
-func (r *ViewReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *ViewReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	view := synchronizedResource.(*dash0v1alpha1.Dash0View)
 
-	// common result
-	view.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	view.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	view.Status.ValidationIssues = nil // we do not validate anything for views
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &view.Status.SynchronizationStatus,
+			synchronizedAt:        &view.Status.SynchronizedAt,
+			observedGeneration:    &view.Status.ObservedGeneration,
+			validationIssues:      &view.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	viewSyncResults := make([]dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset, 0,
@@ -512,10 +516,6 @@ func (r *ViewReconciler) WriteSynchronizationResultToSynchronizedResource(
 		viewSyncResults = append(viewSyncResults, syncResultPerEndpointAndDataset)
 	}
 	view.Status.SynchronizationResults = viewSyncResults
-
-	if err := r.Status().Update(ctx, view); err != nil {
-		logger.Error(err, "Failed to update Dash0 view status.")
-	}
 }
 
 func (r *ViewReconciler) CreateReconcileRequestsForRetryableSyncErrors(

@@ -846,6 +846,7 @@ func verifySpamFilterSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(spamFilter.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(spamFilter.Status.ObservedGeneration).To(Equal(spamFilter.Generation))
 			g.Expect(spamFilter.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(spamFilter.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			// spam filters have no operator-side validations, all local validations are encoded in the CRD already

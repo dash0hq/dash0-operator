@@ -324,8 +324,9 @@ func (r *SignalToMetricsReconciler) Reconcile(ctx context.Context, req reconcile
 		msg := "cannot serialize the signal-to-metrics resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				resource,
 				synchronizationResults{},
 				logger,
@@ -456,17 +457,22 @@ func (r *SignalToMetricsReconciler) renderSignalToMetricsUrl(
 	), signalToMetricsOrigin
 }
 
-func (r *SignalToMetricsReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SignalToMetricsReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	signalToMetrics := synchronizedResource.(*dash0v1alpha1.Dash0SignalToMetrics)
 
-	signalToMetrics.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	signalToMetrics.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	signalToMetrics.Status.ValidationIssues = nil
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &signalToMetrics.Status.SynchronizationStatus,
+			synchronizedAt:        &signalToMetrics.Status.SynchronizedAt,
+			observedGeneration:    &signalToMetrics.Status.ObservedGeneration,
+			validationIssues:      &signalToMetrics.Status.ValidationIssues,
+		},
+	)
 
 	syncResultsForStatus := make([]dash0v1alpha1.Dash0SignalToMetricsSynchronizationResultPerEndpointAndDataset, 0,
 		len(syncResults.resultsPerApiConfig))
@@ -497,10 +503,6 @@ func (r *SignalToMetricsReconciler) WriteSynchronizationResultToSynchronizedReso
 		syncResultsForStatus = append(syncResultsForStatus, syncResultPerEndpointAndDataset)
 	}
 	signalToMetrics.Status.SynchronizationResults = syncResultsForStatus
-
-	if err := r.Status().Update(ctx, signalToMetrics); err != nil {
-		logger.Error(err, "Failed to update Dash0 signal-to-metrics rule status.")
-	}
 }
 
 func (r *SignalToMetricsReconciler) CreateReconcileRequestsForRetryableSyncErrors(

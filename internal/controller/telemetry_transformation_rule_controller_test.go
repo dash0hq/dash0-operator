@@ -72,6 +72,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		actual := reconcileRule()
 		Expect(actual.Finalizers).To(BeEmpty())
 		Expect(actual.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful))
+		Expect(actual.Status.ObservedGeneration).To(Equal(actual.Generation))
 		Expect(actual.Status.SynchronizationResults).To(HaveLen(1))
 		Expect(actual.Status.SynchronizationResults[0].Dash0Id).To(Equal("ttr-1"))
 		Expect(actual.Status.SynchronizationResults[0].Dash0Origin).To(Equal(

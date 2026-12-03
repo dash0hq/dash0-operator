@@ -4,16 +4,23 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
+	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
 
@@ -281,6 +288,186 @@ var _ = Describe("The API Sync", Ordered, func() {
 			))
 		})
 	})
+
+	Describe("writeCommonStatus", func() {
+		type commonStatus struct {
+			synchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus
+			synchronizedAt        metav1.Time
+			observedGeneration    int64
+			validationIssues      []string
+		}
+
+		previousSynchronizedAt := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+		var status commonStatus
+		var pointers ownedResourceCommonStatus
+
+		BeforeEach(func() {
+			status = commonStatus{
+				synchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+				synchronizedAt:        previousSynchronizedAt,
+				observedGeneration:    1,
+				validationIssues:      []string{"previous issue"},
+			}
+			pointers = ownedResourceCommonStatus{
+				synchronizationStatus: &status.synchronizationStatus,
+				synchronizedAt:        &status.synchronizedAt,
+				observedGeneration:    &status.observedGeneration,
+				validationIssues:      &status.validationIssues,
+			}
+		})
+
+		It("writes the result of a synchronization", func() {
+			results := synchronizationResults{
+				resultsPerApiConfig: []synchronizationResultPerApiConfig{
+					{
+						apiConfig: ApiConfig{Endpoint: "ep1"},
+						successfullySynchronized: []SuccessfulSynchronizationResult{
+							{ItemName: "item1"},
+						},
+						resourceToRequestsResult: &ResourceToRequestsResult{},
+					},
+				},
+			}
+			testStartedAt := time.Now()
+			results.writeCommonStatus(3, pointers)
+			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful))
+			Expect(status.observedGeneration).To(Equal(int64(3)))
+			Expect(status.synchronizedAt.Time).To(BeTemporally(">=", testStartedAt))
+			Expect(status.validationIssues).To(BeNil())
+		})
+	})
+})
+
+var _ = Describe("Writing the synchronization result to an owned resource", Ordered, func() {
+	ctx := context.Background()
+	logger := logd.FromContext(ctx)
+	const clusterId = "cluster-id"
+	const resourceName = "status-sequence"
+
+	type statusSequenceTestConfig struct {
+		reconciler func() OwnedResourceReconciler
+		resource   func() client.Object
+	}
+
+	successfulSynchronization := synchronizationResults{
+		resultsPerApiConfig: []synchronizationResultPerApiConfig{
+			{
+				apiConfig: ApiConfig{Endpoint: ApiEndpointStandardizedTest, Dataset: DatasetCustomTest},
+				successfullySynchronized: []SuccessfulSynchronizationResult{
+					{ItemName: resourceName, Labels: Dash0ApiObjectLabels{Id: "id", Origin: "origin"}},
+				},
+				resourceToRequestsResult: &ResourceToRequestsResult{},
+			},
+		},
+	}
+
+	readStatus := func(resource client.Object) map[string]any {
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(resource), resource)).To(Succeed())
+		unstructuredResource, err := runtime.DefaultUnstructuredConverter.ToUnstructured(resource)
+		Expect(err).NotTo(HaveOccurred())
+		status, _, _ := unstructured.NestedMap(unstructuredResource, "status")
+		return status
+	}
+
+	BeforeAll(func() {
+		EnsureTestNamespaceExists(ctx, k8sClient)
+	})
+
+	DescribeTable("writes the result and the observed generation to the status",
+		func(testConfig statusSequenceTestConfig) {
+			reconciler := testConfig.reconciler()
+			resource := testConfig.resource()
+			Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, resource))).To(Succeed())
+			})
+
+			writeOwnedResourceStatus(ctx, reconciler, resource, successfulSynchronization, logger)
+			status := readStatus(resource)
+			Expect(status["synchronizationStatus"]).To(
+				Equal(string(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful)))
+			Expect(status["synchronizedAt"]).NotTo(BeNil())
+			Expect(status["synchronizationResults"]).To(HaveLen(1))
+			Expect(status["observedGeneration"]).To(Equal(resource.GetGeneration()))
+		},
+		Entry("generative AI evaluation", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler {
+				return NewGenerativeAiEvaluationReconciler(
+					k8sClient,
+					clusterId,
+					generativeAiEvaluationLeaderElectionAware,
+					testApiClientPool(),
+				)
+			},
+			resource: func() client.Object {
+				resource := createGenerativeAiEvaluationResource()
+				resource.Name = resourceName
+				return resource
+			},
+		}),
+		Entry("notification channel", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createNotificationChannelReconciler(clusterId) },
+			resource: func() client.Object {
+				return createNotificationChannelResource(TestNamespaceName, resourceName)
+			},
+		}),
+		Entry("sampling rule", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSamplingRuleReconciler(clusterId) },
+			resource:   func() client.Object { return createSamplingRuleResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("signal to metrics", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSignalToMetricsReconciler(clusterId) },
+			resource:   func() client.Object { return createSignalToMetricsResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("SLO", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler {
+				return NewSLOReconciler(k8sClient, clusterId, sloLeaderElectionAware, testApiClientPool())
+			},
+			resource: func() client.Object {
+				resource := createSLOResource()
+				resource.Name = resourceName
+				return resource
+			},
+		}),
+		Entry("spam filter", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSpamFilterReconciler(clusterId) },
+			resource:   func() client.Object { return createSpamFilterResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("synthetic check", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createSyntheticCheckReconciler(clusterId) },
+			resource:   func() client.Object { return createSyntheticCheckResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("team", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createTeamReconciler(clusterId) },
+			resource:   func() client.Object { return createTeamResource(TestNamespaceName, resourceName) },
+		}),
+		Entry("telemetry transformation rule", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler {
+				return NewTelemetryTransformationRuleReconciler(
+					k8sClient,
+					clusterId,
+					NewLeaderElectionAwareMock(true),
+					testApiClientPool(),
+				)
+			},
+			resource: func() client.Object {
+				resource := telemetryTransformationRuleSchemaFixture()
+				resource.GenerateName = ""
+				resource.Name = resourceName
+				return resource
+			},
+		}),
+		Entry("time series aggregation", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createTimeSeriesAggregationReconciler(clusterId) },
+			resource: func() client.Object {
+				return createTimeSeriesAggregationResource(TestNamespaceName, resourceName)
+			},
+		}),
+		Entry("view", statusSequenceTestConfig{
+			reconciler: func() OwnedResourceReconciler { return createViewReconciler(clusterId) },
+			resource:   func() client.Object { return createViewResource(TestNamespaceName, resourceName) },
+		}),
+	)
 })
 
 var _ = Describe("Converting API client errors", func() {

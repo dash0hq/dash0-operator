@@ -340,14 +340,20 @@ func mapToTelemetryTransformationRuleDefinition(resource map[string]any) (*dash0
 	return definition, nil
 }
 
-// WriteSynchronizationResultToSynchronizedResource records endpoint, dataset, identity, and API errors in status.
-func (r *TelemetryTransformationRuleReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context, synchronizedResource client.Object, results synchronizationResults, logger logd.Logger,
+// ApplySynchronizationResultToStatus records endpoint, dataset, identity, and API errors in the in-memory status.
+func (r *TelemetryTransformationRuleReconciler) ApplySynchronizationResultToStatus(
+	synchronizedResource client.Object, generation int64, results synchronizationResults,
 ) {
 	resource := synchronizedResource.(*dash0v1alpha1.Dash0TelemetryTransformationRule)
-	resource.Status.SynchronizationStatus = results.resourceSyncStatus()
-	resource.Status.SynchronizedAt = metav1.Now()
-	resource.Status.ValidationIssues = nil
+	results.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &resource.Status.SynchronizationStatus,
+			synchronizedAt:        &resource.Status.SynchronizedAt,
+			observedGeneration:    &resource.Status.ObservedGeneration,
+			validationIssues:      &resource.Status.ValidationIssues,
+		},
+	)
 	for _, issues := range results.validationIssues {
 		resource.Status.ValidationIssues = append(resource.Status.ValidationIssues, issues...)
 	}
@@ -368,9 +374,6 @@ func (r *TelemetryTransformationRuleReconciler) WriteSynchronizationResultToSync
 			entry.Dash0Origin = result.successfullySynchronized[0].Labels.Origin
 		}
 		resource.Status.SynchronizationResults = append(resource.Status.SynchronizationResults, entry)
-	}
-	if err := r.Status().Update(ctx, resource); err != nil {
-		logger.Error(err, "Failed to update telemetry transformation rule synchronization status.")
 	}
 }
 

@@ -1251,6 +1251,7 @@ func verifySLOSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(slo.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(slo.Status.ObservedGeneration).To(Equal(slo.Generation))
 			g.Expect(slo.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(slo.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			g.Expect(slo.Status.ValidationIssues).To(BeNil())
