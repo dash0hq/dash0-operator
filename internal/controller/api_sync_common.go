@@ -699,7 +699,8 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 // writeOwnedResourceStatus writes a synchronization result to the status of a resource owned by the operator. The
 // status of the same resource can be written by several reconciles at the same time. When the update fails with a
 // conflict, the resource is read again and the result is applied again on top of the current state of the resource,
-// unless a result of a newer generation of the resource has been written in the meantime. The observed generation
+// unless a result of a newer generation of the resource has been written in the meantime, or the resource has been
+// deleted and recreated under the same name. The observed generation
 // that is written is always the generation of the resource that has been reconciled.
 func writeOwnedResourceStatus(
 	ctx context.Context,
@@ -758,6 +759,18 @@ func applySynchronizationResultToCurrentState(
 			return nil
 		}
 		return err
+	}
+	if currentResource.GetUID() != ownedResource.GetUID() {
+		logger.Debug(
+			fmt.Sprintf(
+				"The %s %s/%s has been deleted and recreated, dropping the synchronization result of the deleted "+
+					"resource.",
+				reconciler.KindDisplayName(),
+				ownedResource.GetNamespace(),
+				ownedResource.GetName(),
+			),
+		)
+		return nil
 	}
 	observedGeneration, found, _ := unstructured.NestedInt64(statusOf(currentResource), "observedGeneration")
 	if found && observedGeneration > reconciledGeneration {

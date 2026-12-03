@@ -532,6 +532,7 @@ var _ = Describe("Writing the status of an owned resource after a conflict", fun
 	) (*ViewReconciler, *dash0v1alpha1.Dash0View, *int) {
 		statusUpdates := 0
 		view := createViewResource(TestNamespaceName, viewName)
+		view.UID = "uid-of-the-reconciled-view"
 		view.Generation = reconciledGeneration
 		view.Status.SynchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
 		view.Status.ObservedGeneration = reconciledGeneration - 1
@@ -643,6 +644,38 @@ var _ = Describe("Writing the status of an owned resource after a conflict", fun
 		Expect(*statusUpdates).To(Equal(1))
 		err := reconciler.Get(ctx, client.ObjectKey{Namespace: TestNamespaceName, Name: viewName}, viewAsRead)
 		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+	})
+
+	It("writes nothing when the resource has been deleted and recreated concurrently", func() {
+		reconciler, viewAsRead, statusUpdates := setUpConflict(
+			nil,
+			func(ctx context.Context, underlyingClient client.Client, view *dash0v1alpha1.Dash0View) error {
+				Expect(underlyingClient.Delete(ctx, view)).To(Succeed())
+				recreatedView := createViewResource(TestNamespaceName, viewName)
+				recreatedView.UID = "uid-of-the-recreated-view"
+				recreatedView.Generation = 1
+				Expect(underlyingClient.Create(ctx, recreatedView)).To(Succeed())
+				recreatedView.Status.SynchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
+				recreatedView.Status.ObservedGeneration = 1
+				recreatedView.Status.SynchronizationResults =
+					[]dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset{}
+				Expect(underlyingClient.Status().Update(ctx, recreatedView)).To(Succeed())
+				return apierrors.NewConflict(
+					schema.GroupResource{Group: "operator.dash0.com", Resource: "dash0views"},
+					view.Name,
+					errors.New("Precondition failed: UID in precondition does not match"),
+				)
+			},
+		)
+
+		writeOwnedResourceStatus(ctx, reconciler, viewAsRead, realResult, logger)
+
+		Expect(*statusUpdates).To(Equal(1))
+		view := readView(reconciler)
+		Expect(string(view.UID)).To(Equal("uid-of-the-recreated-view"))
+		Expect(view.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
+		Expect(view.Status.ObservedGeneration).To(Equal(int64(1)))
+		Expect(view.Status.SynchronizationResults).To(BeEmpty())
 	})
 
 	It("does not retry an update that fails for another reason than a conflict", func() {
