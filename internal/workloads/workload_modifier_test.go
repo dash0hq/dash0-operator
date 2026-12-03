@@ -95,6 +95,35 @@ func clusterInstrumentationConfigWithDisabledRuntimes(
 	)
 }
 
+// instrumentedPodMeta returns pod metadata of a workload that an operator version without env var ownership tracking
+// has instrumented, that is, the current values of env vars without an ownership entry might have been set by the
+// operator.
+func instrumentedPodMeta() *metav1.ObjectMeta {
+	return &metav1.ObjectMeta{Labels: map[string]string{util.InstrumentedLabelKey: "true"}}
+}
+
+func legacyEnvVarOwnership() envVarOwnership {
+	ownership, err := readEnvVarOwnership(instrumentedPodMeta())
+	Expect(err).ToNot(HaveOccurred())
+	return ownership
+}
+
+func ownedBy(original *string, applied string) *envVarOwnershipEntry {
+	return &envVarOwnershipEntry{Original: original, Applied: applied}
+}
+
+// ownershipEntryOf returns the entry of the dash0.com/env-var-ownership annotation for the given container and
+// environment variable, nil if there is none.
+func ownershipEntryOf(podMeta *metav1.ObjectMeta, containerName string, envVarName string) *envVarOwnershipEntry {
+	ownership, err := readEnvVarOwnership(podMeta)
+	Expect(err).ToNot(HaveOccurred())
+	entry, ok := ownership.entries[containerName][envVarName]
+	if !ok {
+		return nil
+	}
+	return &entry
+}
+
 var _ = Describe("Dash0 Workload Modification", func() {
 
 	ctx := context.Background()
@@ -932,7 +961,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					Expect(volume.Image.Reference).To(Equal(InitContainerImageTest))
 					Expect(podSpec.InitContainers).To(BeEmpty())
 					Expect(mounts[0].SubPath).To(Equal(imageVolumeSubPath))
-					Expect(podMeta.Annotations).To(BeEmpty())
+					Expect(podMeta.Annotations).ToNot(HaveKey(safeToEviceLocalVolumesAnnotationName))
 				} else {
 					Expect(volume.EmptyDir).NotTo(BeNil())
 					Expect(volume.Image).To(BeNil())
@@ -2273,7 +2302,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				nsConfig := DefaultNamespaceInstrumentationConfig
 				nsConfig.LogCollectionEnabled = testConfig.logCollectionEnabled
 				modifier := NewResourceModifier(clusterInstrumentationConfigWithInitContainer, nsConfig, testActor, logger)
-				modifier.addOtelLogsExporterEnvVar(container)
+				modifier.addOrUpdateOtelLogsExporterEnvVar(container, legacyEnvVarOwnership())
 
 				VerifyEnvVarsFromMap(
 					map[string]*EnvVarExpectation{envVarOtelLogsExporterName: testConfig.expectedEnvVar},
@@ -2336,7 +2365,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				nsConfig := DefaultNamespaceInstrumentationConfig
 				nsConfig.PreviousLogCollectionEnabled = testConfig.previousLogCollectionEnabled
 				modifier := NewResourceModifier(clusterInstrumentationConfigWithInitContainer, nsConfig, testActor, logger)
-				modifier.removeOtelLogsExporterEnvVar(container)
+				modifier.removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				VerifyEnvVarsFromMap(
 					map[string]*EnvVarExpectation{envVarOtelLogsExporterName: testConfig.expectedEnvVar},
@@ -2368,6 +2397,44 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				expectedEnvVar: &EnvVarExpectation{Value: "none"},
 			}),
 		)
+
+		It("should restore the user's OTEL_LOGS_EXPORTER when log collection is disabled", func() {
+			container := &corev1.Container{
+				Name: "app",
+				Env:  []corev1.EnvVar{{Name: envVarOtelLogsExporterName, Value: ""}},
+			}
+			podMeta := &metav1.ObjectMeta{}
+			namespaceInstrumentationConfig := DefaultNamespaceInstrumentationConfig
+			NewResourceModifier(
+				clusterInstrumentationConfigWithInitContainer,
+				namespaceInstrumentationConfig,
+				testActor,
+				logger,
+			).addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+			VerifyEnvVar(EnvVarExpectation{Value: envVarOtelLogsExporterNoneValue}, container.Env,
+				envVarOtelLogsExporterName, container.Name)
+			Expect(ownershipEntryOf(podMeta, container.Name, envVarOtelLogsExporterName)).
+				To(Equal(ownedBy(new(""), envVarOtelLogsExporterNoneValue)))
+
+			namespaceInstrumentationConfig.LogCollectionEnabled = false
+			Expect(otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(
+				podMeta,
+				[]corev1.Container{*container},
+				namespaceInstrumentationConfig,
+			)).To(BeTrue())
+			NewResourceModifier(
+				clusterInstrumentationConfigWithInitContainer,
+				namespaceInstrumentationConfig,
+				testActor,
+				logger,
+			).addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+			Expect(FindEnvVarByName(container.Env, envVarOtelLogsExporterName)).
+				To(Equal(&corev1.EnvVar{Name: envVarOtelLogsExporterName}))
+			Expect(ownershipEntryOf(podMeta, container.Name, envVarOtelLogsExporterName)).
+				To(Equal(ownedBy(new(""), "")))
+		})
 
 		type objectMetaResourceAttributesTest struct {
 			workloadLabels                  map[string]string
@@ -3700,12 +3767,15 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			return podMeta
 		}
 
-		verifyOwnershipAnnotation := func(podMeta *metav1.ObjectMeta, expectedAnnotation string) {
-			if expectedAnnotation == "" {
-				Expect(podMeta.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
-			} else {
-				Expect(podMeta.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(expectedAnnotation))
-			}
+		verifyAutoInstrumentationDisabledOwnership := func(
+			podMeta *metav1.ObjectMeta,
+			expectedEntry *envVarOwnershipEntry,
+		) {
+			Expect(ownershipEntryOf(
+				podMeta,
+				autoInstrumentationDisabledTestContainerName,
+				envVarOtelInjectorAutoInstrumentationDisabledName,
+			)).To(Equal(expectedEntry))
 		}
 
 		verifyAutoInstrumentationDisabledEnvVar := func(envVars []corev1.EnvVar, expectedValue *string) {
@@ -3725,7 +3795,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			disabledRuntimes                      []util.AutoInstrumentationRuntime
 			expectedPreInstrumentationCheckResult bool
 			expectedValue                         *string
-			expectedAnnotation                    string
+			expectedEntry                         *envVarOwnershipEntry
 		}
 
 		DescribeTable("should add the runtimes disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED",
@@ -3758,7 +3828,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				Expect(instrumentationIssues).To(BeEmpty())
 
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyOwnershipAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledOwnership(podMeta, testConfig.expectedEntry)
 
 				By("instrumenting the container again")
 				Expect(otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
@@ -3768,7 +3838,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				)).To(BeFalse())
 				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyOwnershipAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledOwnership(podMeta, testConfig.expectedEntry)
 			},
 			Entry("should not set the env var if no runtime is disabled", autoInstrumentationDisabledTest{
 				expectedPreInstrumentationCheckResult: false,
@@ -3777,12 +3847,13 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				existingValue:                         new("nodejs"),
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs"),
 			}),
 			Entry("should set the env var if a runtime is disabled", autoInstrumentationDisabledTest{
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    ownershipAnnotation(nil, "jvm"),
+				expectedEntry:                         ownedBy(nil, "jvm"),
 			}),
 			Entry("should list all disabled runtimes in alphabetical order", autoInstrumentationDisabledTest{
 				disabledRuntimes: []util.AutoInstrumentationRuntime{
@@ -3792,7 +3863,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("dotnet,jvm,nodejs"),
-				expectedAnnotation:                    ownershipAnnotation(nil, "dotnet,jvm,nodejs"),
+				expectedEntry:                         ownedBy(nil, "dotnet,jvm,nodejs"),
 			}),
 			Entry("should merge the disabled runtimes with the user's value", autoInstrumentationDisabledTest{
 				existingValue: new("nodejs"),
@@ -3802,33 +3873,35 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs,python,ruby"),
-				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "nodejs,python,ruby"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs,python,ruby"),
 			}),
 			Entry("should normalize whitespace and empty items when merging", autoInstrumentationDisabledTest{
 				existingValue:                         new(" nodejs , ,"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    ownershipAnnotation(new(" nodejs , ,"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new(" nodejs , ,"), "jvm,nodejs"),
 			}),
 			Entry("should merge with an empty user value", autoInstrumentationDisabledTest{
 				existingValue:                         new(""),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    ownershipAnnotation(new(""), "jvm"),
+				expectedEntry:                         ownedBy(new(""), "jvm"),
 			}),
 			Entry("should leave the user's value alone if it already lists the disabled runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs,jvm"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("nodejs,jvm"),
+				expectedEntry:                         ownedBy(new("nodejs,jvm"), "nodejs,jvm"),
 			}),
 			Entry("should leave the user's value alone if it disables all runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("*"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("*"),
+				expectedEntry:                         ownedBy(new("*"), "*"),
 			}),
 			Entry("should do nothing if the operator has already merged the disabled runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
@@ -3836,7 +3909,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
 			Entry("should merge the user's value with the new list when the disabled runtimes change", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
@@ -3844,13 +3917,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimePython},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs,python"),
-				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "nodejs,python"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs,python"),
 			}),
 			Entry("should restore the user's value when no runtime is disabled anymore", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
 				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs"),
 			}),
 			Entry("should remove the env var when no runtime is disabled anymore and the user had not set it", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm"),
@@ -3862,6 +3936,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				existingAnnotation:                    ownershipAnnotation(new(""), "jvm"),
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new(""),
+				expectedEntry:                         ownedBy(new(""), ""),
 			}),
 			Entry("should treat a value that differs from the applied value as the user's new value", autoInstrumentationDisabledTest{
 				existingValue:                         new("python"),
@@ -3869,14 +3944,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,python"),
-				expectedAnnotation:                    ownershipAnnotation(new("python"), "jvm,python"),
+				expectedEntry:                         ownedBy(new("python"), "jvm,python"),
 			}),
 			Entry("should set the env var again if the user has removed it", autoInstrumentationDisabledTest{
 				existingAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    ownershipAnnotation(nil, "jvm"),
+				expectedEntry:                         ownedBy(nil, "jvm"),
 			}),
 			Entry("should ignore an annotation that cannot be parsed", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs"),
@@ -3884,7 +3959,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    ownershipAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
 		)
 
@@ -3925,7 +4000,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			envVar := FindEnvVarByName(container.Env, envVarOtelInjectorAutoInstrumentationDisabledName)
 			Expect(envVar.Value).To(BeEmpty())
 			Expect(envVar.ValueFrom).To(Equal(valueFrom))
-			verifyOwnershipAnnotation(podMeta, "")
+			verifyAutoInstrumentationDisabledOwnership(podMeta, nil)
 		})
 
 		type revertAutoInstrumentationDisabledTest struct {
@@ -3951,7 +4026,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				workloadModifier.removeEnvironmentVariables(container, podMeta)
 
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyOwnershipAnnotation(podMeta, "")
+				Expect(podMeta.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
 			},
 			Entry("should remove the env var if the user had not set it", revertAutoInstrumentationDisabledTest{
 				existingValue:      new("jvm"),
@@ -4014,13 +4089,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				envVarOtelInjectorAutoInstrumentationDisabledName, "app")
 			VerifyEnvVar(EnvVarExpectation{Value: "jvm"}, containers[1].Env,
 				envVarOtelInjectorAutoInstrumentationDisabledName, "sidecar")
-			Expect(workload.Spec.Template.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(fmt.Sprintf(
-				`{
-					"app":{"%[1]s":{"original":"nodejs","applied":"jvm,nodejs"}},
-					"sidecar":{"%[1]s":{"original":null,"applied":"jvm"}}
-				}`,
-				envVarOtelInjectorAutoInstrumentationDisabledName,
-			)))
+			podMeta := &workload.Spec.Template.ObjectMeta
+			Expect(ownershipEntryOf(podMeta, "app", envVarOtelInjectorAutoInstrumentationDisabledName)).
+				To(Equal(ownedBy(new("nodejs"), "jvm,nodejs")))
+			Expect(ownershipEntryOf(podMeta, "sidecar", envVarOtelInjectorAutoInstrumentationDisabledName)).
+				To(Equal(ownedBy(nil, "jvm")))
+			ownership, err := readEnvVarOwnership(podMeta)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ownership.entries).To(HaveLen(2))
 			Expect(workload.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
 
 			Expect(modifier.RevertDeployment(workload).HasBeenModified).To(BeTrue())
@@ -4053,10 +4129,8 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				containerName := pod.Spec.Containers[0].Name
 				VerifyEnvVar(EnvVarExpectation{Value: expectedValue}, pod.Spec.Containers[0].Env,
 					envVarOtelInjectorAutoInstrumentationDisabledName, containerName)
-				Expect(pod.Annotations[envVarOwnershipAnnotationName]).To(MatchJSON(fmt.Sprintf(
-					`{"%s":{"%s":{"original":"nodejs","applied":"%s"}}}`,
-					containerName, envVarOtelInjectorAutoInstrumentationDisabledName, expectedValue,
-				)))
+				Expect(ownershipEntryOf(&pod.ObjectMeta, containerName, envVarOtelInjectorAutoInstrumentationDisabledName)).
+					To(Equal(ownedBy(new("nodejs"), expectedValue)))
 
 				Expect(modifier.RevertPod(pod).HasBeenModified).To(BeTrue())
 

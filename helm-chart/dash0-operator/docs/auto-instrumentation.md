@@ -583,7 +583,8 @@ Regardless of the instrumentation delivery:
 * Add a volume mount `dash0-instrumentation` to all containers of the pod
 * Add environment variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `LD_PRELOAD`, and several Dash0-specific variables prefixed with `DASH0_`) to all containers of the pod
 * Add the [OpenTelemetry injector](https://github.com/open-telemetry/opentelemetry-injector) (see below for details) as a startup hook (via the `LD_PRELOAD` environment variable) to all containers of the pod
-* If auto-instrumentation has been [disabled for a runtime in the whole cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster), add the runtime to the environment variable `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of all containers of the pod, and record the container's original value of this variable in the pod annotation `dash0.com/env-var-ownership`
+* If auto-instrumentation has been [disabled for a runtime in the whole cluster](#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster), add the runtime to the environment variable `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of all containers of the pod
+* Record the container's original values of the environment variables `OTEL_LOGS_EXPORTER` and `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` in the pod annotation `dash0.com/env-var-ownership`. When the operator removes the instrumentation from the workload, it restores these values, unless a value has been changed after the instrumentation; changed values are left as they are.
 * Add the following labels to the workload metadata:
     * `dash0.com/instrumented`: `true` or `false` depending on whether the workload has been successfully instrumented or not
     * `dash0.com/operator-image`: the fully qualified name of the Dash0 operator image that has instrumented this workload
