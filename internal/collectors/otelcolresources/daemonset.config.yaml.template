@@ -901,6 +901,47 @@ processors:
       - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
   {{- end }}
 
+  {{- if .ProfilingEnabled }}
+  # Derive service attributes for profiles from the Kubernetes labels, in the same way as for logs from the file_log
+  # receiver (see transform/logs/filelog_service_attributes). Attributes that the profiler already found in the process
+  # environment are kept. For pods instrumented by the operator, service.namespace and service.version are also derived
+  # when service.name is set, since the instrumentation webhook does the same for traces, metrics and logs of the
+  # workload. The injector adds them at process start, so the profiler does not see them in the process environment.
+  transform/profiles/service_attributes:
+    error_mode: ignore
+    profile_statements:
+    - context: resource
+      statements:
+      - set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
+  {{- end }}
+
+  {{- if .EbpfProfilerEnabled }}
+  # Derive service attributes for the traces, metrics and logs of the eBPF profiler (e.g. GPU metrics, NVTX spans and
+  # logs) from the Kubernetes labels of the workload pod, in the same way as for profiles.
+  transform/ebpf_profiler/service_attributes:
+    error_mode: ignore
+    trace_statements:
+    - context: resource
+      statements:
+      - set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
+    metric_statements:
+    - context: resource
+      statements:
+      - set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
+    log_statements:
+    - context: resource
+      statements:
+      - set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")
+      - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
+  {{- end }}
+
   # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. The
   # k8s_attributes processor only adds k8s.cluster.uid on pod-scoped telemetry, see
   # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49717. Since all telemetry collected here
@@ -1197,6 +1238,9 @@ service:
         {{- end }}
         - resource_detection
         - {{ $podAssociation }}
+        {{- if eq $pipeline "ebpf-profiler" }}
+        - transform/ebpf_profiler/service_attributes
+        {{- end }}
         - transform/cluster_and_operator_attributes
         {{- if .CustomFilters.HasTraceFilters }}
         - filter/traces/custom_telemetry_filter
@@ -1331,6 +1375,9 @@ service:
         {{- end }}
         - resource_detection
         - {{ $podAssociation }}
+        {{- if eq $pipeline "ebpf-profiler" }}
+        - transform/ebpf_profiler/service_attributes
+        {{- end }}
         - transform/cluster_and_operator_attributes
         {{- if .NamespaceOttlFilter }}
         - filter/metrics/only_monitored_namespaces
@@ -1474,6 +1521,9 @@ service:
         {{- end }}
         - resource_detection
         - {{ $podAssociation }}
+        {{- if eq $pipeline "ebpf-profiler" }}
+        - transform/ebpf_profiler/service_attributes
+        {{- end }}
         {{- if .NamespacesWithLogCollection }}
         - transform/logs/filelog_service_attributes
         {{- end }}
@@ -1585,6 +1635,7 @@ service:
         - memory_limiter
         - resource_detection
         - k8s_attributes/profiles
+        - transform/profiles/service_attributes
         - transform/cluster_and_operator_attributes
         {{- if .NamespaceOttlFilter }}
         - filter/profiles/only_monitored_namespaces
