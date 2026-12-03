@@ -5,8 +5,11 @@ package workloads
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -106,6 +109,12 @@ func legacyEnvVarOwnership() envVarOwnership {
 	ownership, err := readEnvVarOwnership(instrumentedPodMeta())
 	Expect(err).ToNot(HaveOccurred())
 	return ownership
+}
+
+func withOverrides[V any](base map[string]V, overrides map[string]V) map[string]V {
+	result := maps.Clone(base)
+	maps.Copy(result, overrides)
+	return result
 }
 
 func ownedBy(original *string, applied string) *envVarOwnershipEntry {
@@ -4165,6 +4174,378 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				"dotnet,nodejs",
 			),
 		)
+
+		const ownedEnvVarsTestContainerName = "app"
+		ownedEnvVarNames := []string{
+			envVarLdPreloadName,
+			envVarOtelExporterOtlpEndpointName,
+			envVarOtelExporterOtlpProtocolName,
+			envVarOtelLogsExporterName,
+			util.OtelPropagatorsEnvVarName,
+		}
+		value := func(v string) *EnvVarExpectation {
+			return &EnvVarExpectation{Value: v}
+		}
+		withValueFrom := func(name string) corev1.EnvVar {
+			return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+			}}
+		}
+		verifyOwnedEnvVar := func(expectation *EnvVarExpectation, container *corev1.Container, envVarName string) {
+			if expectation != nil && expectation.Value == "" && expectation.ValueFrom == "" {
+				envVar := FindEnvVarByName(container.Env, envVarName)
+				Expect(envVar).ToNot(BeNil(), envVarName)
+				Expect(*envVar).To(Equal(corev1.EnvVar{Name: envVarName}))
+				return
+			}
+			VerifyEnvVarOrUnset(expectation, container.Env, envVarName, container.Name)
+		}
+		operatorValues := map[string]*EnvVarExpectation{
+			envVarLdPreloadName:                value(envVarLdPreloadValue),
+			envVarOtelExporterOtlpEndpointName: value(OTelCollectorNodeLocalBaseUrlTest),
+			envVarOtelExporterOtlpProtocolName: value(common.ProtocolHttpProtobuf),
+			envVarOtelLogsExporterName:         value(envVarOtelLogsExporterNoneValue),
+		}
+		operatorEntries := map[string]*envVarOwnershipEntry{
+			envVarLdPreloadName:                ownedBy(nil, envVarLdPreloadValue),
+			envVarOtelExporterOtlpEndpointName: ownedBy(nil, OTelCollectorNodeLocalBaseUrlTest),
+			envVarOtelExporterOtlpProtocolName: ownedBy(nil, common.ProtocolHttpProtobuf),
+			envVarOtelLogsExporterName:         ownedBy(nil, envVarOtelLogsExporterNoneValue),
+		}
+
+		type ownedEnvVarsTest struct {
+			instrumentedBefore                    bool
+			envVars                               []corev1.EnvVar
+			existingEntries                       map[string]*envVarOwnershipEntry
+			clusterInstrumentationConfig          *util.ClusterInstrumentationConfig
+			namespaceInstrumentationConfig        *dash0v1beta1.NamespaceInstrumentationConfig
+			expectedEnvVars                       map[string]*EnvVarExpectation
+			expectedEntries                       map[string]*envVarOwnershipEntry
+			envVarsChangedByUser                  []corev1.EnvVar
+			expectedEnvVarsAfterUninstrumentation map[string]*EnvVarExpectation
+		}
+
+		DescribeTable("should track the ownership of the env vars the operator sets",
+			func(testConfig ownedEnvVarsTest) {
+				container := &corev1.Container{Name: ownedEnvVarsTestContainerName, Env: testConfig.envVars}
+				podMeta := &metav1.ObjectMeta{}
+				if testConfig.instrumentedBefore {
+					podMeta = instrumentedPodMeta()
+				}
+				if testConfig.existingEntries != nil {
+					annotation, err := json.Marshal(
+						map[string]map[string]*envVarOwnershipEntry{ownedEnvVarsTestContainerName: testConfig.existingEntries},
+					)
+					Expect(err).ToNot(HaveOccurred())
+					podMeta.Annotations = map[string]string{envVarOwnershipAnnotationName: string(annotation)}
+				}
+				clusterInstrumentationConfig := clusterInstrumentationConfigWithInitContainer
+				if testConfig.clusterInstrumentationConfig != nil {
+					clusterInstrumentationConfig = testConfig.clusterInstrumentationConfig
+				}
+				namespaceInstrumentationConfig := DefaultNamespaceInstrumentationConfig
+				if testConfig.namespaceInstrumentationConfig != nil {
+					namespaceInstrumentationConfig = *testConfig.namespaceInstrumentationConfig
+				}
+				modifier := NewResourceModifier(
+					clusterInstrumentationConfig,
+					namespaceInstrumentationConfig,
+					testActor,
+					logger,
+				)
+
+				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+				for _, envVarName := range ownedEnvVarNames {
+					verifyOwnedEnvVar(testConfig.expectedEnvVars[envVarName], container, envVarName)
+					Expect(ownershipEntryOf(podMeta, container.Name, envVarName)).To(
+						Equal(testConfig.expectedEntries[envVarName]),
+						envVarName,
+					)
+				}
+				containers := []corev1.Container{*container}
+				Expect(otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, clusterInstrumentationConfig,
+				)).To(BeFalse())
+				Expect(otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, namespaceInstrumentationConfig,
+				)).To(BeFalse())
+				Expect(otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, namespaceInstrumentationConfig,
+				)).To(BeFalse())
+
+				By("uninstrumenting the container")
+				for _, envVar := range testConfig.envVarsChangedByUser {
+					setEnvironmentVariableValue(container, envVar.Name, envVar.Value)
+				}
+				podMeta.Labels = instrumentedPodMeta().Labels
+				modifier.removeEnvironmentVariables(container, podMeta)
+
+				for _, envVarName := range ownedEnvVarNames {
+					verifyOwnedEnvVar(testConfig.expectedEnvVarsAfterUninstrumentation[envVarName], container, envVarName)
+				}
+				Expect(podMeta.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+			},
+			Entry("should set the env vars and remove them on uninstrumentation", ownedEnvVarsTest{
+				expectedEnvVars: operatorValues,
+				expectedEntries: operatorEntries,
+			}),
+			Entry("should add to the user's values and restore them exactly on uninstrumentation", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarLdPreloadName, Value: "one.so:two.so"},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value(envVarLdPreloadValue + " one.so:two.so"),
+					envVarOtelLogsExporterName:     value("otlp"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarLdPreloadName:            ownedBy(new("one.so:two.so"), envVarLdPreloadValue+" one.so:two.so"),
+					envVarOtelLogsExporterName:     ownedBy(new("otlp"), "otlp"),
+					util.OtelPropagatorsEnvVarName: ownedBy(new("b3"), "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value("one.so:two.so"),
+					envVarOtelLogsExporterName:     value("otlp"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				},
+			}),
+			Entry("should keep user values that equal the values the operator would set", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorNodeLocalBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("tracecontext"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: map[string]*envVarOwnershipEntry{
+					envVarLdPreloadName: ownedBy(nil, envVarLdPreloadValue),
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new(OTelCollectorNodeLocalBaseUrlTest),
+						OTelCollectorNodeLocalBaseUrlTest,
+					),
+					envVarOtelExporterOtlpProtocolName: ownedBy(
+						new(common.ProtocolHttpProtobuf),
+						common.ProtocolHttpProtobuf,
+					),
+					envVarOtelLogsExporterName: ownedBy(
+						new(envVarOtelLogsExporterNoneValue),
+						envVarOtelLogsExporterNoneValue,
+					),
+					util.OtelPropagatorsEnvVarName: ownedBy(new("tracecontext"), "tracecontext"),
+				},
+				expectedEnvVarsAfterUninstrumentation: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            nil,
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+			}),
+			Entry("should set OTEL_EXPORTER_OTLP_* if the user's endpoint is one of the operator's collector URLs and restore it on uninstrumentation", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorServiceBaseUrlTest},
+				},
+				expectedEnvVars: operatorValues,
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new(OTelCollectorServiceBaseUrlTest),
+						OTelCollectorNodeLocalBaseUrlTest,
+					),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value(OTelCollectorServiceBaseUrlTest),
+				},
+			}),
+			Entry("should update the values the operator has set when the configuration changes", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorNodeLocalBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				existingEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "tracecontext"),
+				}),
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithServiceUrl,
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					TraceContextPropagators: new("b3"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value(OTelCollectorServiceBaseUrlTest),
+					envVarOtelLogsExporterName:         nil,
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(nil, OTelCollectorServiceBaseUrlTest),
+					envVarOtelLogsExporterName:         nil,
+					util.OtelPropagatorsEnvVarName:     ownedBy(nil, "b3"),
+				}),
+			}),
+			Entry("should leave values alone that the user has changed after the instrumentation", ownedEnvVarsTest{
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "tracecontext"),
+				}),
+				envVarsChangedByUser: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: "http://my-collector:4318"},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4318"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolHttpProtobuf),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				},
+			}),
+			Entry("should restore an empty user value", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelLogsExporterName, Value: ""},
+					{Name: util.OtelPropagatorsEnvVarName, Value: " "},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarOtelLogsExporterName:     ownedBy(new(""), envVarOtelLogsExporterNoneValue),
+					util.OtelPropagatorsEnvVarName: ownedBy(new(" "), "tracecontext"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelLogsExporterName:     {},
+					util.OtelPropagatorsEnvVarName: value(" "),
+				},
+			}),
+			Entry("should derive the user's values of a workload instrumented without ownership tracking", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue + " one.so"},
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorServiceBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("b3"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value(envVarLdPreloadValue + " one.so"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarLdPreloadName: ownedBy(
+						new(envVarLdPreloadValue+" one.so"),
+						envVarLdPreloadValue+" one.so",
+					),
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName: value("one.so"),
+				},
+			}),
+			Entry("should keep the user's values of a workload instrumented without ownership tracking", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: "http://my-collector:4317"},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolGrpc},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("tracecontext"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4317"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*envVarOwnershipEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new("http://my-collector:4317"),
+						"http://my-collector:4317",
+					),
+					envVarOtelExporterOtlpProtocolName: ownedBy(new(common.ProtocolGrpc), common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         ownedBy(new("otlp"), "otlp"),
+					util.OtelPropagatorsEnvVarName:     ownedBy(new("b3"), "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4317"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				},
+			}),
+			Entry("should not track env vars that use ValueFrom", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					withValueFrom(envVarLdPreloadName),
+					withValueFrom(envVarOtelExporterOtlpEndpointName),
+					withValueFrom(envVarOtelLogsExporterName),
+					withValueFrom(util.OtelPropagatorsEnvVarName),
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:                {ValueFrom: "metadata.name"},
+					envVarOtelExporterOtlpEndpointName: {ValueFrom: "metadata.name"},
+					envVarOtelLogsExporterName:         {ValueFrom: "metadata.name"},
+					util.OtelPropagatorsEnvVarName:     {ValueFrom: "metadata.name"},
+				},
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:                {ValueFrom: "metadata.name"},
+					envVarOtelExporterOtlpEndpointName: {ValueFrom: "metadata.name"},
+					envVarOtelLogsExporterName:         {ValueFrom: "metadata.name"},
+					util.OtelPropagatorsEnvVarName:     {ValueFrom: "metadata.name"},
+				},
+			}),
+		)
+
+		It("should restore the user's env vars when uninstrumenting a deployment", func() {
+			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
+			workload.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{
+				{Name: envVarLdPreloadName, Value: "one.so:two.so"},
+				{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+			}
+			userEnvVars := slices.Clone(workload.Spec.Template.Spec.Containers[0].Env)
+
+			Expect(workloadModifierInitCnt.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
+			Expect(workload.Spec.Template.Annotations).To(HaveKey(envVarOwnershipAnnotationName))
+
+			Expect(workloadModifierInitCnt.RevertDeployment(workload).HasBeenModified).To(BeTrue())
+			Expect(workload.Spec.Template.Spec.Containers[0].Env).To(Equal(userEnvVars))
+			Expect(workload.Spec.Template.Annotations).ToNot(HaveKey(envVarOwnershipAnnotationName))
+		})
 
 		DescribeTable("migrate the legacy Dash0 injector log level",
 			func(testConfig envVarModificationTest) {
