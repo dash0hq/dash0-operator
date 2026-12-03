@@ -1439,10 +1439,10 @@ Deleting a dataset in Dash0 is a soft delete:
 The operator adds a finalizer to each dataset resource.
 Kubernetes removes a deleted dataset resource only after the operator has deleted the dataset in Dash0.
 If the delete fails with a server error (5xx), with rate limiting (429) or because the Dash0 API is not reachable, the
-operator retries it and the resource stays in the cluster until the delete succeeds.
-If the delete fails with any other error, for example because the token is invalid, retrying would not help.
-The operator then removes the finalizer, so the deletion of the resource or its namespace is not blocked, and the
-dataset stays in Dash0.
+operator retries it for up to 10 minutes after the resource was deleted, and the resource stays in the cluster.
+If the delete still fails after 10 minutes, or fails with any other error, for example because the token is invalid,
+the operator removes the finalizer, so the deletion of the resource or its namespace is not blocked, and the dataset
+stays in Dash0.
 
 If there is no Dash0 API endpoint and token for the namespace when the resource is deleted, the operator cannot delete
 the dataset either, and removes the finalizer in the same way.
