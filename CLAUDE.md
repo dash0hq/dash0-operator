@@ -47,15 +47,19 @@ You may use implementation comments to explain non-obvious aspects, but keep it 
 
 Use the current year in the license header comment when adding new files.
 Do not update the copyright year when editing files.
-Use lines of 120 characters when formatting files with line breaks.
+Use lines of 120 characters when formatting files with line breaks, except for markdown files.
 Use 120 characters per line when formatting comments in Go code.
+Markdown files have one sentence per line: every sentence starts on a new line, and a sentence is never broken across lines, no matter how long it is.
+Do not reflow markdown by hand: after creating or editing a markdown file, run `test-resources/bin/markdown-reflow.sh <file>`, which reflows it with rumdl (configured in `.rumdl.toml`).
+In Claude Code, the hook in `.claude/settings.json` runs the script automatically after every edit of a markdown file, so the file can differ from what you wrote; read it again before editing it further.
+Files in the `exclude` list of `.rumdl.toml` have not been converted yet; the script leaves them unchanged, do not convert them as part of an unrelated change.
 
 ## Make Commands
 
 Build, lint and test tasks in this repository are performed via the Makefile in the root of the repository.
 
 - make build: build the Go code
-- make lint: run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows).
+- make lint: run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown).
 - make test: run all unit tests (Go, Helm chart unit tests)
     - To only run the Go unit tests, run `make go-unit-tests`.
     - To only run the Helm chart unit tests, run `make helm-unit-tests`.
@@ -69,6 +73,7 @@ After changing Go code, run `make golangci-lint`.
 After changing the Helm chart, run `make helm-chart-lint`.
 After changing or creating bash scripts, run `make shellcheck-lint` to verify they have no issues.
 After changing GitHub Actions workflows, composite actions or `.github/dependabot.yml`, run `make jactionlint`.
+After creating or changing markdown files, run `make markdown-lint`.
 After changing the Helm chart, `config/manifests`, `config/samples`, `config/scorecard`, `olm/` (except `olm/docs`),
 `PROJECT`, the CRDs or the OLM settings in the Makefile (`OPERATOR_SDK_VERSION`, `OLM_COMMITTED_BUNDLE_*`), run
 `make olm-bundle` to regenerate the committed OLM bundle in `bundle/`; `make olm-bundle-check` fails otherwise.
