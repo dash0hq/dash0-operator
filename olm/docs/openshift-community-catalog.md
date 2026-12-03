@@ -40,7 +40,8 @@ community catalog as well, except for the differences described here.
 
 The web console proposes to install the operator into the namespace `openshift-operators`, which OpenShift provides for
 the operators of all vendors.
-Install the Dash0 operator into a namespace of its own instead, as on other clusters.
+Do not use `openshift-operators`, and install the Dash0 operator into a namespace of its own instead, as on other
+clusters.
 The operator runs its OpenTelemetry collectors in this namespace, the secret with the Dash0 authorization token is
 created in this namespace, and the update approval "Manual" applies to all operators of a namespace.
 This guide uses the namespace `dash0-system`.
@@ -57,7 +58,7 @@ oc label namespace dash0-system pod-security.kubernetes.io/enforce=privileged --
 
 1. Open "Ecosystem → Software Catalog" in the web console ("Operators → OperatorHub" in OpenShift 4.19 and earlier).
 2. Type `Dash0` into the "Filter by keyword" box and select "Dash0 Operator".
-   The console shows a notice that Red Hat does not certify community operators. Confirm it to continue.
+   The console shows a notice that Red Hat does not certify community operators.
 3. Click "Install".
 4. On the page "Install Operator", set the following:
    * "Update channel": `stable-v0`, the default.
