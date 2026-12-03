@@ -253,7 +253,7 @@ func InstrumentationIsUpToDate(
 	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
 		return false
 	}
-	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
+	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(podMeta, containers, namespaceInstrumentationConfig) {
 		return false
 	}
 	if otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(containers) {
@@ -696,7 +696,7 @@ func (m *ResourceModifier) addEnvironmentVariables(
 			ownership,
 			instrumentationIssues,
 		)
-		m.addOTelPropagatorsEnvVar(container)
+		m.addOrUpdateOTelPropagatorsEnvVar(container, ownership)
 	})
 
 	m.addOtelJavaagentConfigurationFileEnvVar(container)
@@ -1148,113 +1148,68 @@ func (m *ResourceModifier) addOrAppendToLdPreloadEnvVar(
 	return instrumentationIssues
 }
 
-func (m *ResourceModifier) addOTelPropagatorsEnvVar(container *corev1.Container) {
-	if otelPropagatorsCanBeUpdatedForContainer(container, m.namespaceInstrumentationConfig) {
-		if pointers.IsEmpty(m.namespaceInstrumentationConfig.TraceContextPropagators) {
-			removeEnvironmentVariable(container, util.OtelPropagatorsEnvVarName)
-		} else {
-			addOrReplaceEnvironmentVariable(
-				container,
-				corev1.EnvVar{
-					Name:  util.OtelPropagatorsEnvVarName,
-					Value: strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators),
-				},
-			)
-		}
+func (m *ResourceModifier) addOrUpdateOTelPropagatorsEnvVar(container *corev1.Container, ownership envVarOwnership) {
+	userValue, desiredValue, ok := otelPropagatorsValues(ownership, container, m.namespaceInstrumentationConfig)
+	if !ok {
+		ownership.remove(container.Name, util.OtelPropagatorsEnvVarName)
+		return
 	}
+	ownership.apply(container, util.OtelPropagatorsEnvVarName, userValue, desiredValue)
 }
 
-func otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(containers []corev1.Container, namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig) bool {
-	for _, container := range containers {
-		if otelPropagatorsCanBeUpdatedForContainer(new(container), namespaceInstrumentationConfig) {
-			return true
-		}
-	}
-	return false
+func otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
+	containers []corev1.Container,
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) bool {
+	ownership, _ := readEnvVarOwnership(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		_, desiredValue, ok := otelPropagatorsValues(ownership, &container, namespaceInstrumentationConfig)
+		return ok && envVarDiffersFrom(&container, util.OtelPropagatorsEnvVarName, desiredValue)
+	})
 }
 
-func otelPropagatorsCanBeUpdatedForContainer(container *corev1.Container, namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig) bool {
-	envVarOnContainer := util.GetEnvVar(container, util.OtelPropagatorsEnvVarName)
-
-	if envVarOnContainer != nil && envVarOnContainer.ValueFrom != nil {
-		// The environment variable OTEL_PROPAGATORS is set via ValueFrom, it was not set by the Dash0 operator, and
-		// the operator is not supposed to change it, no matter what the monitoring resource specifies.
-		return false
+// otelPropagatorsValues returns the user's value and the desired value of OTEL_PROPAGATORS. The user's value takes
+// precedence over spec.instrumentWorkloads.traceContext.propagators of the monitoring resource. It returns false if
+// the variable uses ValueFrom.
+func otelPropagatorsValues(
+	ownership envVarOwnership,
+	container *corev1.Container,
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) (*string, *string, bool) {
+	if usesValueFrom(container, util.OtelPropagatorsEnvVarName) {
+		return nil, nil, false
 	}
+	userValue := ownership.userValue(
+		container,
+		util.OtelPropagatorsEnvVarName,
+		legacyOtelPropagatorsUserValue(namespaceInstrumentationConfig),
+	)
+	if pointers.IsEmpty(userValue) && !pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
+		return userValue, ptr.To(strings.TrimSpace(*namespaceInstrumentationConfig.TraceContextPropagators)), true
+	}
+	return userValue, userValue, true
+}
 
-	if pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
-		// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set. We might need
-		// to remove the environment variable OTEL_PROPAGATORS from the container, but only if there is such an
-		// environment variable, and it has been set by the operator.
-
-		if util.IsEnvVarUnsetOrEmpty(envVarOnContainer) {
-			// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set, and the
-			// container does not have the environment variable OTEL_PROPAGATORS set, hence nothing needs to be changed.
-			return false
-		} else {
-			// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set, but the
-			// container has the environment variable OTEL_PROPAGATORS set. If it has been set by the operator, we
-			// need to remove it, otherwise we leave it as is. To determine whether it has been set by the operator,
-			// we compare the current env var value against the previous requested setting in the monitoring resource.
-			if pointers.IsEmpty(namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-				// There is no previous trace context propagators setting, apparently the env var has not been set by
-				// the operator, do nothing.
-				return false
-			}
-			if envVarOnContainer != nil &&
-				strings.TrimSpace(envVarOnContainer.Value) == strings.TrimSpace(*namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-				// There previous trace context propagators setting matches the current env var value, apparently the
-				// env var has been set by the operator, remove it.
-				return true
-			} else {
-				// There previous trace context propagators setting exists, but it does not match the current env var
-				// value, apparently the env var has not been set by the operator, so we do not remove it.
-				return false
+// legacyOtelPropagatorsUserValue assumes that the operator has set OTEL_PROPAGATORS if its value matches the current
+// or the previous spec.instrumentWorkloads.traceContext.propagators setting of the monitoring resource.
+func legacyOtelPropagatorsUserValue(
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) legacyUserValueFunc {
+	return func(currentValue *string) *string {
+		if pointers.IsEmpty(currentValue) {
+			return currentValue
+		}
+		for _, operatorValue := range []*string{
+			namespaceInstrumentationConfig.TraceContextPropagators,
+			namespaceInstrumentationConfig.PreviousTraceContextPropagators,
+		} {
+			if !pointers.IsEmpty(operatorValue) &&
+				strings.TrimSpace(*currentValue) == strings.TrimSpace(*operatorValue) {
+				return nil
 			}
 		}
-	} // if pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
-
-	// The monitoring resource does have a spec.instrumentWorkloads.traceContext.propagators value. We might need
-	// to add or update the environment variable OTEL_PROPAGATORS from the container
-
-	if util.IsEnvVarUnsetOrEmpty(envVarOnContainer) {
-		// The container currently does not have the OTEL_PROPAGATORS environment variable set. It is safe to add it,
-		// as there is no risk of us overwriting an environment variable that was set by the user directly on the pod
-		// spec.
-		return true
-	} else {
-		currentEnvVarValue := (*envVarOnContainer).Value
-		desiredValueFromMonitoringResource := *namespaceInstrumentationConfig.TraceContextPropagators
-
-		if strings.TrimSpace(currentEnvVarValue) == strings.TrimSpace(desiredValueFromMonitoringResource) {
-			// The environment variable is already up to date, no change is required.
-			return false
-		}
-
-		// The container already has the OTEL_PROPAGATORS environment variable, and it has a different value then
-		// requested in the monitoring resource. We can only change the value safely if the current value has been set
-		// by the operator, which we can determine by checking the previous requested setting in the monitoring
-		// resource's status.
-
-		if pointers.IsEmpty(namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-			// There is no previous trace context propagators setting, apparently the env var has not been set by
-			// the operator, do nothing.
-			return false
-		}
-
-		// The monitoring resource does have a spec.instrumentWorkloads.traceContext.propagators value, but the
-		// container already has this environment variable set. We only overwrite the current env var if its value
-		// matches the previous requested setting in the monitoring resource, which indicates the current env var has
-		// been set by the operator.
-		if strings.TrimSpace(envVarOnContainer.Value) == strings.TrimSpace(*namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-			// The previous trace context propagators setting matches the current env var value, apparently the current
-			// env var has been set by the operator, update it with the new value from the monitoring resource.
-			return true
-		} else {
-			// The previous trace context propagators setting does not match the current env var value, hence the env
-			// var has not been set by the operator, do nothing.
-			return false
-		}
+		return currentValue
 	}
 }
 
@@ -1816,13 +1771,17 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 		ownership.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName, nil)
 		ownership.revert(
 			container,
+			util.OtelPropagatorsEnvVarName,
+			legacyOtelPropagatorsUserValue(m.namespaceInstrumentationConfig),
+		)
+		ownership.revert(
+			container,
 			envVarOtelLogsExporterName,
 			legacyOtelLogsExporterUserValue(m.namespaceInstrumentationConfig),
 		)
 	})
 
 	m.removeOtelExporterOtlpEnvVarsIfSetByOperator(container)
-	m.removeOtelPropagatorsIfCurrentValueMatchesConfig(container)
 	m.removeOtelJavaagentConfigurationFileIfSetByOperator(container)
 	m.removeCaptureSqlQueryParametersIfCurrentValueMatchesConfig(container)
 
@@ -1896,25 +1855,6 @@ func (m *ResourceModifier) removeOtelExporterOtlpEnvVarsIfSetByOperator(containe
 
 	removeEnvironmentVariable(container, envVarOtelExporterOtlpEndpointName)
 	removeEnvironmentVariable(container, envVarOtelExporterOtlpProtocolName)
-}
-
-func (m *ResourceModifier) removeOtelPropagatorsIfCurrentValueMatchesConfig(container *corev1.Container) {
-	if m.namespaceInstrumentationConfig.TraceContextPropagators != nil &&
-		strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators) != "" {
-		idx := findEnvVarIdx(container, util.OtelPropagatorsEnvVarName)
-		if idx < 0 {
-			// env var is not set, nothing to do
-			return
-		}
-		existingEnvVar := container.Env[idx]
-		if existingEnvVar.ValueFrom != nil {
-			// if OTEL_PROPAGATORS is set via ValueFrom, it hasn't been set by us, leave it alone
-			return
-		}
-		if strings.TrimSpace(existingEnvVar.Value) == strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators) {
-			removeEnvironmentVariable(container, util.OtelPropagatorsEnvVarName)
-		}
-	}
 }
 
 func (m *ResourceModifier) removeOtelJavaagentConfigurationFileIfSetByOperator(container *corev1.Container) {
