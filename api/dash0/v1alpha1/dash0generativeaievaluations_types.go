@@ -103,7 +103,7 @@ type Dash0GenerativeAiEvaluationSampling struct {
 
 // Dash0GenerativeAiEvaluationJudge configures the model and the prompts that score a span.
 type Dash0GenerativeAiEvaluationJudge struct {
-	// The model class of the judge: light (fast, low-cost) or standard (balanced quality and cost).
+	// The model class of the judge: light (fast, low-cost). The value standard is deprecated.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Enum=light;standard
 	Model string `json:"model"`

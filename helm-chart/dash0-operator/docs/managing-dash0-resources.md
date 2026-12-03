@@ -974,7 +974,7 @@ spec:
   Kubernetes rejects an eval without it.
   All filters must match.
 * `spec.sample.rate` is the share of the matching traces that is judged, between 0 and 1.
-* `spec.judge.model` is `light` (fast, low-cost) or `standard` (balanced quality and cost).
+* `spec.judge.model` is `light` (fast, low-cost). The value `standard` is deprecated.
 * In `spec.judge.userPrompt`, an attribute key in double curly braces (like `{{ gen_ai.input.messages }}`) is replaced
   with the value of that span or resource attribute.
   A span is skipped when a referenced attribute is missing or empty, unless `spec.judge.allowPartialPrompt` is `true`.
