@@ -85,6 +85,9 @@ func readEnvVarOwnership(podMeta *metav1.ObjectMeta) (envVarOwnership, error) {
 		ownership.entries = envVarOwnershipEntries{}
 		return ownership, err
 	}
+	if ownership.entries == nil {
+		ownership.entries = envVarOwnershipEntries{}
+	}
 	return ownership, nil
 }
 

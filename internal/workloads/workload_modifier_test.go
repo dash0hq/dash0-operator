@@ -3997,6 +3997,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				expectedValue:                         new("jvm,nodejs"),
 				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
+			Entry("should treat a null annotation as empty", autoInstrumentationDisabledTest{
+				existingValue:                         new("nodejs"),
+				existingAnnotation:                    "null",
+				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
+				expectedPreInstrumentationCheckResult: true,
+				expectedValue:                         new("jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
+			}),
 		)
 
 		It("should leave OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED alone and report an issue if it uses ValueFrom", func() {
