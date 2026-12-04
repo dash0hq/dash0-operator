@@ -88,6 +88,8 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 # is resolved from PyPI instead. The dash0-opentelemetry package pins the full instrumentation set as regular
 # dependencies, so we do not need to install any additional packages on top. Keep this list in sync with the musl stage
 # below.
+# The [pinned] extra pins the support libraries the distribution shares with applications (wrapt, packaging and the
+# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on.
 # sitecustomize.py checks the application's packages against the all-dependencies.txt next to it. The distribution ships
 # that manifest with the version ranges its injected tree supports, so it is copied along with sitecustomize.py.
 RUN pip install --quiet --root-user-action ignore --target . \
@@ -96,7 +98,7 @@ RUN pip install --quiet --root-user-action ignore --target . \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry && \
+  '/tmp/dash0-python-distribution/packages/dash0-opentelemetry[pinned]' && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
@@ -112,7 +114,7 @@ RUN pip install --quiet --root-user-action ignore --target . \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
   /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry && \
+  '/tmp/dash0-python-distribution/packages/dash0-opentelemetry[pinned]' && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
