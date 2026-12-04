@@ -47,6 +47,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		server = httptest.NewServer(backend)
 		DeferCleanup(server.Close)
 		resource = transformationRuleTestResource()
+		resource.Generation = 1
 		scheme := runtime.NewScheme()
 		Expect(dash0v1alpha1.AddToScheme(scheme)).To(Succeed())
 		Expect(dash0v1beta1.AddToScheme(scheme)).To(Succeed())
@@ -73,6 +74,8 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		Expect(actual.Finalizers).To(BeEmpty())
 		Expect(actual.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusSuccessful))
 		Expect(actual.Status.ObservedGeneration).To(Equal(actual.Generation))
+		Expect(actual.Status.SynchronizationSkippedReason).To(BeEmpty())
+		Expect(actual.Status.SynchronizedAt).NotTo(BeNil())
 		Expect(actual.Status.SynchronizationResults).To(HaveLen(1))
 		Expect(actual.Status.SynchronizationResults[0].Dash0Id).To(Equal("ttr-1"))
 		Expect(actual.Status.SynchronizationResults[0].Dash0Origin).To(Equal(
@@ -105,6 +108,40 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		Expect(backend.creates).To(Equal(1))
 		Expect(backend.updates).To(Equal(1))
 		Expect(backend.problems).To(BeEmpty())
+	})
+
+	It("does not synchronize a rule if no Dash0 monitoring resource exists in the namespace", func() {
+		Expect(kube.Delete(ctx, &dash0v1beta1.Dash0Monitoring{
+			ObjectMeta: metav1.ObjectMeta{Name: "monitoring", Namespace: "namespace"},
+		})).To(Succeed())
+		reconcileRule()
+		verifyOwnedResourceHasNeverBeenSynchronized(
+			ctx,
+			kube,
+			&dash0v1alpha1.Dash0TelemetryTransformationRule{ObjectMeta: metav1.ObjectMeta{
+				Namespace: resource.Namespace, Name: resource.Name,
+			}},
+			"There is no Dash0 monitoring resource in namespace",
+		)
+		backend.mu.Lock()
+		defer backend.mu.Unlock()
+		Expect(backend.creates).To(Equal(0))
+	})
+
+	It("does not synchronize a rule if no valid API config is available", func() {
+		r.RemoveDefaultApiConfigs(ctx, logger)
+		reconcileRule()
+		verifyOwnedResourceHasNeverBeenSynchronized(
+			ctx,
+			kube,
+			&dash0v1alpha1.Dash0TelemetryTransformationRule{ObjectMeta: metav1.ObjectMeta{
+				Namespace: resource.Namespace, Name: resource.Name,
+			}},
+			"No valid Dash0 API config is available",
+		)
+		backend.mu.Lock()
+		defer backend.mu.Unlock()
+		Expect(backend.creates).To(Equal(0))
 	})
 
 	It("recovers a lost create response without creating a second rule", func() {

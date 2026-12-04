@@ -492,7 +492,7 @@ func (r *SLOReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 				ctx,
 				r,
 				sloResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -626,13 +626,14 @@ func (r *SLOReconciler) ApplySynchronizationResultToStatus(
 ) {
 	slo := synchronizedResource.(*openslov1.SLO)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &slo.Status.SynchronizationStatus,
-			synchronizedAt:        &slo.Status.SynchronizedAt,
-			observedGeneration:    &slo.Status.ObservedGeneration,
-			validationIssues:      &slo.Status.ValidationIssues,
+			synchronizationStatus:        &slo.Status.SynchronizationStatus,
+			synchronizedAt:               &slo.Status.SynchronizedAt,
+			observedGeneration:           &slo.Status.ObservedGeneration,
+			synchronizationSkippedReason: &slo.Status.SynchronizationSkippedReason,
+			validationIssues:             &slo.Status.ValidationIssues,
 		},
 	)
 
@@ -666,7 +667,9 @@ func (r *SLOReconciler) ApplySynchronizationResultToStatus(
 		}
 		sloSyncResults = append(sloSyncResults, syncResultPerEndpointAndDataset)
 	}
-	slo.Status.SynchronizationResults = sloSyncResults
+	if replaceSynchronizationResults || slo.Status.SynchronizationResults == nil {
+		slo.Status.SynchronizationResults = sloSyncResults
+	}
 }
 
 func (r *SLOReconciler) CreateReconcileRequestsForRetryableSyncErrors(

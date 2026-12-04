@@ -346,7 +346,7 @@ func (r *TimeSeriesAggregationReconciler) Reconcile(ctx context.Context, req rec
 				ctx,
 				r,
 				timeSeriesAggregationResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -477,13 +477,14 @@ func (r *TimeSeriesAggregationReconciler) ApplySynchronizationResultToStatus(
 ) {
 	timeSeriesAggregation := synchronizedResource.(*dash0v1alpha1.Dash0TimeSeriesAggregation)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &timeSeriesAggregation.Status.SynchronizationStatus,
-			synchronizedAt:        &timeSeriesAggregation.Status.SynchronizedAt,
-			observedGeneration:    &timeSeriesAggregation.Status.ObservedGeneration,
-			validationIssues:      &timeSeriesAggregation.Status.ValidationIssues,
+			synchronizationStatus:        &timeSeriesAggregation.Status.SynchronizationStatus,
+			synchronizedAt:               &timeSeriesAggregation.Status.SynchronizedAt,
+			observedGeneration:           &timeSeriesAggregation.Status.ObservedGeneration,
+			synchronizationSkippedReason: &timeSeriesAggregation.Status.SynchronizationSkippedReason,
+			validationIssues:             &timeSeriesAggregation.Status.ValidationIssues,
 		},
 	)
 
@@ -519,7 +520,9 @@ func (r *TimeSeriesAggregationReconciler) ApplySynchronizationResultToStatus(
 		}
 		timeSeriesAggregationSyncResults = append(timeSeriesAggregationSyncResults, syncResultPerEndpointAndDataset)
 	}
-	timeSeriesAggregation.Status.SynchronizationResults = timeSeriesAggregationSyncResults
+	if replaceSynchronizationResults || timeSeriesAggregation.Status.SynchronizationResults == nil {
+		timeSeriesAggregation.Status.SynchronizationResults = timeSeriesAggregationSyncResults
+	}
 }
 
 func (r *TimeSeriesAggregationReconciler) CreateReconcileRequestsForRetryableSyncErrors(
