@@ -7,6 +7,38 @@ This guide covers managing Dash0 dashboards, check rules, synthetic checks, view
 The Dash0 operator offers capabilities to manage certain Dash0 configurations as infrastructure as code, by deploying
 them as Kubernetes resources to a cluster and letting the operator synchronize them to the Dash0 API.
 
+### Target Dataset of Synchronized Resources
+
+The operator creates dashboards, check rules, synthetic checks, views, spam filters, evals, SLOs and the other
+dataset-scoped resources in the dataset of the Dash0 API connection that applies to the namespace of the resource:
+
+* If the Dash0 monitoring resource in that namespace has
+  [`spec.dash0Api`](configuration.md#namespace-specific-exports-and-api-sync-overrides) set, the operator uses the
+  connections defined there.
+  A namespace whose Dash0 monitoring resource has a Dash0 export of its own, but no `spec.dash0Api` (and no deprecated
+  `apiEndpoint` in its Dash0 exports), is not synchronized at all.
+* Otherwise, the operator uses the connections from
+  [`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]) in the Dash0 operator
+  configuration resource.
+* Each connection's [`dataset`](configuration.md#operatorconfigurationresource.spec.dash0Api[].dataset) selects the
+  dataset. A connection without a `dataset` uses the `default` dataset.
+  If several connections apply, the operator synchronizes the resource to each of them.
+
+If `spec.dash0Api` is not set, each Dash0 export that still sets the deprecated
+[`apiEndpoint`](configuration.md#operatorconfigurationresource.spec.exports[].dash0.apiEndpoint) serves as a connection,
+with the dataset of that export.
+This applies to the Dash0 monitoring resource as well as to the operator configuration resource.
+Use `spec.dash0Api` instead of `apiEndpoint`.
+
+The dataset is never taken from the resource itself.
+YAML downloaded from the Dash0 UI can contain the labels `dash0.com/dataset`, `dash0.com/id`, `dash0.com/source` and
+`dash0.com/version`.
+The operator ignores these labels and removes them before it sends the resource to the Dash0 API.
+In particular, a `dash0.com/dataset` label does not change the dataset the resource is created in.
+To manage a resource in a dataset other than the one of the operator configuration resource, deploy the resource in a
+namespace whose Dash0 monitoring resource has `spec.dash0Api` with that dataset, see
+[Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
+
 ### Managing Dash0 Dashboards
 
 You can manage your Dash0 dashboards via the Dash0 operator.
@@ -45,8 +77,8 @@ deployed, and synchronize the Perses dashboard resources with the Dash0 backend:
 
 The dashboards created by the operator will be in read-only mode in Dash0.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the dashboards in
-that dataset, otherwise they will be created in the `default` dataset.
+The operator creates the dashboards in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 You can remove a Perses dashboard resource from synchronization with Dash0 by adding the Kubernetes label
 `dash0.com/enable: false` to it.
@@ -162,8 +194,8 @@ deployed, and synchronize the Prometheus rule resources with the Dash0 backend:
 Note that a Prometheus rule resource can contain multiple groups, and each of those groups can have multiple rules.
 The Dash0 operator will create individual check rules for each rule in each group.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the rules in that
-dataset, otherwise they will be created in the `default` dataset.
+The operator creates the rules in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 #### Prometheus Rule to Dash0 Check Rule Mapping
 
@@ -300,8 +332,8 @@ Once the check is managed via the operator, you might want to delete the synthet
 Dash0 UI directly in the first step -- otherwise it would show up as a duplicate in the Dash0 UI, i.e. two synthetic
 checks with the same name but different internal IDs.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the synthetic
-checks in that dataset, otherwise they will be created in the `default` dataset.
+The operator creates the synthetic checks in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 To place a synthetic check in a folder in Dash0, add the annotation `dash0.com/folder-path` to the synthetic check resource, for
 example `dash0.com/folder-path: "/Shop/Checkout"` for the folder `Checkout` within the folder `Shop`.
@@ -388,8 +420,8 @@ Once the view is managed via the operator, you might want to delete the view tha
 directly in the first step -- otherwise it would show up as a duplicate in the Dash0 UI, i.e. two views with the same
 name but different internal IDs.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the view in that
-dataset, otherwise they will be created in the `default` dataset.
+The operator creates the views in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 To place a view in a folder in Dash0, add the annotation `dash0.com/folder-path` to the view resource, for
 example `dash0.com/folder-path: "/Shop/Checkout"` for the folder `Checkout` within the folder `Shop`.
@@ -878,8 +910,8 @@ It must contain exactly one entry; to filter several signal types, create one sp
 The `filter` field contains one or more conditions. Each condition matches against an attribute `key` with an `operator`
 (e.g. `is`, `is_not`, `contains`, `starts_with`) and a `value` to compare against.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the spam filter in
-that dataset, otherwise they will be created in the `default` dataset.
+The operator creates the spam filters in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 You can opt out of synchronization for individual spam filter resources by adding the Kubernetes label
 `dash0.com/enable: false` to the spam filter resource.
@@ -988,8 +1020,8 @@ spec:
   the same identifier, and rejects the new output kind.
 * Do not put secrets into the prompts.
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the eval in
-that dataset, otherwise it will be created in the `default` dataset.
+The operator creates the evals in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 The annotations `dash0.com/folder-path` and `dash0.com/sharing` of the resource are synchronized to Dash0.
 
@@ -1269,8 +1301,7 @@ client-side lookup is needed.
 Unresolvable emails cause the synchronization to fail with the offending emails reported on
 `status.synchronizationResults[i].synchronizationError`.
 
-Because teams are organization-scoped, the `dataset` setting of the Dash0 operator configuration resource does not
-apply.
+Because teams are organization-scoped, the `dataset` of the Dash0 API connection does not apply.
 
 You can opt out of synchronization for individual team resources by adding the Kubernetes label
 `dash0.com/enable: false` to the team resource.
@@ -1383,8 +1414,8 @@ spec:
       target: 0.99
 ```
 
-If the Dash0 operator configuration resource has the `dataset` property set, the operator will create the SLOs in that
-dataset, otherwise they will be created in the `default` dataset.
+The operator creates the SLOs in the dataset of the Dash0 API connection that applies to their namespace,
+see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
 You can opt out of synchronization for individual SLO resources by adding the Kubernetes label `dash0.com/enable: false`
 to the SLO resource.

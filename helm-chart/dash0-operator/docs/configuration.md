@@ -1334,4 +1334,6 @@ spec:
 
 The dataset in which the operator manages dashboards, check rules and other Dash0 resources is configured separately via
 `spec.dash0Api[].dataset`, see [above](#operatorconfigurationresource.spec.dash0Api[].dataset).
+A Dash0 monitoring resource can override it for its namespace, see
+[Target Dataset of Synchronized Resources](managing-dash0-resources.md#target-dataset-of-synchronized-resources).
 
