@@ -4159,6 +4159,57 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			Expect(workload.Spec.Template.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
 		})
 
+		It("should report a modification if only the annotation changes", func() {
+			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
+			modifier := NewResourceModifier(
+				clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+				DefaultNamespaceInstrumentationConfig,
+				testActor,
+				logger,
+			)
+			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
+			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeFalse())
+			containerName := workload.Spec.Template.Spec.Containers[0].Name
+			expectedAnnotation := fmt.Sprintf(
+				`{"%s":{"%s":{"original":null,"applied":"jvm"}}}`,
+				containerName, envVarOtelInjectorAutoInstrumentationDisabledName,
+			)
+			Expect(workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
+
+			workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName] = fmt.Sprintf(
+				`{"%[1]s":{"%[2]s":{"original":null,"applied":"jvm"}},"removed-container":{"%[2]s":{"original":null,"applied":"jvm"}}}`,
+				containerName, envVarOtelInjectorAutoInstrumentationDisabledName,
+			)
+			specBefore := workload.Spec.Template.Spec.DeepCopy()
+
+			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
+
+			Expect(&workload.Spec.Template.Spec).To(Equal(specBefore))
+			Expect(workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
+		})
+
+		It("should report a modification if reverting only removes the annotation", func() {
+			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
+			workload.Spec.Template.Annotations = map[string]string{
+				modifiedEnvVarsAnnotationName: fmt.Sprintf(
+					`{"removed-container":{"%s":{"original":null,"applied":"jvm"}}}`,
+					envVarOtelInjectorAutoInstrumentationDisabledName,
+				),
+			}
+			specBefore := workload.Spec.Template.Spec.DeepCopy()
+			modifier := NewResourceModifier(
+				clusterInstrumentationConfigWithDisabledRuntimes(util.AutoInstrumentationRuntimeJvm),
+				DefaultNamespaceInstrumentationConfig,
+				testActor,
+				logger,
+			)
+
+			Expect(modifier.RevertDeployment(workload).HasBeenModified).To(BeTrue())
+
+			Expect(&workload.Spec.Template.Spec).To(Equal(specBefore))
+			Expect(workload.Spec.Template.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
+		})
+
 		DescribeTable("OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED in pods",
 			func(existingValue string, existingAnnotation *string, expectedValue string) {
 				pod := BasicPod(TestNamespaceName, PodNamePrefix)
