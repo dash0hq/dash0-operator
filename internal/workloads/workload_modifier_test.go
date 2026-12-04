@@ -4035,7 +4035,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				expectedValue:                         new("jvm,nodejs"),
 				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
-			Entry("should handle an annotation with the value null", autoInstrumentationDisabledTest{
+			Entry("should treat a null annotation as empty", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs"),
 				existingAnnotation:                    "null",
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
