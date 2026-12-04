@@ -5,15 +5,8 @@ package otelcolresources
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"fmt"
-	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -1272,10 +1265,10 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		var ca1, ca2, clientCert1, clientKey1, clientCert2, clientKey2 string
 
 		BeforeEach(func() {
-			ca1, _ = selfSignedCertificate("ca-1")
-			ca2, _ = selfSignedCertificate("ca-2")
-			clientCert1, clientKey1 = selfSignedCertificate("client-1")
-			clientCert2, clientKey2 = selfSignedCertificate("client-2")
+			ca1, _ = SelfSignedCertificate("ca-1")
+			ca2, _ = SelfSignedCertificate("ca-2")
+			clientCert1, clientKey1 = SelfSignedCertificate("client-1")
+			clientCert2, clientKey2 = SelfSignedCertificate("client-2")
 		})
 
 		It("should restart the collector pods when the CA changes, but not when only the client certificate changes", func() {
@@ -2554,24 +2547,4 @@ func containerNames(containers []corev1.Container) []string {
 		names = append(names, container.Name)
 	}
 	return names
-}
-
-// selfSignedCertificate returns a self-signed certificate and its private key in PEM format.
-func selfSignedCertificate(commonName string) (string, string) {
-	GinkgoHelper()
-	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	Expect(err).ToNot(HaveOccurred())
-	certificateTemplate := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: commonName},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-	}
-	certificate, err := x509.CreateCertificate(
-		rand.Reader, certificateTemplate, certificateTemplate, &privateKey.PublicKey, privateKey)
-	Expect(err).ToNot(HaveOccurred())
-	key, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	Expect(err).ToNot(HaveOccurred())
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate})),
-		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
 }

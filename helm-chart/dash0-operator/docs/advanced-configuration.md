@@ -1068,7 +1068,9 @@ The collectors read the CA certificate only when they start or apply a changed c
 certificate changes, the operator
 restarts the collector pods of the daemonset and the cluster metrics collector deployment. A changed client certificate
 and key are used without a restart: the collectors read them again for a new connection if they have last read them more
-than five minutes ago, connections that are already established keep using the previous client certificate. In both
+than five minutes ago, connections that are already established keep using the previous client certificate. This does
+not apply to the export that receives the self-monitoring telemetry, see
+[Self-Monitoring Telemetry](#self-monitoring-telemetry). In both
 cases, the kubelet takes a while to update the files in the collector pods, see
 [Mounted ConfigMaps are updated automatically](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically).
 When `tls` settings are added or changed, or when exports with `tls` settings are reordered or removed, the operator
@@ -1096,10 +1098,18 @@ For self-monitoring telemetry, `insecureSkipVerify` is only applied by the opera
 exports. The OpenTelemetry collectors and other operator components send their self-monitoring telemetry with
 certificate verification, which fails if the certificate of the endpoint cannot be verified.
 
-The `tls` settings are not used for self-monitoring telemetry. The operator manager, the OpenTelemetry collectors and
-other operator components send their self-monitoring telemetry without the configured CA certificate and client
-certificate, which fails if the certificate of the endpoint is not signed by a CA these components trust by default, or
-if the endpoint requires a client certificate.
+Self-monitoring telemetry uses the `tls` settings of the export it is sent to, that is, the first export of the operator
+configuration resource, with the same rules for endpoints starting with `http://` as described above. The operator
+manager, the OpenTelemetry collectors and other operator components verify the certificate of the endpoint with the
+configured CA certificate and send the configured client certificate.
+
+The OpenTelemetry collectors and other operator components read the certificates and the key for their self-monitoring
+telemetry only when they start. When a referenced certificate or key changes, for example when the client certificate is
+renewed, the operator restarts all of them. The operator manager applies the change without a restart.
+
+If a certificate or the key cannot be used, for one of the reasons listed above, the operator logs an error, and the
+operator manager and the operator components other than the collectors do not send self-monitoring telemetry until the
+problem has been fixed. The collectors are not updated in the meantime, as described above.
 
 ## Related Documentation
 

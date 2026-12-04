@@ -69,6 +69,7 @@ var _ = Describe(
 							*Dash0ExportWithEndpointAndToken(),
 							&AuthorizationTokenTest,
 							nil,
+							nil,
 							ClusterUidTest,
 							ClusterNameTest,
 							OperatorNamespace,
@@ -94,6 +95,7 @@ var _ = Describe(
 							ctx,
 							*Dash0ExportWithEndpointTokenAndExplicitDefaultDataset(),
 							&AuthorizationTokenTest,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
@@ -138,6 +140,7 @@ var _ = Describe(
 						map[string]string{
 							"Authorization": "Bearer " + AuthorizationTokenTestFromSecret,
 						},
+						nil,
 						ClusterUidTest,
 						ClusterNameTest,
 						OperatorNamespace,
@@ -156,6 +159,33 @@ var _ = Describe(
 					Expect(config.Headers["Authorization"]).To(Equal("Bearer " + AuthorizationTokenTestFromSecret))
 				})
 
+				It("should include the resolved certificates and key in the OTel SDK config", func() {
+					oTelSdkStarter.SetOTelSdkParameters(
+						ctx,
+						dash0common.Export{
+							Grpc: &dash0common.GrpcConfiguration{
+								Endpoint: EndpointGrpcTest,
+								Tls:      tlsWithCaAndClientCertificate(),
+							},
+						},
+						nil,
+						nil,
+						&common.TlsCertificates{CaCertificate: "ca", ClientCertificate: "cert", ClientKey: "key"},
+						ClusterUidTest,
+						ClusterNameTest,
+						OperatorNamespace,
+						OperatorManagerDeploymentUID,
+						OperatorManagerDeploymentName,
+						OperatorVersionTest,
+						false,
+						logger,
+					)
+					config := readFromChannelWithTimeout(oTelSdkStarter, mockChannel)
+					Expect(config).NotTo(BeNil())
+					Expect(config.Tls).To(
+						Equal(&common.TlsCertificates{CaCertificate: "ca", ClientCertificate: "cert", ClientKey: "key"}))
+				})
+
 				It("should use the http scheme for an insecure gRPC export without scheme", func() {
 					oTelSdkStarter.SetOTelSdkParameters(
 						ctx,
@@ -165,6 +195,7 @@ var _ = Describe(
 								Insecure: new(true),
 							},
 						},
+						nil,
 						nil,
 						nil,
 						ClusterUidTest,
@@ -195,6 +226,7 @@ var _ = Describe(
 						},
 						nil,
 						nil,
+						nil,
 						ClusterUidTest,
 						ClusterNameTest,
 						OperatorNamespace,
@@ -222,6 +254,7 @@ var _ = Describe(
 						},
 						nil,
 						nil,
+						nil,
 						ClusterUidTest,
 						ClusterNameTest,
 						OperatorNamespace,
@@ -245,6 +278,7 @@ var _ = Describe(
 								InsecureSkipVerify: new(true),
 							},
 						},
+						nil,
 						nil,
 						nil,
 						ClusterUidTest,
@@ -289,6 +323,7 @@ var _ = Describe(
 						map[string]string{
 							"Authorization": "Bearer " + AuthorizationTokenTestFromSecret,
 						},
+						nil,
 						ClusterUidTest,
 						ClusterNameTest,
 						OperatorNamespace,
@@ -314,6 +349,7 @@ var _ = Describe(
 							*Dash0ExportWithEndpointAndSecretRef(),
 							nil,
 							nil,
+							nil,
 							ClusterUidTest,
 							ClusterNameTest,
 							OperatorNamespace,
@@ -334,6 +370,7 @@ var _ = Describe(
 							ctx,
 							*Dash0ExportWithEndpointAndSecretRef(),
 							&AuthorizationTokenTest,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
@@ -361,6 +398,7 @@ var _ = Describe(
 							*Dash0ExportWithEndpointAndToken(),
 							&AuthorizationTokenTest,
 							nil,
+							nil,
 							ClusterUidTest,
 							ClusterNameTest,
 							OperatorNamespace,
@@ -385,6 +423,7 @@ var _ = Describe(
 							*Dash0ExportWithEndpointAndSecretRef(),
 							&AuthorizationTokenTest,
 							nil,
+							nil,
 							ClusterUidTest,
 							ClusterNameTest,
 							OperatorNamespace,
@@ -401,6 +440,7 @@ var _ = Describe(
 						oTelSdkStarter.SetOTelSdkParameters(
 							ctx,
 							*Dash0ExportWithEndpointAndSecretRef(),
+							nil,
 							nil,
 							nil,
 							ClusterUidTest,
@@ -422,6 +462,7 @@ var _ = Describe(
 							ctx,
 							*Dash0ExportWithEndpointAndToken(),
 							&AuthorizationTokenTest,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
@@ -447,6 +488,7 @@ var _ = Describe(
 								},
 							},
 							&AuthorizationTokenTest,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
@@ -475,6 +517,7 @@ var _ = Describe(
 							*Dash0ExportWithEndpointAndToken(),
 							&AuthorizationTokenTest,
 							nil,
+							nil,
 							ClusterUidTest,
 							ClusterNameTest,
 							OperatorNamespace,
@@ -499,6 +542,7 @@ var _ = Describe(
 								},
 							},
 							&AuthorizationTokenTestAlternative,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
@@ -551,6 +595,7 @@ var _ = Describe(
 							ctx,
 							*Dash0ExportWithEndpointAndToken(),
 							&AuthorizationTokenTest,
+							nil,
 							nil,
 							ClusterUidTest,
 							ClusterNameTest,
