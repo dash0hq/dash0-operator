@@ -1422,7 +1422,8 @@ The status has the following fields:
 * `synchronizationStatus`: one of
   * `successful`: the resource has been synchronized to all Dash0 API endpoints and datasets,
   * `partially-successful`: the synchronization failed for some endpoints or datasets,
-  * `failed`: the synchronization failed for all endpoints and datasets,
+  * `failed`: the synchronization failed for all endpoints and datasets, or the resource is invalid (see
+    `validationIssues`),
   * `not-synchronized`: the operator has not attempted to synchronize the resource, because synchronization is not
     configured for it (for example, there is no Dash0 monitoring resource in the namespace), a precondition is not met
     (for example, no Dash0 API config is available), or the operator could not process the resource.
@@ -1431,6 +1432,7 @@ The status has the following fields:
 * `synchronizedAt`: the time of the most recent synchronization.
   It is absent when the resource has never been synchronized.
 * `synchronizationResults`: the result per Dash0 API endpoint and dataset of the most recent synchronization.
+* `validationIssues`: the reasons why the resource is invalid, if any.
 
 When a synchronization is skipped, `synchronizedAt` and `synchronizationResults` keep the values of the most recent
 synchronization, so they can describe an older generation of the resource than `observedGeneration`.

@@ -368,6 +368,26 @@ var _ = Describe("The API Sync", Ordered, func() {
 			Expect(status.synchronizedAt).To(BeNil())
 		})
 
+		It("writes validation issues of the resource as failed and keeps the results and the time of the last "+
+			"synchronization", func() {
+			results := synchronizationResults{typeIndependentValidationIssues: []string{"The resource has no spec."}}
+			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
+			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
+			Expect(status.observedGeneration).To(Equal(int64(3)))
+			Expect(status.synchronizedAt).To(Equal(ptr.To(previousSynchronizedAt)))
+			Expect(status.synchronizationSkippedReason).To(BeEmpty())
+			Expect(status.validationIssues).To(Equal([]string{"The resource has no spec."}))
+		})
+
+		It("reports a skipped synchronization when there is both a reason and a validation issue", func() {
+			results := synchronizationResults{
+				notSynchronizedReason:           "There is no Dash0 monitoring resource in namespace test.",
+				typeIndependentValidationIssues: []string{"The resource has no spec."},
+			}
+			Expect(results.writeCommonStatus(3, pointers)).To(BeFalse())
+			Expect(status.synchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized))
+			Expect(status.synchronizedAt).To(Equal(ptr.To(previousSynchronizedAt)))
+		})
 	})
 
 	Describe("writeSkippedSynchronizationResult", func() {
@@ -391,6 +411,19 @@ var _ = Describe("The API Sync", Ordered, func() {
 			)
 			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{{notSynchronizedReason: "reason"}}))
 			Expect(reconciler.writtenObjects).To(Equal([]client.Object{ownedResource}))
+		})
+
+		It("writes a validation issue of the resource", func() {
+			writeSkippedSynchronizationResult(
+				ctx,
+				reconciler,
+				ownedResource,
+				&preconditionValidationResult{typeIndependentValidationIssues: []string{"The resource has no spec."}},
+				logger,
+			)
+			Expect(reconciler.writtenResults).To(Equal([]synchronizationResults{
+				{typeIndependentValidationIssues: []string{"The resource has no spec."}},
+			}))
 		})
 
 		It("writes nothing without an owned resource", func() {
@@ -560,6 +593,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			defaultApiConfigs            []ApiConfig
 			resource                     func() *unstructured.Unstructured
 			expectedReason               string
+			expectedValidationIssues     []string
 			expectedPreconditionFailure  apiSyncPreconditionFailure
 			expectedApiConfigUnavailable bool
 		}
@@ -592,6 +626,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 			} else {
 				Expect(result.notSynchronizedReason).To(ContainSubstring(testConfig.expectedReason))
 			}
+			Expect(result.typeIndependentValidationIssues).To(Equal(testConfig.expectedValidationIssues))
 			Expect(result.preconditionFailure).To(Equal(testConfig.expectedPreconditionFailure))
 			Expect(result.apiConfigUnavailable).To(Equal(testConfig.expectedApiConfigUnavailable))
 		},
@@ -662,9 +697,9 @@ var _ = Describe("The API Sync", Ordered, func() {
 						WithObjects(monitoringResourceWithSpec(MonitoringResourceDefaultSpecWithoutExport)).
 						Build()
 				},
-				defaultApiConfigs: []ApiConfig{apiSyncTestApiConfig},
-				resource:          viewWithoutSpec,
-				expectedReason:    "The resource has no spec.",
+				defaultApiConfigs:        []ApiConfig{apiSyncTestApiConfig},
+				resource:                 viewWithoutSpec,
+				expectedValidationIssues: []string{"The resource has no spec."},
 			}),
 			Entry("when the resource object is empty and there is no default API config", preconditionTestConfig{
 				client: func() client.Client {
@@ -693,7 +728,7 @@ var _ = Describe("The API Sync", Ordered, func() {
 						"metadata": map[string]any{"name": "view-without-namespace"},
 					}}
 				},
-				expectedReason: "The resource has no spec.",
+				expectedValidationIssues: []string{"The resource has no spec."},
 			}),
 		)
 	})
