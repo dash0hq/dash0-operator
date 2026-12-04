@@ -456,8 +456,8 @@ func (m *ResourceModifier) modifyPodSpec(
 		m.removeInitContainer(podSpec)
 		m.removeSafeToEvictLocalVolumesAnnotation(podMeta)
 	}
-	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
-		ownership.retainContainers(podSpec.Containers)
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		modified.retainContainers(podSpec.Containers)
 	})
 	instrumentationIssuesPerContainer := map[string][]string{}
 	for idx := range podSpec.Containers {
@@ -1405,10 +1405,10 @@ func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnv
 	instrumentationIssues []string,
 ) []string {
 	disabledRuntimes := m.clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes
-	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
 		envVar := util.GetEnvVar(container, envVarOtelInjectorAutoInstrumentationDisabledName)
 		if envVar != nil && envVar.ValueFrom != nil {
-			ownership.remove(container.Name, envVarOtelInjectorAutoInstrumentationDisabledName)
+			modified.remove(container.Name, envVarOtelInjectorAutoInstrumentationDisabledName)
 			if len(disabledRuntimes) > 0 {
 				msg := fmt.Sprintf(
 					"Dash0 cannot add the runtimes for which auto-instrumentation has been disabled in the whole "+
@@ -1423,8 +1423,8 @@ func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnv
 			}
 			return
 		}
-		userValue := ownership.userValue(container, envVarOtelInjectorAutoInstrumentationDisabledName)
-		ownership.apply(
+		userValue := modified.userValue(container, envVarOtelInjectorAutoInstrumentationDisabledName)
+		modified.apply(
 			container,
 			envVarOtelInjectorAutoInstrumentationDisabledName,
 			userValue,
@@ -1483,7 +1483,7 @@ func otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneCont
 	containers []corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 ) bool {
-	ownership, _ := readEnvVarOwnership(podMeta)
+	modified, _ := readModifiedEnvVars(podMeta)
 	for _, container := range containers {
 		envVar := util.GetEnvVar(&container, envVarOtelInjectorAutoInstrumentationDisabledName)
 		if envVar != nil && envVar.ValueFrom != nil {
@@ -1494,7 +1494,7 @@ func otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneCont
 			currentValue = ptr.To(envVar.Value)
 		}
 		desiredValue := desiredOtelInjectorAutoInstrumentationDisabledValue(
-			ownership.userValue(&container, envVarOtelInjectorAutoInstrumentationDisabledName),
+			modified.userValue(&container, envVarOtelInjectorAutoInstrumentationDisabledName),
 			len(container.EnvFrom) > 0,
 			clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes,
 		)
@@ -1764,7 +1764,7 @@ func (m *ResourceModifier) revertPodSpec(podSpec *corev1.PodSpec, podMeta *metav
 		container := &podSpec.Containers[idx]
 		m.uninstrumentContainer(container, podMeta)
 	}
-	delete(podMeta.Annotations, envVarOwnershipAnnotationName)
+	delete(podMeta.Annotations, modifiedEnvVarsAnnotationName)
 
 	return modifyPodSpecResult{
 		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec),
@@ -1850,8 +1850,8 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	m.removeLegacyEnvironmentVariables(container)
 	m.removeLdPreload(container)
 	removeEnvironmentVariable(container, envVarOtelInjectorConfigFileName)
-	m.updateEnvVarOwnership(podMeta, func(ownership envVarOwnership) {
-		ownership.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName)
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		modified.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName)
 	})
 	removeEnvironmentVariable(container, envVarDash0CollectorBaseUrlName)
 
