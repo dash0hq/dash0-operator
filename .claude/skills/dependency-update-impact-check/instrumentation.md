@@ -60,8 +60,9 @@ Every hand-over between these pieces is an interface:
   * the init container, volume and mount paths
   * the `subPath` for image volume delivery, which makes the `/dash0-instrumentation` layout of the instrumentation
     image an interface as well
-* `images/instrumentation/opentelemetry-injector/injector*.conf`: the config keys, the agent paths, and
-  `auto_instrumentation_disabled`.
+* `images/instrumentation/opentelemetry-injector/injector.conf`: the config keys and the agent paths. The runtimes
+  that are disabled in the whole cluster are not part of this file, the operator merges them into the env var
+  `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of each container.
 * `images/instrumentation/Dockerfile`:
   * release asset names and digest verification
   * the source layout that the build stages assume (the paths they copy or run)
@@ -83,7 +84,7 @@ config key that the operator, the Dockerfile, the build scripts, the injector co
 to exist in the new artifact and mean the same as before.
 
 * **Injector:**
-  * the env vars and config keys that the operator sets and that `injector*.conf` uses: still read, same meaning
+  * the env vars and config keys that the operator sets and that `injector.conf` uses: still read, same meaning
   * how it composes the runtime-specific variables
   * the directory suffixes it appends to the agent path prefixes (libc flavor, architecture)
   * how it builds `OTEL_RESOURCE_ATTRIBUTES` from the `OTEL_INJECTOR_*` variables
