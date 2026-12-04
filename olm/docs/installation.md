@@ -5,6 +5,8 @@ This guide covers the installation of the Dash0 operator via the
 Installing via OLM is an alternative to the [Helm chart](../../helm-chart/dash0-operator/docs/installation.md).
 The two installation methods cannot be combined: a cluster has either a Helm installation or an OLM installation of the
 operator, see [Switching from Helm to OLM](#switching-from-helm-to-olm).
+On Red Hat OpenShift, the operator can also be installed from the community catalog of OpenShift, see
+[Installation from the OpenShift Community Catalog](openshift-community-catalog.md).
 
 ## Table of Contents
 
@@ -439,6 +441,8 @@ The following Helm values have no equivalent under OLM:
 ## Notes on OpenShift
 
 The installation on Red Hat OpenShift uses the same steps and resources as on other clusters.
+Instead of adding the Dash0 catalog, the operator can also be installed from the community catalog of OpenShift, see
+[Installation from the OpenShift Community Catalog](openshift-community-catalog.md).
 
 * The operator detects OpenShift automatically.
   The Helm value `operator.openShift.enabled` and its environment variable `DASH0_OPENSHIFT` are not needed.
