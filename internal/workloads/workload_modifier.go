@@ -441,6 +441,7 @@ func (m *ResourceModifier) modifyPodSpec(
 	podMeta *metav1.ObjectMeta,
 ) modifyPodSpecResult {
 	originalSpec := podSpec.DeepCopy()
+	originalModifiedEnvVars, hadModifiedEnvVars := podMeta.Annotations[modifiedEnvVarsAnnotationName]
 	m.addInstrumentationVolume(podSpec)
 	if m.isInstrumentationDeliveryInitContainer() {
 		// The safe-to-evict-local-volumes annotation only matters for emptyDir local volumes; image volumes are
@@ -468,7 +469,8 @@ func (m *ResourceModifier) modifyPodSpec(
 	}
 
 	return modifyPodSpecResult{
-		hasBeenModified:                   !reflect.DeepEqual(originalSpec, podSpec),
+		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec) ||
+			modifiedEnvVarsAnnotationHasChanged(podMeta, originalModifiedEnvVars, hadModifiedEnvVars),
 		instrumentationIssuesPerContainer: instrumentationIssuesPerContainer,
 	}
 }
@@ -1757,6 +1759,7 @@ func (m *ResourceModifier) revertResource(
 
 func (m *ResourceModifier) revertPodSpec(podSpec *corev1.PodSpec, podMeta *metav1.ObjectMeta) modifyPodSpecResult {
 	originalSpec := podSpec.DeepCopy()
+	originalModifiedEnvVars, hadModifiedEnvVars := podMeta.Annotations[modifiedEnvVarsAnnotationName]
 	m.removeInstrumentationVolume(podSpec)
 	m.removeSafeToEvictLocalVolumesAnnotation(podMeta)
 	m.removeInitContainer(podSpec)
@@ -1767,7 +1770,8 @@ func (m *ResourceModifier) revertPodSpec(podSpec *corev1.PodSpec, podMeta *metav
 	delete(podMeta.Annotations, modifiedEnvVarsAnnotationName)
 
 	return modifyPodSpecResult{
-		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec),
+		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec) ||
+			modifiedEnvVarsAnnotationHasChanged(podMeta, originalModifiedEnvVars, hadModifiedEnvVars),
 		// reverting a container can currently not create any instrumentation issues
 		instrumentationIssuesPerContainer: nil,
 	}

@@ -174,3 +174,8 @@ func setEnvironmentVariableValue(container *corev1.Container, envVarName string,
 	container.Env[idx].Value = value
 	container.Env[idx].ValueFrom = nil
 }
+
+func modifiedEnvVarsAnnotationHasChanged(podMeta *metav1.ObjectMeta, originalValue string, hadAnnotation bool) bool {
+	value, hasAnnotation := podMeta.Annotations[modifiedEnvVarsAnnotationName]
+	return hasAnnotation != hadAnnotation || value != originalValue
+}
