@@ -76,6 +76,21 @@ coverage:
     - ../../olm/docs/*.md
   ignore: []
 
+# Images and other files the pages need are copied unchanged into the target repository via `assets`. Keep all images
+# in helm-chart/dash0-operator/docs/images/ (excluded from the packaged chart via .helmignore) and link them relative to
+# the page, so they also render on GitHub:
+# - docs/*.md:   ![...](images/diagram.png)
+# - README.md:   ![...](docs/images/diagram.png) (the automatic docs/ link rewrite turns this into images/diagram.png)
+# - olm/docs/*:  ![...](../../helm-chart/dash0-operator/docs/images/diagram.png) (rewritten by the olm-installation
+#                transformation below)
+# All of these resolve to dash0-operator/images/ in the target repository. Every run (including the dry run on every
+# CI build) fails on a relative image link that no asset ships. The engine rejects an empty `assets` list and an asset
+# source that does not exist or is an empty directory, so uncomment the block below together with adding the first
+# image.
+# assets:
+#   - source: docs/images
+#     target: dash0-operator/images
+
 # Generates navigation definition in the target repository. The navigation entries follow the order of `files` below.
 # Each entry is labeled with the file's `navTitle` (falling back to `title`).
 nav:

@@ -6,3 +6,4 @@
 *.orig
 *~
 tests/
+docs/images/
