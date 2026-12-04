@@ -5,6 +5,8 @@ This guide covers the installation of the Dash0 operator via the
 Installing via OLM is an alternative to the [Helm chart](../../helm-chart/dash0-operator/docs/installation.md).
 The two installation methods cannot be combined: a cluster has either a Helm installation or an OLM installation of the
 operator, see [Switching from Helm to OLM](#switching-from-helm-to-olm).
+On Kubernetes clusters with the upstream installation of OLM, the operator can also be installed from the catalog of
+OperatorHub.io, see [Installation from the OperatorHub.io Catalog](operatorhub-io-catalog.md).
 
 ## Table of Contents
 
