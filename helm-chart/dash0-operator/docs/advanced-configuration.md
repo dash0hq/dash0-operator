@@ -1042,23 +1042,24 @@ global:
     registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr"
 ```
 
-That value replaces the per-image registry (`operator.image.registry`, `operator.collectorImage.registry`, and so on)
-for every image the chart uses, including `parca-dev/parca-agent`.
-The repository path is kept, so the example above yields images such as
+The chart replaces the leading `ghcr.io` of every image repository with that value and keeps the rest of the path,
+including the organization segment.
+The example above yields images such as
 `123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:<tag>` and
 `123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:<tag>`.
+The value may or may not end with a slash; `.../ghcr` and `.../ghcr/` are handled identically.
 
-Each image still has its own `registry`, `repository`, `tag`, `digest`, and `pullPolicy`.
-When `global.image.registry` is unset, the per-image `registry` (default `ghcr.io`) is used.
-A custom `repository` still overrides the path under whatever registry is in effect.
-Setting a per-image `registry` to its default while a global registry is set cannot be told apart from leaving that
-field unset, and is not supported as a way to opt one image out of the global registry.
+Notes:
 
-If the mirror needs credentials, set `operator.imagePullSecrets` as well.
+* When `global.image.registry` is unset, the image references are unchanged.
+* An `operator.*Image.repository` that does not start with `ghcr.io` (for example `myreg.example.com/org/collector`) is
+  used as is and is not affected by `global.image.registry`.
+* Setting a repository explicitly to its default `ghcr.io/...` value cannot be told apart from leaving it unset, so it
+  is not supported as a way to keep a single image on `ghcr.io` while a global registry is set.
+* If the mirror needs credentials, set `operator.imagePullSecrets` as well.
 
 ## Related Documentation
 
 * [Configuration](configuration.md) - Backend connections and namespace monitoring
 * [Platform Specific](platform-specific.md) - Platform-specific notes including OPA and Kyverno compatibility
 * [Installation](installation.md) - Installation guide
-* [Upgrading](upgrading.md) - Breaking changes when upgrading the chart

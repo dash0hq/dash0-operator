@@ -6,9 +6,8 @@ This guide covers upgrading the Dash0 operator, CRD version migrations, disablin
 
 - [Upgrading the Operator](#upgrading-the-operator)
   - [Operator Version 0.158.0: Operator-Managed Webhook Certificates](#operator-version-01580-operator-managed-webhook-certificates)
-  - [Image Registry and Repository Split](#image-registry-and-repository-split)
 - [CRD Version Upgrades](#crd-version-upgrades)
-    - [Operator Version 0.71.0: v1alpha1 to v1beta1 Migration](#operator-version-0710-v1alpha1-to-v1beta1-migration)
+  - [Operator Version 0.71.0: v1alpha1 to v1beta1 Migration](#operator-version-0710-v1alpha1-to-v1beta1-migration)
 - [Uninstallation](#uninstallation)
   - [Unsupported Uninstallation Procedures](#unsupported-uninstallation-procedures)
 
@@ -79,27 +78,6 @@ Rolling back to a version before 0.158.0:
   The certificate of the old release expires 365 days after it has been generated.
 * **ArgoCD:** Remove the `ignoreDifferences` entries for the certificates before syncing back, see
   [Notes on ArgoCD: Upgrading to Version 0.158.0](platform-specific.md#upgrading-to-version-01580).
-
-### Image Registry and Repository Split
-
-Each `operator.*Image` value now has a separate `registry` (default `ghcr.io`) and a registry-less `repository`
-(for example `dash0hq/operator-controller`).
-A new `global.image.registry` value, when set, overrides every per-image registry; see
-[Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror).
-
-If you override any `operator.*Image.repository` with a full path that includes the registry host, for example
-`myreg.example.com/dash0hq/collector`, move the host into `operator.*Image.registry` (or set `global.image.registry`)
-and keep only the path in `repository`:
-
-```yaml
-operator:
-  collectorImage:
-    registry: myreg.example.com
-    repository: dash0hq/collector
-```
-
-Leaving the old combined value in `repository` fails chart rendering with a migration error.
-An unset `global.image.registry` and the default per-image registries keep the previous image references.
 
 ## CRD Version Upgrades
 

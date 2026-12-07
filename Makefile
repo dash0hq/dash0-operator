@@ -793,53 +793,40 @@ push-image-debuginfo-proxy: ## Push the debuginfo upload proxy container image.
 	@$(call push_container_image,$(DEBUGINFO_PROXY_IMAGE_REPOSITORY),$(DEBUGINFO_PROXY_IMAGE_TAG))
 
 # The settings for rendering the Helm chart with the images that this repository builds, used by deploy and olm-test-bundle.
-# *_IMAGE_REPOSITORY values are full image paths (including the registry host). Clearing the per-image registry avoids
-# double-prefixing with the chart's default ghcr.io registry after the registry/repository split.
 HELM_BUILT_IMAGE_SETTINGS = \
-	--set operator.image.registry= \
 	--set operator.image.repository=$(CONTROLLER_IMAGE_REPOSITORY) \
 	--set operator.image.tag=$(CONTROLLER_IMAGE_TAG) \
 	--set operator.image.pullPolicy=$(CONTROLLER_IMAGE_PULL_POLICY) \
-	--set operator.instrumentationImage.registry= \
 	--set operator.instrumentationImage.repository=$(INSTRUMENTATION_IMAGE_REPOSITORY) \
 	--set operator.instrumentationImage.tag=$(INSTRUMENTATION_IMAGE_TAG) \
 	--set operator.instrumentationImage.pullPolicy=$(INSTRUMENTATION_IMAGE_PULL_POLICY) \
-	--set operator.collectorImage.registry= \
 	--set operator.collectorImage.repository=$(COLLECTOR_IMAGE_REPOSITORY) \
 	--set operator.collectorImage.tag=$(COLLECTOR_IMAGE_TAG) \
 	--set operator.collectorImage.pullPolicy=$(COLLECTOR_IMAGE_PULL_POLICY) \
-	--set operator.configurationReloaderImage.registry= \
 	--set operator.configurationReloaderImage.repository=$(CONFIGURATION_RELOADER_IMAGE_REPOSITORY) \
 	--set operator.configurationReloaderImage.tag=$(CONFIGURATION_RELOADER_IMAGE_TAG) \
 	--set operator.configurationReloaderImage.pullPolicy=$(CONFIGURATION_RELOADER_IMAGE_PULL_POLICY) \
-	--set operator.filelogOffsetSyncImage.registry= \
 	--set operator.filelogOffsetSyncImage.repository=$(FILELOG_OFFSET_SYNC_IMAGE_REPOSITORY) \
 	--set operator.filelogOffsetSyncImage.tag=$(FILELOG_OFFSET_SYNC_IMAGE_TAG) \
 	--set operator.filelogOffsetSyncImage.pullPolicy=$(FILELOG_OFFSET_SYNC_IMAGE_PULL_POLICY) \
-	--set operator.filelogOffsetVolumeOwnershipImage.registry= \
 	--set operator.filelogOffsetVolumeOwnershipImage.repository=$(FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_REPOSITORY) \
 	--set operator.filelogOffsetVolumeOwnershipImage.tag=$(FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG) \
 	--set operator.filelogOffsetVolumeOwnershipImage.pullPolicy=$(FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_PULL_POLICY) \
-	--set operator.targetAllocatorImage.registry= \
 	--set operator.targetAllocatorImage.repository=$(TARGET_ALLOCATOR_IMAGE_REPOSITORY) \
 	--set operator.targetAllocatorImage.tag=$(TARGET_ALLOCATOR_IMAGE_TAG) \
 	--set operator.targetAllocatorImage.pullPolicy=$(TARGET_ALLOCATOR_IMAGE_PULL_POLICY) \
-	--set operator.agent0ConnectorImage.registry= \
 	--set operator.agent0ConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
 	--set operator.agent0ConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
 	--set operator.agent0ConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
-	--set operator.debuginfoProxyImage.registry= \
 	--set operator.debuginfoProxyImage.repository=$(DEBUGINFO_PROXY_IMAGE_REPOSITORY) \
 	--set operator.debuginfoProxyImage.tag=$(DEBUGINFO_PROXY_IMAGE_TAG) \
 	--set operator.debuginfoProxyImage.pullPolicy=$(DEBUGINFO_PROXY_IMAGE_PULL_POLICY)
 
 HELM_IMAGE_SETTINGS = \
 	$(HELM_BUILT_IMAGE_SETTINGS) \
-	--set operator.signalControlCollectorImage.registry= \
 	--set operator.signalControlCollectorImage.repository=$(SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY) \
 	--set operator.signalControlCollectorImage.tag=$(SIGNAL_CONTROL_COLLECTOR_IMAGE_TAG) \
 	--set operator.signalControlCollectorImage.pullPolicy=$(SIGNAL_CONTROL_COLLECTOR_IMAGE_PULL_POLICY) \
-	--set operator.edgeProxyImage.registry= \
 	--set operator.edgeProxyImage.repository=$(EDGE_PROXY_IMAGE_REPOSITORY) \
 	--set operator.edgeProxyImage.tag=$(EDGE_PROXY_IMAGE_TAG) \
 	--set operator.edgeProxyImage.pullPolicy=$(EDGE_PROXY_IMAGE_PULL_POLICY)
@@ -884,15 +871,11 @@ OLM_COMMITTED_BUNDLE_HELM_SETTINGS = \
 # The Signal Control collector and Edge Proxy images are not built in this repository. A test bundle keeps the images of
 # the chart unless SIGNAL_CONTROL_COLLECTOR_IMAGE_* or EDGE_PROXY_IMAGE_* are set via the environment or command line.
 helm_set_if_overridden = $(if $(filter environment command,$(origin $(2))),--set $(1)=$($(2)))
-# Clears the per-image registry when a full *_IMAGE_REPOSITORY path is provided, so ghcr.io is not prepended.
-helm_clear_registry_if_repository_overridden = $(if $(filter environment command,$(origin $(2))),--set $(1)=)
 OLM_HELM_IMAGE_SETTINGS = \
 	$(HELM_BUILT_IMAGE_SETTINGS) \
-	$(call helm_clear_registry_if_repository_overridden,operator.signalControlCollectorImage.registry,SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY) \
 	$(call helm_set_if_overridden,operator.signalControlCollectorImage.repository,SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY) \
 	$(call helm_set_if_overridden,operator.signalControlCollectorImage.tag,SIGNAL_CONTROL_COLLECTOR_IMAGE_TAG) \
 	$(call helm_set_if_overridden,operator.signalControlCollectorImage.pullPolicy,SIGNAL_CONTROL_COLLECTOR_IMAGE_PULL_POLICY) \
-	$(call helm_clear_registry_if_repository_overridden,operator.edgeProxyImage.registry,EDGE_PROXY_IMAGE_REPOSITORY) \
 	$(call helm_set_if_overridden,operator.edgeProxyImage.repository,EDGE_PROXY_IMAGE_REPOSITORY) \
 	$(call helm_set_if_overridden,operator.edgeProxyImage.tag,EDGE_PROXY_IMAGE_TAG) \
 	$(call helm_set_if_overridden,operator.edgeProxyImage.pullPolicy,EDGE_PROXY_IMAGE_PULL_POLICY)

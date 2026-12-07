@@ -659,12 +659,10 @@ tests:
           annotation1: "pod annotation 1"
           annotation2: "pod annotation 2"
         image:
-          registry: ""
           repository: custom-operator-image
           tag: "1.2.3"
           pullPolicy: Never
         instrumentationImage:
-          registry: ""
           repository: custom-instrumentation-image
           tag: "4.5.6"
           pullPolicy: Always
@@ -672,32 +670,26 @@ tests:
           - name: regcred
           - name: anotherSecret
         collectorImage:
-          registry: ""
           repository: custom-collector-image
           tag: "7.8.9"
           pullPolicy: Never
         targetAllocatorImage:
-          registry: ""
           repository: custom-ta-image
           tag: "8.9.10"
           pullPolicy: Never
         configurationReloaderImage:
-          registry: ""
           repository: custom-configuration-reloader-image
           tag: "10.11.12"
           pullPolicy: Always
         filelogOffsetSyncImage:
-          registry: ""
           repository: custom-filelog-offset-sync-image
           tag: "13.14.15"
           pullPolicy: Never
         filelogOffsetVolumeOwnershipImage:
-          registry: ""
           repository: custom-filelog-offset-volume-ownership-image
           tag: "16.17.18"
           pullPolicy: Always
         agent0ConnectorImage:
-          registry: ""
           repository: custom-agent0-connector-image
           tag: "19.20.21"
           pullPolicy: Never
@@ -2060,12 +2052,10 @@ tests:
         signalControl:
           enabled: true
         signalControlCollectorImage:
-          registry: ""
           repository: custom-sc-collector
           tag: "9.9.9"
           pullPolicy: Always
         edgeProxyImage:
-          registry: ""
           repository: custom-edge-proxy
           tag: "8.8.8"
           pullPolicy: Never
@@ -2252,7 +2242,7 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].env[31].name
 
-  - it: deployment should support changing registries and repositories for images
+  - it: deployment should support changing repositories for images
     chart:
       version: 4.5.6
       appVersion: 99.100.101
@@ -2262,27 +2252,20 @@ tests:
     set:
       operator:
         image:
-          registry: customrepo.io
-          repository: repo/custom-operator-controller
+          repository: customrepo.io/repo/custom-operator-controller
         instrumentationImage:
-          registry: customrepo.io
-          repository: repo/custom-instrumentation
+          repository: customrepo.io/repo/custom-instrumentation
         collectorImage:
-          registry: customrepo.io
-          repository: repo/custom-collector
+          repository: customrepo.io/repo/custom-collector
         targetAllocatorImage:
-          registry: customrepo.io
-          repository: repo/custom-target-allocator
+          repository: customrepo.io/repo/custom-target-allocator
           tag: "latest"
         configurationReloaderImage:
-          registry: customrepo.io
-          repository: repo/custom-configuration-reloader
+          repository: customrepo.io/repo/custom-configuration-reloader
         filelogOffsetSyncImage:
-          registry: customrepo.io
-          repository: repo/custom-filelog-offset-sync
+          repository: customrepo.io/repo/custom-filelog-offset-sync
         filelogOffsetVolumeOwnershipImage:
-          registry: customrepo.io
-          repository: repo/custom-filelog-offset-volume-ownership
+          repository: customrepo.io/repo/custom-filelog-offset-volume-ownership
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image

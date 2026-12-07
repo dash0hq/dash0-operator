@@ -75,12 +75,13 @@ samples to trace contexts from custom labels and prefers Go build IDs over debug
 agent uses the process resource attribution of the upstream OpenTelemetry eBPF profiler: it no longer derives
 `service.name` from the process name, and `process.executable.name` is the executable's base name, such as `java`.
 
-The image defaults to registry `ghcr.io` and repository `parca-dev/parca-agent`. The debuginfo proxy defaults to
-registry `ghcr.io` and repository `dash0hq/debuginfo-proxy` with the chart's `appVersion`. Both
-`operator.ebpfProfilerImage` and `operator.debuginfoProxyImage` accept `registry`, `repository`, `tag`, `digest`, and
-`pullPolicy`; a digest takes precedence over a tag. `global.image.registry`, when set, overrides the per-image registry.
+The image repository defaults to `ghcr.io/parca-dev/parca-agent`. The debuginfo proxy defaults to
+`ghcr.io/dash0hq/debuginfo-proxy` with the chart's `appVersion`. Both `operator.ebpfProfilerImage` and
+`operator.debuginfoProxyImage` accept `repository`, `tag`, `digest`, and `pullPolicy`; a digest takes precedence over a tag.
 On GKE Autopilot, the workload allowlists only accept the default repositories, so only the tag or digest can be
 changed there.
+When `global.image.registry` is set, it replaces the leading `ghcr.io` of both repositories, see
+[Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror).
 
 ### Node-local delivery
 

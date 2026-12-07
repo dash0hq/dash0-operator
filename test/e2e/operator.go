@@ -341,22 +341,22 @@ func executeOperatorHelmChart(
 }
 
 func addHelmParametersForImages(arguments []string, images Images) []string {
-	arguments = setImageRepository(arguments, "operator.image", images.operator.repository)
+	arguments = setIfNotEmpty(arguments, "operator.image.repository", images.operator.repository)
 	arguments = setIfNotEmpty(arguments, "operator.image.tag", images.operator.tag)
 	arguments = setIfNotEmpty(arguments, "operator.image.digest", images.operator.digest)
 	arguments = setIfNotEmpty(arguments, "operator.image.pullPolicy", images.operator.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.instrumentationImage", images.instrumentation.repository)
+	arguments = setIfNotEmpty(arguments, "operator.instrumentationImage.repository", images.instrumentation.repository)
 	arguments = setIfNotEmpty(arguments, "operator.instrumentationImage.tag", images.instrumentation.tag)
 	arguments = setIfNotEmpty(arguments, "operator.instrumentationImage.digest", images.instrumentation.digest)
 	arguments = setIfNotEmpty(arguments, "operator.instrumentationImage.pullPolicy", images.instrumentation.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.collectorImage", images.collector.repository)
+	arguments = setIfNotEmpty(arguments, "operator.collectorImage.repository", images.collector.repository)
 	arguments = setIfNotEmpty(arguments, "operator.collectorImage.tag", images.collector.tag)
 	arguments = setIfNotEmpty(arguments, "operator.collectorImage.digest", images.collector.digest)
 	arguments = setIfNotEmpty(arguments, "operator.collectorImage.pullPolicy", images.collector.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.configurationReloaderImage",
+	arguments = setIfNotEmpty(arguments, "operator.configurationReloaderImage.repository",
 		images.configurationReloader.repository)
 	arguments = setIfNotEmpty(arguments, "operator.configurationReloaderImage.tag", images.configurationReloader.tag)
 	arguments = setIfNotEmpty(arguments, "operator.configurationReloaderImage.digest",
@@ -364,7 +364,7 @@ func addHelmParametersForImages(arguments []string, images Images) []string {
 	arguments = setIfNotEmpty(arguments, "operator.configurationReloaderImage.pullPolicy",
 		images.configurationReloader.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.filelogOffsetSyncImage",
+	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetSyncImage.repository",
 		images.fileLogOffsetSync.repository)
 	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetSyncImage.tag", images.fileLogOffsetSync.tag)
 	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetSyncImage.digest",
@@ -372,7 +372,7 @@ func addHelmParametersForImages(arguments []string, images Images) []string {
 	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetSyncImage.pullPolicy",
 		images.fileLogOffsetSync.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.filelogOffsetVolumeOwnershipImage",
+	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetVolumeOwnershipImage.repository",
 		images.fileLogOffsetVolumeOwnership.repository)
 	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetVolumeOwnershipImage.tag",
 		images.fileLogOffsetVolumeOwnership.tag)
@@ -381,12 +381,12 @@ func addHelmParametersForImages(arguments []string, images Images) []string {
 	arguments = setIfNotEmpty(arguments, "operator.filelogOffsetVolumeOwnershipImage.pullPolicy",
 		images.fileLogOffsetVolumeOwnership.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.targetAllocatorImage", images.targetAllocator.repository)
+	arguments = setIfNotEmpty(arguments, "operator.targetAllocatorImage.repository", images.targetAllocator.repository)
 	arguments = setIfNotEmpty(arguments, "operator.targetAllocatorImage.tag", images.targetAllocator.tag)
 	arguments = setIfNotEmpty(arguments, "operator.targetAllocatorImage.digest", images.targetAllocator.digest)
 	arguments = setIfNotEmpty(arguments, "operator.targetAllocatorImage.pullPolicy", images.targetAllocator.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.signalControlCollectorImage",
+	arguments = setIfNotEmpty(arguments, "operator.signalControlCollectorImage.repository",
 		images.signalControlCollector.repository)
 	arguments = setIfNotEmpty(arguments, "operator.signalControlCollectorImage.tag",
 		images.signalControlCollector.tag)
@@ -395,37 +395,27 @@ func addHelmParametersForImages(arguments []string, images Images) []string {
 	arguments = setIfNotEmpty(arguments, "operator.signalControlCollectorImage.pullPolicy",
 		images.signalControlCollector.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.edgeProxyImage", images.edgeProxy.repository)
+	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.repository", images.edgeProxy.repository)
 	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.tag", images.edgeProxy.tag)
 	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.digest", images.edgeProxy.digest)
 	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.pullPolicy", images.edgeProxy.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.agent0ConnectorImage", images.agent0Connector.repository)
+	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.repository", images.agent0Connector.repository)
 	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.tag", images.agent0Connector.tag)
 	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.digest", images.agent0Connector.digest)
 	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.pullPolicy", images.agent0Connector.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.syntheticsWorkerImage", images.syntheticsWorker.repository)
+	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.repository", images.syntheticsWorker.repository)
 	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.tag", images.syntheticsWorker.tag)
 	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.digest", images.syntheticsWorker.digest)
 	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.pullPolicy", images.syntheticsWorker.pullPolicy)
 
-	arguments = setImageRepository(arguments, "operator.debuginfoProxyImage", images.debuginfoProxy.repository)
+	arguments = setIfNotEmpty(arguments, "operator.debuginfoProxyImage.repository", images.debuginfoProxy.repository)
 	arguments = setIfNotEmpty(arguments, "operator.debuginfoProxyImage.tag", images.debuginfoProxy.tag)
 	arguments = setIfNotEmpty(arguments, "operator.debuginfoProxyImage.digest", images.debuginfoProxy.digest)
 	arguments = setIfNotEmpty(arguments, "operator.debuginfoProxyImage.pullPolicy", images.debuginfoProxy.pullPolicy)
 
 	return arguments
-}
-
-// setImageRepository sets the Helm repository to a full image path and clears the per-image registry so the chart does
-// not prepend its default ghcr.io. Old chart versions ignore the unknown registry value.
-func setImageRepository(arguments []string, imageValuePrefix string, repository string) []string {
-	if repository == "" {
-		return arguments
-	}
-	arguments = setHelmParameter(arguments, imageValuePrefix+".registry", "")
-	return setHelmParameter(arguments, imageValuePrefix+".repository", repository)
 }
 
 func setAdditionalHelmParameters(arguments []string, additionalHelmParameters map[string]string) []string {
