@@ -124,6 +124,13 @@ const (
 )
 
 var (
+	// expectedProfilerServiceAttributeStatements are the statements with which the transform processors for profiles and
+	// for the traces, metrics and logs of the eBPF profiler derive service attributes from Kubernetes labels.
+	expectedProfilerServiceAttributeStatements = []string{
+		`set(attributes["service.version"], attributes["k8s.pod.label.app.kubernetes.io/version"])   where attributes["service.version"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/version"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")`,
+		`set(attributes["service.namespace"], attributes["k8s.pod.label.app.kubernetes.io/part-of"]) where attributes["service.namespace"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil and attributes["k8s.pod.label.app.kubernetes.io/part-of"] != nil and (attributes["service.name"] == nil or attributes["k8s.pod.label.dash0.com/instrumented"] == "true")`,
+		`set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil`,
+	}
 	bearerWithAuthToken                             = fmt.Sprintf("Bearer ${env:%s}", authEnvVarNameDefaultIndexed(0))
 	monitoredNamespaces                             = []string{namespace1, namespace2}
 	emptyTargetAllocatorMtlsConfig                  = TargetAllocatorMtlsConfig{}
@@ -1747,6 +1754,8 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(connectors).ToNot(HaveKey("forward/profiles-processors"))
 			Expect(connectors).ToNot(HaveKey("forward/profiles-default-exporter"))
 
+			Expect(ReadFromMap(collectorConfig, []string{"processors", "transform/profiles/service_attributes"})).To(BeNil())
+
 			pipelines := readPipelines(collectorConfig)
 			for pipelineName := range pipelines {
 				Expect(pipelineName).ToNot(HavePrefix("profiles"))
@@ -1782,7 +1791,18 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(commonProcessors).To(ContainElement("resource_detection"))
 			Expect(commonProcessors).To(ContainElement("k8s_attributes/profiles"))
 			Expect(commonProcessors).ToNot(ContainElement("k8s_attributes"))
+			Expect(commonProcessors).To(ContainElement("transform/profiles/service_attributes"))
 			Expect(commonProcessors).To(ContainElement("transform/resources"))
+			Expect(slices.Index(commonProcessors, "transform/profiles/service_attributes")).To(
+				BeNumerically(">", slices.Index(commonProcessors, "k8s_attributes/profiles")))
+
+			serviceAttributesProcessor :=
+				ReadFromMap(collectorConfig, []string{"processors", "transform/profiles/service_attributes"})
+			Expect(serviceAttributesProcessor).ToNot(BeNil())
+			statementGroups := ReadFromMap(serviceAttributesProcessor, []string{"profile_statements"}).([]any)
+			Expect(statementGroups).To(HaveLen(1))
+			Expect(statementGroups[0].(map[string]any)["context"]).To(Equal("resource"))
+			Expect(statementGroups[0].(map[string]any)["statements"]).To(ConsistOf(expectedProfilerServiceAttributeStatements))
 			commonExporters := readPipelineExporters(pipelines, "profiles/common-processors")
 			Expect(commonExporters).To(ContainElement("forward/profiles-default-exporter"))
 
@@ -1790,6 +1810,139 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			defaultExporters := readPipelineExporters(pipelines, "profiles/export/default")
 			Expect(defaultExporters).To(ContainElement("otlp_grpc/dash0/default"))
 		})
+
+		DescribeTable("should derive the service attributes of profiles from Kubernetes labels",
+			func(resourceAttributes map[string]string, expectedResourceAttributes map[string]any) {
+				settings := component.TelemetrySettings{Logger: zap.NewNop()}
+				parser, err :=
+					ottlresource.NewParser(ottlfuncs.StandardFuncs[*ottlresource.TransformContext](), settings)
+				Expect(err).NotTo(HaveOccurred())
+				parsedStatements, err := parser.ParseStatements(expectedProfilerServiceAttributeStatements)
+				Expect(err).NotTo(HaveOccurred())
+				statementSeq := ottlresource.NewStatementSequence(
+					parsedStatements,
+					settings,
+					ottlresource.WithStatementSequenceErrorMode(ottl.IgnoreError),
+				)
+
+				resourceMetrics := pmetric.NewResourceMetrics()
+				for k, v := range resourceAttributes {
+					resourceMetrics.Resource().Attributes().PutStr(k, v)
+				}
+				tCtx := ottlresource.NewTransformContext(resourceMetrics.Resource(), resourceMetrics)
+				defer tCtx.Close()
+
+				Expect(statementSeq.Execute(context.Background(), tCtx)).To(Succeed())
+				Expect(resourceMetrics.Resource().Attributes().AsRaw()).To(Equal(expectedResourceAttributes))
+			},
+			Entry("all service attributes are derived when service.name is not set",
+				map[string]string{
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+					"service.name":      "my-app",
+					"service.version":   "1.2.3",
+					"service.namespace": "my-system",
+				}),
+			Entry("service.version and service.namespace already set by the profiler are kept",
+				map[string]string{
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "my-app",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("nothing is derived for a pod that is not instrumented when service.name is set",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace are derived for an instrumented pod when service.name is set",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"service.version":                         "1.2.3",
+					"service.namespace":                       "my-system",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace set in the process of an instrumented pod are kept",
+				map[string]string{
+					"service.name":                            "from-process",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"service.version":                         "from-process",
+					"service.namespace":                       "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("nothing is derived for an instrumented pod without an app.kubernetes.io/name label",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "true",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+			Entry("service.version and service.namespace are not derived when instrumentation was unsuccessful",
+				map[string]string{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "false",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				},
+				map[string]any{
+					"service.name":                            "from-process",
+					"k8s.pod.label.dash0.com/instrumented":    "false",
+					"k8s.pod.label.app.kubernetes.io/name":    "my-app",
+					"k8s.pod.label.app.kubernetes.io/version": "1.2.3",
+					"k8s.pod.label.app.kubernetes.io/part-of": "my-system",
+				}),
+		)
 
 		It("should isolate all eBPF agent signals while preserving downstream processing across the configuration matrix", func() {
 			for _, entry := range collectorConfigMatrix() {
@@ -1825,7 +1978,11 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					processor := collectorConfig["processors"].(map[string]any)["filter/profiler-source"]
 					Expect(ReadFromMap(processor.(map[string]any), []string{signal, "resource"})).To(
 						ConsistOf(`attributes["parca.agent"] == "true"`))
+					serviceAttributesProcessor := collectorConfig["processors"].(map[string]any)["transform/ebpf_profiler/service_attributes"]
+					Expect(readPipelineProcessors(pipelines, commonPipeline)).ToNot(
+						ContainElement("transform/ebpf_profiler/service_attributes"))
 					if !entry.config.EbpfProfilerEnabled {
+						Expect(serviceAttributesProcessor).To(BeNil())
 						Expect(connectors).ToNot(HaveKey(sourceRouter))
 						Expect(pipelines).ToNot(HaveKey(signal + "/route-source"))
 						Expect(pipelines).ToNot(HaveKey(agentPipeline))
@@ -1849,10 +2006,17 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					Expect(processors).To(ContainElement("k8s_attributes/profiles"))
 					Expect(processors).ToNot(ContainElement("k8s_attributes"))
 					Expect(processors).ToNot(ContainElement("filter/profiler-source"))
+					Expect(slices.Index(processors, any("transform/ebpf_profiler/service_attributes"))).To(
+						Equal(slices.Index(processors, any("k8s_attributes/profiles")) + 1))
+					statementGroups := ReadFromMap(serviceAttributesProcessor, []string{signal[:len(signal)-1] + "_statements"})
+					Expect(statementGroups).To(HaveLen(1))
+					Expect(statementGroups.([]any)[0].(map[string]any)["context"]).To(Equal("resource"))
+					Expect(statementGroups.([]any)[0].(map[string]any)["statements"]).To(ConsistOf(expectedProfilerServiceAttributeStatements))
 					remaining := func(processors []any) []any {
 						return slices.DeleteFunc(slices.Clone(processors), func(processor any) bool {
 							return processor == "memory_limiter" || processor == "k8s_attributes" ||
-								processor == "k8s_attributes/profiles" || processor == "filter/profiler-source"
+								processor == "k8s_attributes/profiles" || processor == "filter/profiler-source" ||
+								processor == "transform/ebpf_profiler/service_attributes"
 						})
 					}
 					Expect(remaining(processors)).To(Equal(remaining(readPipelineProcessors(pipelines, commonPipeline))))
