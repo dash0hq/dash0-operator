@@ -36,6 +36,7 @@ import (
 // TelemetryTransformationRuleReconciler synchronizes transformation rules with their configured Dash0 datasets.
 type TelemetryTransformationRuleReconciler struct {
 	client.Client
+	apiReader              client.Reader
 	pseudoClusterUid       types.UID
 	leaderElectionAware    util.LeaderElectionAware
 	apiClientPool          *ApiClientPool
@@ -51,12 +52,14 @@ type TelemetryTransformationRuleReconciler struct {
 // NewTelemetryTransformationRuleReconciler creates a transformation rule reconciler using the shared API transport.
 func NewTelemetryTransformationRuleReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TelemetryTransformationRuleReconciler {
 	return &TelemetryTransformationRuleReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -110,6 +113,9 @@ func (r *TelemetryTransformationRuleReconciler) ControllerName() string {
 
 // K8sClient returns the Kubernetes client used for synchronization.
 func (r *TelemetryTransformationRuleReconciler) K8sClient() client.Client { return r.Client }
+
+// ApiReader returns a reader that reads directly from the Kubernetes API server, bypassing the cache.
+func (r *TelemetryTransformationRuleReconciler) ApiReader() client.Reader { return r.apiReader }
 
 // GetDefaultApiConfigs returns the operator-wide API configuration.
 func (r *TelemetryTransformationRuleReconciler) GetDefaultApiConfigs() []ApiConfig {
@@ -340,14 +346,20 @@ func mapToTelemetryTransformationRuleDefinition(resource map[string]any) (*dash0
 	return definition, nil
 }
 
-// WriteSynchronizationResultToSynchronizedResource records endpoint, dataset, identity, and API errors in status.
-func (r *TelemetryTransformationRuleReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context, synchronizedResource client.Object, results synchronizationResults, logger logd.Logger,
+// ApplySynchronizationResultToStatus records endpoint, dataset, identity, and API errors in the in-memory status.
+func (r *TelemetryTransformationRuleReconciler) ApplySynchronizationResultToStatus(
+	synchronizedResource client.Object, generation int64, results synchronizationResults,
 ) {
 	resource := synchronizedResource.(*dash0v1alpha1.Dash0TelemetryTransformationRule)
-	resource.Status.SynchronizationStatus = results.resourceSyncStatus()
-	resource.Status.SynchronizedAt = metav1.Now()
-	resource.Status.ValidationIssues = nil
+	results.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &resource.Status.SynchronizationStatus,
+			synchronizedAt:        &resource.Status.SynchronizedAt,
+			observedGeneration:    &resource.Status.ObservedGeneration,
+			validationIssues:      &resource.Status.ValidationIssues,
+		},
+	)
 	for _, issues := range results.validationIssues {
 		resource.Status.ValidationIssues = append(resource.Status.ValidationIssues, issues...)
 	}
@@ -368,9 +380,6 @@ func (r *TelemetryTransformationRuleReconciler) WriteSynchronizationResultToSync
 			entry.Dash0Origin = result.successfullySynchronized[0].Labels.Origin
 		}
 		resource.Status.SynchronizationResults = append(resource.Status.SynchronizationResults, entry)
-	}
-	if err := r.Status().Update(ctx, resource); err != nil {
-		logger.Error(err, "Failed to update telemetry transformation rule synchronization status.")
 	}
 }
 

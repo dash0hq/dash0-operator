@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -524,6 +525,7 @@ var _ = Describe(
 					operatorManagerOnlyWarning    = "has a format that only the operator manager supports"
 					missingSlashError             = "Probably a slash is missing, use dns:///" + EndpointGrpcTest + " instead"
 					ignoredSkipVerifyWarning      = "sets insecureSkipVerify, which only the operator manager supports"
+					tlsResolutionFailedError      = "the certificates or the key of the tls settings of the export cannot be used"
 					noWarning                     = ""
 					endpointWithUnsupportedScheme = "dns://dns-server/endpoint.backend.com:4317"
 				)
@@ -797,6 +799,44 @@ var _ = Describe(
 							Endpoint:           "HTTP://endpoint.backend.com:4318",
 							Encoding:           dash0common.Proto,
 							InsecureSkipVerify: new(true),
+						}},
+						noWarning,
+					),
+					Entry("gRPC, tls with a missing config map without scheme",
+						dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: EndpointGrpcTest,
+							Tls:      tlsWithCa(),
+						}},
+						tlsResolutionFailedError,
+					),
+					Entry("gRPC, tls with a missing config map with http, which does not use the tls settings",
+						dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: "http://" + EndpointGrpcTest,
+							Tls:      tlsWithCa(),
+						}},
+						noWarning,
+					),
+					Entry("gRPC, tls with a missing config map with http and insecure=false",
+						dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: "http://" + EndpointGrpcTest,
+							Insecure: new(false),
+							Tls:      tlsWithCa(),
+						}},
+						tlsResolutionFailedError,
+					),
+					Entry("HTTP, tls with a missing config map with https",
+						dash0common.Export{Http: &dash0common.HttpConfiguration{
+							Endpoint: EndpointHttpTest,
+							Encoding: dash0common.Proto,
+							Tls:      tlsWithCa(),
+						}},
+						tlsResolutionFailedError,
+					),
+					Entry("HTTP, tls with a missing config map with http, which does not use the tls settings",
+						dash0common.Export{Http: &dash0common.HttpConfiguration{
+							Endpoint: "http://endpoint.backend.com:4318",
+							Encoding: dash0common.Proto,
+							Tls:      tlsWithCa(),
 						}},
 						noWarning,
 					),
@@ -1113,6 +1153,16 @@ var _ = Describe(
 						endpoint: "http://endpoint.backend.com:4317",
 						wanted:   "http://endpoint.backend.com:4317",
 					}),
+					Entry("http, insecure=true", grpcSelfMonitoringEndpointTestConfig{
+						endpoint: "http://endpoint.backend.com:4317",
+						insecure: new(true),
+						wanted:   "http://endpoint.backend.com:4317",
+					}),
+					Entry("http, insecure=false", grpcSelfMonitoringEndpointTestConfig{
+						endpoint: "HTTP://endpoint.backend.com:4317",
+						insecure: new(false),
+						wanted:   "https://endpoint.backend.com:4317",
+					}),
 					Entry("https, insecure=true", grpcSelfMonitoringEndpointTestConfig{
 						endpoint: "HTTPS://endpoint.backend.com:4317",
 						insecure: new(true),
@@ -1361,6 +1411,346 @@ var _ = Describe(
 							"service.namespace=dash0-operator,service.name=agent0-connector,service.version=1.2.3",
 						))
 					})
+			},
+		)
+
+		Describe(
+			"resolve the tls settings of the export for self-monitoring", func() {
+				var (
+					caCertificate          string
+					clientCertificate      string
+					clientKey              string
+					otherClientCertificate string
+					otherClientKey         string
+					createdObjectsTls      []client.Object
+				)
+
+				BeforeEach(func() {
+					EnsureOperatorNamespaceExists(ctx, k8sClient)
+					caCertificate, _ = SelfSignedCertificate("ca")
+					clientCertificate, clientKey = SelfSignedCertificate("client")
+					otherClientCertificate, otherClientKey = SelfSignedCertificate("other-client")
+				})
+
+				AfterEach(func() {
+					createdObjectsTls = DeleteAllCreatedObjects(ctx, k8sClient, createdObjectsTls)
+				})
+
+				createCaConfigMap := func(data map[string]string, binaryData map[string][]byte) {
+					configMap := &corev1.ConfigMap{
+						ObjectMeta: metav1.ObjectMeta{Namespace: OperatorNamespace, Name: "ca-bundle"},
+						Data:       data,
+						BinaryData: binaryData,
+					}
+					Expect(k8sClient.Create(ctx, configMap)).To(Succeed())
+					createdObjectsTls = append(createdObjectsTls, configMap)
+				}
+
+				createClientCertSecret := func(certificate string, key string) *corev1.Secret {
+					secret := &corev1.Secret{
+						ObjectMeta: metav1.ObjectMeta{Namespace: OperatorNamespace, Name: "client-cert"},
+						Data:       map[string][]byte{"tls.crt": []byte(certificate), "tls.key": []byte(key)},
+					}
+					Expect(k8sClient.Create(ctx, secret)).To(Succeed())
+					createdObjectsTls = append(createdObjectsTls, secret)
+					return secret
+				}
+
+				convert := func(export dash0common.Export) SelfMonitoringConfiguration {
+					selfMonitoringConfiguration, err := ConvertOperatorConfigurationResourceToSelfMonitoringConfiguration(
+						ctx,
+						k8sClient,
+						OperatorNamespace,
+						&dash0v1alpha1.Dash0OperatorConfiguration{
+							ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+							Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+								SelfMonitoring: dash0v1alpha1.SelfMonitoring{Enabled: new(true)},
+								Exports:        []dash0common.Export{export},
+							},
+						},
+						logger,
+					)
+					Expect(err).ToNot(HaveOccurred())
+					return selfMonitoringConfiguration
+				}
+
+				grpcExportWithTls := func() dash0common.Export {
+					return dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}
+				}
+
+				It("should resolve the CA certificate from a config map", func() {
+					createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+					selfMonitoringConfiguration := convert(dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Tls:      tlsWithCa(),
+					}})
+					Expect(selfMonitoringConfiguration.SelfMonitoringEnabled).To(BeTrue())
+					Expect(selfMonitoringConfiguration.Export.Grpc.Tls).To(Equal(tlsWithCa()))
+					Expect(selfMonitoringConfiguration.ResolvedTls).To(
+						Equal(&common.TlsCertificates{CaCertificate: caCertificate}))
+					Expect(selfMonitoringConfiguration.TlsSha).ToNot(BeEmpty())
+				})
+
+				It("should resolve the CA certificate from the binary data of a config map", func() {
+					createCaConfigMap(nil, map[string][]byte{"ca.crt": []byte(caCertificate)})
+					selfMonitoringConfiguration := convert(dash0common.Export{Http: &dash0common.HttpConfiguration{
+						Endpoint: EndpointHttpTest,
+						Encoding: dash0common.Proto,
+						Tls:      tlsWithCa(),
+					}})
+					Expect(selfMonitoringConfiguration.ResolvedTls).To(
+						Equal(&common.TlsCertificates{CaCertificate: caCertificate}))
+				})
+
+				DescribeTable("should resolve the certificates and the key",
+					func(export dash0common.Export) {
+						createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+						createClientCertSecret(clientCertificate, clientKey)
+						selfMonitoringConfiguration := convert(export)
+						Expect(selfMonitoringConfiguration.SelfMonitoringEnabled).To(BeTrue())
+						Expect(selfMonitoringTlsSettings(selfMonitoringConfiguration.Export)).To(
+							Equal(tlsWithCaAndClientCertificate()))
+						Expect(selfMonitoringConfiguration.ResolvedTls).To(Equal(&common.TlsCertificates{
+							CaCertificate:     caCertificate,
+							ClientCertificate: clientCertificate,
+							ClientKey:         clientKey,
+						}))
+						Expect(selfMonitoringConfiguration.TlsSha).ToNot(BeEmpty())
+					},
+					Entry("gRPC without scheme", dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+					Entry("gRPC with http and insecure=false", dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: "http://" + EndpointGrpcTest,
+						Insecure: new(false),
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+					Entry("HTTP with https", dash0common.Export{Http: &dash0common.HttpConfiguration{
+						Endpoint: EndpointHttpTest,
+						Encoding: dash0common.Proto,
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+				)
+
+				DescribeTable("should not use the tls settings for a plaintext endpoint",
+					func(export dash0common.Export) {
+						selfMonitoringConfiguration := convert(export)
+						Expect(selfMonitoringConfiguration.SelfMonitoringEnabled).To(BeTrue())
+						Expect(selfMonitoringTlsSettings(selfMonitoringConfiguration.Export)).To(BeNil())
+						Expect(selfMonitoringConfiguration.ResolvedTls).To(BeNil())
+						Expect(selfMonitoringConfiguration.TlsSha).To(BeEmpty())
+					},
+					Entry("gRPC with http", dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: "http://" + EndpointGrpcTest,
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+					Entry("gRPC without scheme and insecure=true", dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Insecure: new(true),
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+					Entry("HTTP with http", dash0common.Export{Http: &dash0common.HttpConfiguration{
+						Endpoint: "HTTP://endpoint.backend.com:4318",
+						Encoding: dash0common.Proto,
+						Tls:      tlsWithCaAndClientCertificate(),
+					}}),
+				)
+
+				It("should change the hash when the certificates or the key change", func() {
+					createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+					secret := createClientCertSecret(clientCertificate, clientKey)
+					tlsSha := convert(grpcExportWithTls()).TlsSha
+					Expect(convert(grpcExportWithTls()).TlsSha).To(Equal(tlsSha))
+
+					secret.Data = map[string][]byte{
+						"tls.crt": []byte(otherClientCertificate),
+						"tls.key": []byte(otherClientKey),
+					}
+					Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+					Expect(convert(grpcExportWithTls()).TlsSha).ToNot(Equal(tlsSha))
+				})
+
+				DescribeTable("should disable self-monitoring if the tls settings cannot be used",
+					func(setup func()) {
+						setup()
+						Expect(convert(grpcExportWithTls())).To(Equal(SelfMonitoringConfiguration{}))
+					},
+					Entry("missing config map", func() {
+						createClientCertSecret(clientCertificate, clientKey)
+					}),
+					Entry("missing key in the config map", func() {
+						createCaConfigMap(map[string]string{"other.crt": caCertificate}, nil)
+						createClientCertSecret(clientCertificate, clientKey)
+					}),
+					Entry("CA certificate that is not PEM-encoded", func() {
+						createCaConfigMap(map[string]string{"ca.crt": "not a certificate"}, nil)
+						createClientCertSecret(clientCertificate, clientKey)
+					}),
+					Entry("missing secret", func() {
+						createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+					}),
+					Entry("client certificate and key that do not match", func() {
+						createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+						createClientCertSecret(clientCertificate, otherClientKey)
+					}),
+				)
+
+				It("should disable self-monitoring if the tls settings have a client certificate without key", func() {
+					createCaConfigMap(map[string]string{"ca.crt": caCertificate}, nil)
+					createClientCertSecret(clientCertificate, clientKey)
+					tlsConfig := tlsWithCaAndClientCertificate()
+					tlsConfig.Key = nil
+					Expect(convert(dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+						Endpoint: EndpointGrpcTest,
+						Tls:      tlsConfig,
+					}})).To(Equal(SelfMonitoringConfiguration{}))
+				})
+			},
+		)
+
+		Describe(
+			"mount the certificates and the key of the tls settings", func() {
+				volumeMount := corev1.VolumeMount{
+					Name:      "self-monitoring-tls-certs",
+					MountPath: "/etc/certs/self-monitoring",
+					ReadOnly:  true,
+				}
+
+				envVarCount := func(container corev1.Container, name string) int {
+					count := 0
+					for _, envVar := range container.Env {
+						if envVar.Name == name {
+							count++
+						}
+					}
+					return count
+				}
+
+				It("should mount the certificates and the key into the collector and the Go SDK containers", func() {
+					deployment := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{
+						Spec: corev1.PodSpec{Containers: []corev1.Container{
+							{Name: "opentelemetry-collector"},
+							{Name: "configuration-reloader"},
+						}},
+					}}}
+					selfMonitoringConfiguration := SelfMonitoringConfiguration{
+						SelfMonitoringEnabled: true,
+						Export: dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: EndpointGrpcTest,
+							Tls:      tlsWithCaAndClientCertificate(),
+						}},
+						TlsSha: "tls-sha",
+					}
+					// The second call checks that updating a pod template that already has the tls settings does not
+					// add them twice.
+					for range 2 {
+						Expect(EnableSelfMonitoringInDeployment(
+							deployment, selfMonitoringConfiguration, "1.2.3", false, "opentelemetry-collector",
+						)).To(Succeed())
+					}
+
+					podTemplate := deployment.Spec.Template
+					Expect(podTemplate.Annotations).To(HaveKeyWithValue("self-monitoring-tls-sha", "tls-sha"))
+					Expect(podTemplate.Spec.Volumes).To(Equal([]corev1.Volume{{
+						Name: "self-monitoring-tls-certs",
+						VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{
+							Sources: []corev1.VolumeProjection{
+								{ConfigMap: &corev1.ConfigMapProjection{
+									LocalObjectReference: corev1.LocalObjectReference{Name: "ca-bundle"},
+									Items:                []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},
+								}},
+								{Secret: &corev1.SecretProjection{
+									LocalObjectReference: corev1.LocalObjectReference{Name: "client-cert"},
+									Items:                []corev1.KeyToPath{{Key: "tls.crt", Path: "tls.crt"}},
+								}},
+								{Secret: &corev1.SecretProjection{
+									LocalObjectReference: corev1.LocalObjectReference{Name: "client-cert"},
+									Items:                []corev1.KeyToPath{{Key: "tls.key", Path: "tls.key"}},
+								}},
+							},
+						}},
+					}}))
+
+					collectorContainer := podTemplate.Spec.Containers[0]
+					Expect(collectorContainer.VolumeMounts).To(Equal([]corev1.VolumeMount{volumeMount}))
+					Expect(collectorContainer.Env).To(ContainElements(
+						corev1.EnvVar{Name: "DASH0_SELF_MONITORING_TLS_CA", Value: "/etc/certs/self-monitoring/ca.crt"},
+						corev1.EnvVar{Name: "DASH0_SELF_MONITORING_TLS_CERT", Value: "/etc/certs/self-monitoring/tls.crt"},
+						corev1.EnvVar{Name: "DASH0_SELF_MONITORING_TLS_KEY", Value: "/etc/certs/self-monitoring/tls.key"},
+					))
+					Expect(envVarCount(collectorContainer, "DASH0_SELF_MONITORING_TLS_CA")).To(Equal(1))
+					Expect(envVarCount(collectorContainer, "OTEL_EXPORTER_OTLP_CERTIFICATE")).To(Equal(0))
+
+					sdkContainer := podTemplate.Spec.Containers[1]
+					Expect(sdkContainer.VolumeMounts).To(Equal([]corev1.VolumeMount{volumeMount}))
+					Expect(sdkContainer.Env).To(ContainElements(
+						corev1.EnvVar{Name: "OTEL_EXPORTER_OTLP_CERTIFICATE", Value: "/etc/certs/self-monitoring/ca.crt"},
+						corev1.EnvVar{
+							Name:  "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+							Value: "/etc/certs/self-monitoring/tls.crt",
+						},
+						corev1.EnvVar{Name: "OTEL_EXPORTER_OTLP_CLIENT_KEY", Value: "/etc/certs/self-monitoring/tls.key"},
+					))
+					Expect(envVarCount(sdkContainer, "OTEL_EXPORTER_OTLP_CERTIFICATE")).To(Equal(1))
+					Expect(envVarCount(sdkContainer, "DASH0_SELF_MONITORING_TLS_CA")).To(Equal(0))
+				})
+
+				It("should only mount the CA certificate if there is no client certificate", func() {
+					daemonSet := &appsv1.DaemonSet{Spec: appsv1.DaemonSetSpec{Template: corev1.PodTemplateSpec{
+						Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent0-connector"}}},
+					}}}
+					Expect(EnableSelfMonitoringInDaemonSet(
+						daemonSet,
+						SelfMonitoringConfiguration{
+							SelfMonitoringEnabled: true,
+							Export: dash0common.Export{Http: &dash0common.HttpConfiguration{
+								Endpoint: EndpointHttpTest,
+								Encoding: dash0common.Proto,
+								Tls:      tlsWithCa(),
+							}},
+							TlsSha: "tls-sha",
+						},
+						"1.2.3",
+						false,
+						"",
+					)).To(Succeed())
+
+					podSpec := daemonSet.Spec.Template.Spec
+					Expect(podSpec.Volumes).To(HaveLen(1))
+					Expect(podSpec.Volumes[0].Projected.Sources).To(HaveLen(1))
+					Expect(podSpec.Containers[0].VolumeMounts).To(Equal([]corev1.VolumeMount{volumeMount}))
+					Expect(envVarCount(podSpec.Containers[0], "OTEL_EXPORTER_OTLP_CERTIFICATE")).To(Equal(1))
+					Expect(envVarCount(podSpec.Containers[0], "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE")).To(Equal(0))
+					Expect(envVarCount(podSpec.Containers[0], "OTEL_EXPORTER_OTLP_CLIENT_KEY")).To(Equal(0))
+				})
+
+				It("should neither mount anything nor add the annotation without tls settings", func() {
+					deployment := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{
+						Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent0-connector"}}},
+					}}}
+					Expect(EnableSelfMonitoringInDeployment(
+						deployment,
+						SelfMonitoringConfiguration{
+							SelfMonitoringEnabled: true,
+							Export: dash0common.Export{Grpc: &dash0common.GrpcConfiguration{
+								Endpoint: EndpointGrpcTest,
+							}},
+						},
+						"1.2.3",
+						false,
+						"",
+					)).To(Succeed())
+
+					podTemplate := deployment.Spec.Template
+					Expect(podTemplate.Annotations).ToNot(HaveKey("self-monitoring-tls-sha"))
+					Expect(podTemplate.Spec.Volumes).To(BeEmpty())
+					Expect(podTemplate.Spec.Containers[0].VolumeMounts).To(BeEmpty())
+					Expect(envVarCount(podTemplate.Spec.Containers[0], "OTEL_EXPORTER_OTLP_CERTIFICATE")).To(Equal(0))
+				})
 			},
 		)
 
@@ -1732,6 +2122,49 @@ var _ = Describe(
                 headers:
                   - name: X-Api-Key
                     value: "${env:DASH0_HEADER_HTTP_DEFAULT_0_0}"
+`),
+						},
+					),
+					Entry(
+						"should render the CA certificate of a gRPC export",
+						exportToCollectorMetricsSelfMonitoringPipelineTestConfig{
+							selfMonitoringConfiguration: createSelfMonitoringConfiguration(
+								&dash0common.Export{
+									Grpc: &dash0common.GrpcConfiguration{
+										Endpoint: EndpointGrpcTest,
+										Tls:      tlsWithCa(),
+										Headers:  []dash0common.Header{{Name: "Key1", Value: "Value1"}},
+									},
+								},
+							),
+							expectedMetricsPipelineString: expectedMetricsPipeline(`
+                protocol: grpc
+                endpoint: https://endpoint.backend.com:4317
+                certificate: "${env:DASH0_SELF_MONITORING_TLS_CA}"
+                headers:
+                  - name: Key1
+                    value: "Value1"
+`),
+						},
+					),
+					Entry(
+						"should render the certificates and the key of an HTTP export",
+						exportToCollectorMetricsSelfMonitoringPipelineTestConfig{
+							selfMonitoringConfiguration: createSelfMonitoringConfiguration(
+								&dash0common.Export{
+									Http: &dash0common.HttpConfiguration{
+										Endpoint: EndpointHttpTest,
+										Tls:      tlsWithCaAndClientCertificate(),
+										Encoding: dash0common.Proto,
+									},
+								},
+							),
+							expectedMetricsPipelineString: expectedMetricsPipeline(`
+                protocol: http/protobuf
+                endpoint: https://endpoint.backend.com:4318
+                certificate: "${env:DASH0_SELF_MONITORING_TLS_CA}"
+                client_certificate: "${env:DASH0_SELF_MONITORING_TLS_CERT}"
+                client_key: "${env:DASH0_SELF_MONITORING_TLS_KEY}"
 `),
 						},
 					),
@@ -2357,6 +2790,31 @@ var _ = Describe("redacting the self-monitoring configuration for logging", func
 		Expect(redacted.Export.Dash0.Authorization.SecretRef).ToNot(BeNil())
 		Expect(redacted.Export.Dash0.Authorization.SecretRef.Name).To(Equal(SecretRefTest.Name))
 	})
+
+	It("redacts the resolved certificates and key", func() {
+		cfg := SelfMonitoringConfiguration{
+			SelfMonitoringEnabled: true,
+			Export: dash0common.Export{
+				Grpc: &dash0common.GrpcConfiguration{Endpoint: EndpointGrpcTest, Tls: tlsWithCa()},
+			},
+			ResolvedTls: &common.TlsCertificates{CaCertificate: "ca", ClientCertificate: "cert", ClientKey: "key"},
+			TlsSha:      "tls-sha",
+		}
+
+		redacted := cfg.RedactedForLogging()
+
+		Expect(redacted.ResolvedTls).To(Equal(&common.TlsCertificates{
+			CaCertificate:     dash0common.RedactedValue,
+			ClientCertificate: dash0common.RedactedValue,
+			ClientKey:         dash0common.RedactedValue,
+		}))
+		Expect(redacted.TlsSha).To(Equal("tls-sha"))
+		Expect(redacted.Export.Grpc.Tls).To(Equal(tlsWithCa()))
+
+		// the original configuration must not be mutated
+		Expect(cfg.ResolvedTls).To(
+			Equal(&common.TlsCertificates{CaCertificate: "ca", ClientCertificate: "cert", ClientKey: "key"}))
+	})
 })
 
 var _ = Describe("redacting the OTel SDK config for logging", func() {
@@ -2383,7 +2841,39 @@ var _ = Describe("redacting the OTel SDK config for logging", func() {
 		Expect(cfg.Headers[util.Dash0DatasetHeaderName]).To(Equal(DatasetCustomTest))
 	})
 
+	It("redacts the certificates and the key while leaving empty values empty", func() {
+		cfg := &common.OTelSdkConfig{
+			Endpoint: EndpointGrpcTest,
+			Protocol: common.ProtocolGrpc,
+			Tls:      &common.TlsCertificates{CaCertificate: "ca"},
+		}
+
+		redacted := redactOTelSdkConfigForLogging(cfg)
+
+		Expect(redacted.Tls).To(Equal(&common.TlsCertificates{CaCertificate: dash0common.RedactedValue}))
+		Expect(cfg.Tls.CaCertificate).To(Equal("ca"))
+	})
+
 	It("returns nil for a nil config", func() {
 		Expect(redactOTelSdkConfigForLogging(nil)).To(BeNil())
 	})
 })
+
+func tlsWithCa() *dash0common.TlsConfiguration {
+	return &dash0common.TlsConfiguration{
+		Ca: &dash0common.CertificateSource{
+			ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+		},
+	}
+}
+
+func tlsWithCaAndClientCertificate() *dash0common.TlsConfiguration {
+	tlsConfig := tlsWithCa()
+	tlsConfig.Cert = &dash0common.CertificateSource{
+		SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+	}
+	tlsConfig.Key = &dash0common.PrivateKeySource{
+		SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+	}
+	return tlsConfig
+}

@@ -1024,11 +1024,93 @@ Please note that it is a validation error to set both `insecure` and `insecureSk
 - For HTTP, the connection security is automatically detected based on whether the endpoint URL starts with `http://` or `https://`
 - When using TLS, you can set `insecureSkipVerify: true` to disable the verification of the server's certificate chain, which can be useful when using self-signed certificates.
 
+#### Custom CA Certificates and Mutual TLS
+
+If the certificate of the endpoint is signed by a private certificate authority, you can provide the CA certificate via
+`tls.ca`, so that the collectors verify the endpoint's certificate with it. If the endpoint requires mutual TLS, provide
+a client certificate via `tls.cert` and its private key via `tls.key`; `cert` and `key` have to be provided together.
+The CA certificate and the client certificate can be sourced from a secret (`secretKeyRef`) or a config map
+(`configMapKeyRef`), the private key only from a secret (`secretKeyRef`):
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0OperatorConfiguration
+metadata:
+  name: dash0-operator-configuration
+spec:
+  exports:
+    - grpc:
+        endpoint: ... # provide the OTLP gRPC endpoint of your observability backend here
+        tls:
+          ca:
+            configMapKeyRef:
+              name: my-ca-bundle # a config map holding the PEM-encoded CA certificate(s)
+              key: ca.crt
+          cert:
+            secretKeyRef:
+              name: my-client-cert # a secret holding the PEM-encoded client certificate and key
+              key: tls.crt
+          key:
+            secretKeyRef:
+              name: my-client-cert
+              key: tls.key
+```
+
+The `tls` settings are available for `grpc` and `http` exports, both in the operator configuration resource (and the
+Helm value `operator.exports`) and in Dash0 monitoring resources. The referenced secrets and config maps have to exist in
+the namespace of the Dash0 operator, also when they are referenced from a Dash0 monitoring resource in another
+namespace.
+
+The `tls` settings are ignored for endpoints starting with `http://`, except for a `grpc` export with `insecure: false`,
+which uses TLS for such an endpoint. For a `grpc` export, it is a validation error to combine `tls` with
+`insecure: true`.
+
+The collectors read the CA certificate only when they start or apply a changed configuration. When a referenced CA
+certificate changes, the operator
+restarts the collector pods of the daemonset and the cluster metrics collector deployment. A changed client certificate
+and key are used without a restart: the collectors read them again for a new connection if they have last read them more
+than five minutes ago, connections that are already established keep using the previous client certificate. This does
+not apply to the export that receives the self-monitoring telemetry, see
+[Self-Monitoring Telemetry](#self-monitoring-telemetry). In both
+cases, the kubelet takes a while to update the files in the collector pods, see
+[Mounted ConfigMaps are updated automatically](https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically).
+When `tls` settings are added or changed, or when exports with `tls` settings are reordered or removed, the operator
+replaces the collector pods. Until a pod has been replaced, it sends the telemetry of an export either without
+certificates or with the certificates that it has mounted for the export at the same position before.
+
+If a referenced secret or config map, or the referenced key in it, does not exist or is empty, if a CA certificate or
+client certificate is not PEM-encoded, or if the client certificate and the private key do not belong together, the
+operator logs an error. For an export of the operator configuration resource, the operator does not apply any changes to
+the collectors until the problem has been fixed. Collector pods that are created in the meantime, for example on a new
+node, do not start while a referenced secret, config map or key is missing. Since the kubelet also updates the files in
+running collector pods, a collector that starts or restarts while a certificate or key is invalid fails to start, and
+running collectors fail to open new connections once they read an invalid client certificate and key. For an export of
+a Dash0 monitoring resource, the telemetry of that namespace is sent to the exports of the operator configuration
+resource instead.
+
+Keep the client certificate and its private key in one secret, for example a secret of type `kubernetes.io/tls`, and
+update both keys in one write. When they are updated one after the other, the certificate and the key do not belong
+together in between, with the consequences described above. For an export of a Dash0 monitoring resource, the operator
+additionally replaces the collector pods twice, once for each update.
+
 #### Self-Monitoring Telemetry
 
 For self-monitoring telemetry, `insecureSkipVerify` is only applied by the operator manager, for both `grpc` and `http`
 exports. The OpenTelemetry collectors and other operator components send their self-monitoring telemetry with
 certificate verification, which fails if the certificate of the endpoint cannot be verified.
+
+Self-monitoring telemetry uses the `tls` settings of the export it is sent to, that is, the first export of the operator
+configuration resource, with the same rules for endpoints starting with `http://` as described above. The operator
+manager, the OpenTelemetry collectors and other operator components verify the certificate of the endpoint with the
+configured CA certificate and send the configured client certificate.
+
+The OpenTelemetry collectors and other operator components read the certificates and the key for their self-monitoring
+telemetry only when they start. When a referenced certificate or key changes, for example when the client certificate is
+renewed, the operator restarts all of them. The operator manager applies the change without a restart.
+
+If a certificate or the key cannot be used, for one of the reasons listed above, the operator logs an error, and the
+operator manager and the operator components other than the collectors do not send self-monitoring telemetry until the
+problem has been fixed. The collectors are not updated in the meantime, as described above.
 
 ## Using a Container Image Registry Mirror
 

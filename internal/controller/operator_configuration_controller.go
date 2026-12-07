@@ -4,17 +4,24 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
+	"sync/atomic"
 
 	otelmetric "go.opentelemetry.io/otel/metric"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	"github.com/dash0hq/dash0-operator/internal/agent0connector"
@@ -26,6 +33,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker"
 	"github.com/dash0hq/dash0-operator/internal/targetallocator"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/exporters"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
@@ -51,6 +59,9 @@ type OperatorConfigurationReconciler struct {
 	images                            util.Images
 	operatorNamespace                 string
 	developmentMode                   bool
+	// exportTlsReferences holds the secret and config map keys that the tls settings of the exports of the operator
+	// configuration resource reference, as of the most recent reconciliation.
+	exportTlsReferences atomic.Pointer[exporters.TlsReferences]
 }
 
 const (
@@ -105,10 +116,90 @@ func (r *OperatorConfigurationReconciler) SetupWithManager(mgr ctrl.Manager) err
 		r.DanglingEventsTimeouts = defaultDanglingEventsTimeouts
 	}
 
+	// Changes of the certificates of an export reconcile the operator configuration resource: that reconcile updates the
+	// collectors, which use the tls settings of all exports, and the self-monitoring of the operator manager and of every
+	// other workload.
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&dash0v1alpha1.Dash0OperatorConfiguration{}).
+		Watches(
+			&corev1.Secret{},
+			handler.EnqueueRequestsFromMapFunc(r.exportTlsReferenceRequests),
+			builder.WithPredicates(r.exportTlsReferencePredicate())).
+		Watches(
+			&corev1.ConfigMap{},
+			handler.EnqueueRequestsFromMapFunc(r.exportTlsReferenceRequests),
+			builder.WithPredicates(r.exportTlsReferencePredicate())).
 		WithEventFilter(operatorConfigurationPredicate{}).
 		Complete(r)
+}
+
+// exportTlsReferencePredicate matches events for the secrets and config maps that the tls settings of the exports of the
+// operator configuration resource or the monitoring resources reference. Updates only match if they change the value of
+// a referenced key. The references are looked up for every event, since they change with the exports.
+func (r *OperatorConfigurationReconciler) exportTlsReferencePredicate() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool {
+			return len(r.exportTlsReferencedKeys(e.Object)) > 0
+		},
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			for _, key := range r.exportTlsReferencedKeys(e.ObjectNew) {
+				if !bytes.Equal(valueOf(e.ObjectOld, key), valueOf(e.ObjectNew, key)) {
+					return true
+				}
+			}
+			return false
+		},
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			return len(r.exportTlsReferencedKeys(e.Object)) > 0
+		},
+		GenericFunc: func(e event.GenericEvent) bool {
+			return len(r.exportTlsReferencedKeys(e.Object)) > 0
+		},
+	}
+}
+
+func (r *OperatorConfigurationReconciler) exportTlsReferencedKeys(object client.Object) []string {
+	if object.GetNamespace() != r.operatorNamespace {
+		return nil
+	}
+	_, isSecret := object.(*corev1.Secret)
+	keys := r.exportTlsReferences.Load().ReferencedKeys(object.GetName(), isSecret)
+	if r.collectorManager == nil {
+		return keys
+	}
+	return slices.Concat(keys, r.collectorManager.ExportTlsReferencedKeys(object.GetName(), isSecret))
+}
+
+func valueOf(object client.Object, key string) []byte {
+	switch o := object.(type) {
+	case *corev1.Secret:
+		return o.Data[key]
+	case *corev1.ConfigMap:
+		if value, ok := o.Data[key]; ok {
+			return []byte(value)
+		}
+		return o.BinaryData[key]
+	}
+	return nil
+}
+
+func (r *OperatorConfigurationReconciler) exportTlsReferenceRequests(
+	ctx context.Context,
+	object client.Object,
+) []reconcile.Request {
+	logger := logd.FromContext(ctx)
+	operatorConfigurationResource, err := resources.FindUniqueOrMostRecentResourceInScope(
+		ctx, r.Client, "", &dash0v1alpha1.Dash0OperatorConfiguration{}, logger)
+	if err != nil || operatorConfigurationResource == nil {
+		return nil
+	}
+	logger.Info(
+		"a secret or config map that the tls settings of an export reference has changed, reconciling the operator "+
+			"configuration resource",
+		"namespace", object.GetNamespace(),
+		"name", object.GetName(),
+	)
+	return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(operatorConfigurationResource.Get())}}
 }
 
 func (r *OperatorConfigurationReconciler) InitializeSelfMonitoringMetrics(
@@ -157,6 +248,7 @@ func (r *OperatorConfigurationReconciler) Reconcile(ctx context.Context, req ctr
 
 	if resourceDeleted {
 		logger.Info("Reconciling the deletion of the operator configuration resource", "name", req.Name)
+		r.exportTlsReferences.Store(nil)
 		r.removeAllOperatorConfigurationSettings(ctx, logger)
 		r.ComponentSettingsConflictReporter.Report(ctx, logger)
 		if err = r.reconcileOpenTelemetryCollector(ctx, logger); err != nil {
@@ -199,6 +291,7 @@ func (r *OperatorConfigurationReconciler) Reconcile(ctx context.Context, req ctr
 		logger.Info("stopping operator configuration resource reconcile after uniqueness check")
 		return ctrl.Result{}, nil
 	}
+	r.exportTlsReferences.Store(exporters.NewTlsReferences(operatorConfigurationResource.EffectiveExports()))
 
 	if _, err = resources.InitStatusConditions(
 		ctx,
@@ -292,6 +385,7 @@ func (r *OperatorConfigurationReconciler) applyOperatorManagerSelfMonitoringSett
 			selfMonitoringAndApiAccessConfiguration.Export,
 			selfMonitoringAndApiAccessConfiguration.Token,
 			selfMonitoringAndApiAccessConfiguration.ResolvedSecretHeaderValues,
+			selfMonitoringAndApiAccessConfiguration.ResolvedTls,
 			r.pseudoClusterUid,
 			clusterName,
 			r.operatorDeploymentNamespace,

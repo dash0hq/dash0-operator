@@ -985,6 +985,7 @@ spec:
 func createSyntheticCheckReconciler(clusterId string) *SyntheticCheckReconciler {
 	syntheticCheckReconciler := NewSyntheticCheckReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		leaderElectionAware,
 		testApiClientPool(),
@@ -1168,6 +1169,7 @@ func verifySyntheticCheckSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(syntheticCheck.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(syntheticCheck.Status.ObservedGeneration).To(Equal(syntheticCheck.Generation))
 			g.Expect(syntheticCheck.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(syntheticCheck.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			// syntheticChecks have no operator-side validations, all local validations are encoded in the CRD already

@@ -36,6 +36,7 @@ import (
 
 type SamplingRuleReconciler struct {
 	client.Client
+	apiReader              client.Reader
 	pseudoClusterUid       types.UID
 	leaderElectionAware    util.LeaderElectionAware
 	apiClientPool          *ApiClientPool
@@ -53,12 +54,14 @@ var (
 
 func NewSamplingRuleReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SamplingRuleReconciler {
 	return &SamplingRuleReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SamplingRuleReconciler) ControllerName() string {
 
 func (r *SamplingRuleReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SamplingRuleReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SamplingRuleReconciler) SetDefaultApiConfigs(
@@ -325,8 +332,9 @@ func (r *SamplingRuleReconciler) Reconcile(ctx context.Context, req reconcile.Re
 		msg := "cannot serialize the sampling rule resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				samplingRuleResource,
 				synchronizationResults{},
 				logger,
@@ -548,17 +556,22 @@ func (r *SamplingRuleReconciler) renderSamplingRuleUrl(
 	), samplingRuleOrigin
 }
 
-func (r *SamplingRuleReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SamplingRuleReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	samplingRule := synchronizedResource.(*dash0v1alpha1.Dash0SamplingRule)
 
-	samplingRule.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	samplingRule.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	samplingRule.Status.ValidationIssues = nil
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &samplingRule.Status.SynchronizationStatus,
+			synchronizedAt:        &samplingRule.Status.SynchronizedAt,
+			observedGeneration:    &samplingRule.Status.ObservedGeneration,
+			validationIssues:      &samplingRule.Status.ValidationIssues,
+		},
+	)
 
 	samplingRuleSyncResults := make([]dash0v1alpha1.Dash0SamplingRuleSynchronizationResultPerEndpointAndDataset, 0,
 		len(syncResults.resultsPerApiConfig))
@@ -589,10 +602,6 @@ func (r *SamplingRuleReconciler) WriteSynchronizationResultToSynchronizedResourc
 		samplingRuleSyncResults = append(samplingRuleSyncResults, syncResultPerEndpointAndDataset)
 	}
 	samplingRule.Status.SynchronizationResults = samplingRuleSyncResults
-
-	if err := r.Status().Update(ctx, samplingRule); err != nil {
-		logger.Error(err, "Failed to update Dash0 sampling rule status.")
-	}
 }
 
 func (r *SamplingRuleReconciler) CreateReconcileRequestsForRetryableSyncErrors(

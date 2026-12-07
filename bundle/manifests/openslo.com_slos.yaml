@@ -317,6 +317,13 @@ spec:
             description: SLOStatus defines the observed state of an SLO, in the same
               shape as Dash0SyntheticCheckStatus.
             properties:
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+                  attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+                  resource.
+                format: int64
+                type: integer
               synchronizationResults:
                 items:
                   description: SLOSynchronizationResultPerEndpointAndDataset defines

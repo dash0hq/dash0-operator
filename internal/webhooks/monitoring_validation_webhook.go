@@ -60,6 +60,10 @@ const ErrorMessageMonitoringGrpcExportInvalidInsecure = "The provided Dash0 moni
 	"explicitly enabled for the GRPC export. This is an invalid combination. " +
 	"Please set at most one of these two flags to true."
 
+const ErrorMessageMonitoringGrpcExportInsecureWithTls = "The provided Dash0 monitoring resource has both insecure=true " +
+	"and tls settings for the GRPC export. This is an invalid combination. " +
+	"Please either remove insecure=true or the tls settings."
+
 // ErrorMessageMonitoringInstrumentationDisabled is the message for rejecting a monitoring resource with
 // instrumentWorkloads.mode other than none while workload instrumentation is disabled.
 const ErrorMessageMonitoringInstrumentationDisabled = "Rejecting the Dash0 monitoring resource \"%s\" in the " +
@@ -391,6 +395,9 @@ func (h *MonitoringValidationWebhookHandler) validateExport(
 	for _, export := range monitoringResource.Spec.Exports {
 		if !validateGrpcExportInsecureFlags(&export) {
 			return admission.Denied(ErrorMessageMonitoringGrpcExportInvalidInsecure), true
+		}
+		if !validateGrpcExportInsecureAndTls(&export) {
+			return admission.Denied(ErrorMessageMonitoringGrpcExportInsecureWithTls), true
 		}
 	}
 

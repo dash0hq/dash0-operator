@@ -6,6 +6,8 @@ package otelcolresources
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,6 +129,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 	// resources do not need access to resolved secret literals, they attach the secret ref as an env var to the
 	// container.
 	selfMonitoringConfiguration.ResolvedSecretHeaderValues = nil
+	selfMonitoringConfiguration.ResolvedTls = nil
 
 	prometheusCrdSupportEnabled := false
 	clusterName := ""
@@ -210,6 +213,10 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		Default:    defaultExporters,
 		Namespaced: namespacedExporters,
 	}
+	exportTlsCaSha, err := m.resolveExportTls(ctx, &otlpExporters, logger)
+	if err != nil {
+		return false, false, err
+	}
 
 	config := &oTelColConfig{
 		OperatorNamespace:             m.collectorConfig.OperatorNamespace,
@@ -276,6 +283,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 	config.SignalControlCollectorMemoryLimit = *extraConfig.SignalControlCollectorContainerResources.Limits.Memory()
 	config.DeploymentCollectorReplicas = extraConfig.CollectorDeploymentReplicas
 	config.TargetAllocatorMtlsCaSha = m.targetAllocatorMtlsCaSha(ctx, extraConfig, logger)
+	config.ExportTlsCaSha = exportTlsCaSha
 	if err = m.resolveFilelogOffsetStorage(ctx, config, extraConfig, operatorConfigurationResource, logger); err != nil {
 		return false, false, err
 	}
@@ -371,6 +379,170 @@ func (m *OTelColResourceManager) targetAllocatorMtlsCaSha(
 		return ""
 	}
 	return existingDaemonSet.Spec.Template.Annotations[targetAllocatorMtlsCaShaAnnotation]
+}
+
+// ExportTlsReferenceError reports a secret or config map key that the tls settings of an exporter reference and that
+// does not exist, is empty, or does not hold a certificate or key that the collector can load.
+type ExportTlsReferenceError struct {
+	err error
+}
+
+func (e *ExportTlsReferenceError) Error() string {
+	return e.err.Error()
+}
+
+func (e *ExportTlsReferenceError) Unwrap() error {
+	return e.err
+}
+
+// IsExportTlsReferenceError reports whether err is or wraps an ExportTlsReferenceError.
+func IsExportTlsReferenceError(err error) bool {
+	var referenceErr *ExportTlsReferenceError
+	return errors.As(err, &referenceErr)
+}
+
+// resolveExportTls checks that every secret and config map key that the tls settings of the exporters reference exists
+// and holds a certificate or key that the collector can load, and returns a hash over the referenced CA certificates, or
+// an empty string if there are none. A namespace with a missing or invalid value falls back to the default exporters, a
+// missing or invalid value of a default exporter is an error.
+func (m *OTelColResourceManager) resolveExportTls(
+	ctx context.Context,
+	exporters *otlpExporters,
+	logger logd.Logger,
+) (string, error) {
+	caCertificates, err := m.readExportTlsCaCertificates(ctx, exporters.Default)
+	if err != nil {
+		return "", err
+	}
+	for _, ns := range exporters.AllNamespaceKeys() {
+		nsCaCertificates, nsErr := m.readExportTlsCaCertificates(ctx, exporters.Namespaced[ns])
+		if nsErr != nil {
+			logger.ErrorTelemetryCollectionIssue(nsErr, fmt.Sprintf("Custom exporters for namespace %s could not be "+
+				"applied. Default exporters will be used for this namespace.", ns))
+			delete(exporters.Namespaced, ns)
+			continue
+		}
+		caCertificates = append(caCertificates, nsCaCertificates...)
+	}
+	if len(caCertificates) == 0 {
+		return "", nil
+	}
+	hash := sha256.New()
+	for _, caCertificate := range caCertificates {
+		hash.Write(caCertificate)
+		hash.Write([]byte{0})
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+// readExportTlsCaCertificates reads all certificate and key files of the given exporters and returns the content of the
+// CA certificates.
+func (m *OTelColResourceManager) readExportTlsCaCertificates(
+	ctx context.Context,
+	exporters []otlpExporter,
+) ([][]byte, error) {
+	var caCertificates [][]byte
+	for _, exporter := range exporters {
+		if exporter.Tls == nil {
+			continue
+		}
+		caCertificate, err := m.readExportTls(ctx, exporter.Tls)
+		if err != nil {
+			return nil, fmt.Errorf("%s the tls settings of the exporter %s cannot be applied: %w",
+				commonExportErrorPrefix, exporter.Name, err)
+		}
+		if caCertificate != nil {
+			caCertificates = append(caCertificates, caCertificate)
+		}
+	}
+	return caCertificates, nil
+}
+
+// readExportTls reads the files of the tls settings of one exporter, runs the checks that the collector runs when it
+// starts the exporter, and returns the CA certificate, or nil if there is none.
+func (m *OTelColResourceManager) readExportTls(ctx context.Context, tlsFiles *exporterTls) ([]byte, error) {
+	var caCertificate []byte
+	if tlsFiles.Ca != nil {
+		content, err := m.readExportTlsFile(ctx, *tlsFiles.Ca)
+		if err != nil {
+			return nil, err
+		}
+		if !x509.NewCertPool().AppendCertsFromPEM(content) {
+			return nil, &ExportTlsReferenceError{
+				err: fmt.Errorf("%s does not contain a PEM-encoded certificate", m.exportTlsFileSource(*tlsFiles.Ca)),
+			}
+		}
+		caCertificate = content
+	}
+	if tlsFiles.Cert != nil && tlsFiles.Key != nil {
+		certificate, err := m.readExportTlsFile(ctx, *tlsFiles.Cert)
+		if err != nil {
+			return nil, err
+		}
+		key, err := m.readExportTlsFile(ctx, *tlsFiles.Key)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = tls.X509KeyPair(certificate, key); err != nil {
+			return nil, &ExportTlsReferenceError{
+				err: fmt.Errorf("the client certificate from %s and the private key from %s are not a valid key pair: %w",
+					m.exportTlsFileSource(*tlsFiles.Cert), m.exportTlsFileSource(*tlsFiles.Key), err),
+			}
+		}
+	}
+	return caCertificate, nil
+}
+
+func (m *OTelColResourceManager) exportTlsFileSource(file exporterTlsFile) string {
+	namespace := m.collectorConfig.OperatorNamespace
+	if file.SecretKeyRef != nil {
+		return fmt.Sprintf("the key %s of the secret %s/%s", file.SecretKeyRef.Key, namespace, file.SecretKeyRef.Name)
+	}
+	return fmt.Sprintf("the key %s of the config map %s/%s", file.ConfigMapKeyRef.Key, namespace, file.ConfigMapKeyRef.Name)
+}
+
+func (m *OTelColResourceManager) readExportTlsFile(ctx context.Context, file exporterTlsFile) ([]byte, error) {
+	namespace := m.collectorConfig.OperatorNamespace
+	var content []byte
+	switch {
+	case file.SecretKeyRef != nil:
+		secret := &corev1.Secret{}
+		ref := file.SecretKeyRef
+		if err := m.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, secret); err != nil {
+			return nil, exportTlsReadError(fmt.Errorf("cannot read the secret %s/%s: %w", namespace, ref.Name, err))
+		}
+		if content = secret.Data[ref.Key]; len(content) == 0 {
+			return nil, &ExportTlsReferenceError{
+				err: fmt.Errorf("the secret %s/%s has no value for the key %s", namespace, ref.Name, ref.Key),
+			}
+		}
+	case file.ConfigMapKeyRef != nil:
+		configMap := &corev1.ConfigMap{}
+		ref := file.ConfigMapKeyRef
+		if err := m.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, configMap); err != nil {
+			return nil, exportTlsReadError(fmt.Errorf("cannot read the config map %s/%s: %w", namespace, ref.Name, err))
+		}
+		if value, ok := configMap.Data[ref.Key]; ok {
+			content = []byte(value)
+		} else {
+			content = configMap.BinaryData[ref.Key]
+		}
+		if len(content) == 0 {
+			return nil, &ExportTlsReferenceError{
+				err: fmt.Errorf("the config map %s/%s has no value for the key %s", namespace, ref.Name, ref.Key),
+			}
+		}
+	}
+	return content, nil
+}
+
+// exportTlsReadError marks a referenced secret or config map that does not exist as an ExportTlsReferenceError, other
+// errors stay as they are.
+func exportTlsReadError(err error) error {
+	if apierrors.IsNotFound(err) {
+		return &ExportTlsReferenceError{err: err}
+	}
+	return err
 }
 
 func (m *OTelColResourceManager) createOrUpdateResource(

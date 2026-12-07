@@ -5,17 +5,22 @@ package selfmonitoringapiaccess
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -37,10 +42,17 @@ type SelfMonitoringConfiguration struct {
 	// ResolvedSecretHeaderValues holds resolved secret values for HTTP/gRPC headers (in case of a plain HTTP or gRPC
 	// export with secret-backed headers)
 	ResolvedSecretHeaderValues map[string]string
+	// ResolvedTls holds the resolved certificates and key of the tls settings (in case of a plain HTTP or gRPC export
+	// with tls settings that uses TLS)
+	ResolvedTls *common.TlsCertificates
+	// TlsSha is a hash over the certificates and key of the tls settings, empty if Export has no tls settings. It is
+	// added to the pod templates of the workloads that send self-monitoring telemetry, since they read the certificates
+	// and the key only when they start.
+	TlsSha string
 }
 
-// RedactedForLogging returns a copy safe to log: the resolved token, the literal export token, header values and
-// resolved secret header values are replaced with the redaction marker.
+// RedactedForLogging returns a copy safe to log: the resolved token, the literal export token, header values,
+// resolved secret header values and the resolved certificates and key are replaced with the redaction marker.
 func (c SelfMonitoringConfiguration) RedactedForLogging() SelfMonitoringConfiguration {
 	redacted := c
 	redacted.Export = *c.Export.DeepCopy()
@@ -56,7 +68,26 @@ func (c SelfMonitoringConfiguration) RedactedForLogging() SelfMonitoringConfigur
 		}
 		redacted.ResolvedSecretHeaderValues = redactedHeaders
 	}
+	redacted.ResolvedTls = redactTlsCertificates(c.ResolvedTls)
 	return redacted
+}
+
+// redactTlsCertificates returns a copy of the given certificates with every value replaced by the redaction marker.
+func redactTlsCertificates(certificates *common.TlsCertificates) *common.TlsCertificates {
+	if certificates == nil {
+		return nil
+	}
+	redact := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		return dash0common.RedactedValue
+	}
+	return &common.TlsCertificates{
+		CaCertificate:     redact(certificates.CaCertificate),
+		ClientCertificate: redact(certificates.ClientCertificate),
+		ClientKey:         redact(certificates.ClientKey),
+	}
 }
 
 type EndpointAndHeaders struct {
@@ -73,6 +104,23 @@ const (
 	otelExporterOtlpProtocolEnvVarName = "OTEL_EXPORTER_OTLP_PROTOCOL"
 	otelLogLevelEnvVarName             = "OTEL_LOG_LEVEL"
 
+	otelExporterOtlpCertificateEnvVarName       = "OTEL_EXPORTER_OTLP_CERTIFICATE"
+	otelExporterOtlpClientCertificateEnvVarName = "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE"
+	otelExporterOtlpClientKeyEnvVarName         = "OTEL_EXPORTER_OTLP_CLIENT_KEY"
+
+	// The certificates and the key of the tls settings are mounted into every container that sends self-monitoring
+	// telemetry. The collector configuration references them via environment variables that only exist in pods which
+	// mount them, so that collectors created before reload the configuration without them instead of failing.
+	tlsVolumeName              = "self-monitoring-tls-certs"
+	tlsVolumeDir               = "/etc/certs/self-monitoring"
+	tlsCaFileName              = "ca.crt"
+	tlsCertFileName            = "tls.crt"
+	tlsKeyFileName             = "tls.key"
+	collectorTlsCaEnvVarName   = "DASH0_SELF_MONITORING_TLS_CA"
+	collectorTlsCertEnvVarName = "DASH0_SELF_MONITORING_TLS_CERT"
+	collectorTlsKeyEnvVarName  = "DASH0_SELF_MONITORING_TLS_KEY"
+	tlsShaAnnotation           = "self-monitoring-tls-sha"
+
 	// collectorServiceName is the service.name of the OpenTelemetry collector's internal telemetry. The Go SDK sidecar
 	// containers in collector pods report with the same service.name.
 	collectorServiceName = "dash0-operator-collector"
@@ -87,6 +135,9 @@ const (
 
 	grpcUnixSocketReason = "the unix sockets of an export are not reachable from the operator manager pod, and the " +
 		"self-monitoring telemetry of the OpenTelemetry collectors does not support unix sockets"
+
+	tlsResolutionFailedMessage = "Self-monitoring is enabled but the certificates or the key of the tls settings of the " +
+		"export cannot be used. Self-monitoring telemetry will not be sent."
 )
 
 // selfMonitoringExportNameSuffix is the exporter name suffix used when deriving secret-backed header environment
@@ -307,6 +358,12 @@ func convertResourceToGrpcExportConfiguration(
 	if !hasUnsupportedGrpcSelfMonitoringScheme(grpcExport.Endpoint) {
 		warnIfInsecureSkipVerifyIsIgnored(grpcExport.InsecureSkipVerify, grpcSelfMonitoringEndpoint(grpcExport), logger)
 	}
+	tlsConfig := tlsSettingsIfUsed(grpcExport.Tls, grpcSelfMonitoringEndpoint(grpcExport))
+	resolvedTls, tlsSha, err := resolveSelfMonitoringTls(ctx, k8sClient, operatorNamespace, tlsConfig, logger)
+	if err != nil {
+		logger.Error(err, tlsResolutionFailedMessage)
+		return SelfMonitoringConfiguration{}, nil
+	}
 	return SelfMonitoringConfiguration{
 		SelfMonitoringEnabled: selfMonitoringEnabled,
 		Export: dash0common.Export{
@@ -315,9 +372,12 @@ func convertResourceToGrpcExportConfiguration(
 				Headers:            grpcExport.Headers,
 				Insecure:           grpcExport.Insecure,
 				InsecureSkipVerify: grpcExport.InsecureSkipVerify,
+				Tls:                tlsConfig,
 			},
 		},
 		ResolvedSecretHeaderValues: resolvedSecretHeaderValues,
+		ResolvedTls:                resolvedTls,
+		TlsSha:                     tlsSha,
 	}, nil
 }
 
@@ -344,6 +404,12 @@ func convertResourceToHttpExportConfiguration(
 		return SelfMonitoringConfiguration{}, nil
 	}
 	warnIfInsecureSkipVerifyIsIgnored(httpExport.InsecureSkipVerify, httpExport.Endpoint, logger)
+	tlsConfig := tlsSettingsIfUsed(httpExport.Tls, httpExport.Endpoint)
+	resolvedTls, tlsSha, err := resolveSelfMonitoringTls(ctx, k8sClient, operatorNamespace, tlsConfig, logger)
+	if err != nil {
+		logger.Error(err, tlsResolutionFailedMessage)
+		return SelfMonitoringConfiguration{}, nil
+	}
 	return SelfMonitoringConfiguration{
 		SelfMonitoringEnabled: selfMonitoringEnabled,
 		Export: dash0common.Export{
@@ -352,9 +418,12 @@ func convertResourceToHttpExportConfiguration(
 				Headers:            httpExport.Headers,
 				Encoding:           httpExport.Encoding,
 				InsecureSkipVerify: httpExport.InsecureSkipVerify,
+				Tls:                tlsConfig,
 			},
 		},
 		ResolvedSecretHeaderValues: resolvedSecretHeaderValues,
+		ResolvedTls:                resolvedTls,
+		TlsSha:                     tlsSha,
 	}, nil
 }
 
@@ -374,6 +443,109 @@ func warnIfInsecureSkipVerifyIsIgnored(insecureSkipVerify *bool, selfMonitoringE
 			),
 		)
 	}
+}
+
+// tlsSettingsIfUsed returns the tls settings of the export if the self-monitoring endpoint uses TLS, that is, if it is
+// not an http:// endpoint, otherwise nil. The gRPC consumers of the self-monitoring configuration use TLS as soon as
+// they have a CA certificate or a client certificate, so they must not get them for a plaintext endpoint.
+func tlsSettingsIfUsed(
+	tlsConfig *dash0common.TlsConfiguration,
+	selfMonitoringEndpoint string,
+) *dash0common.TlsConfiguration {
+	if strings.HasPrefix(strings.ToLower(selfMonitoringEndpoint), "http://") {
+		return nil
+	}
+	return tlsConfig
+}
+
+// resolveSelfMonitoringTls reads the certificates and the key that the given tls settings reference from the operator
+// namespace, checks that they can be loaded, and returns them together with a hash over their content. It returns nil
+// and an empty hash if there are no tls settings.
+func resolveSelfMonitoringTls(
+	ctx context.Context,
+	k8sClient client.Client,
+	operatorNamespace string,
+	tlsConfig *dash0common.TlsConfiguration,
+	logger logd.Logger,
+) (*common.TlsCertificates, string, error) {
+	if tlsConfig == nil {
+		return nil, "", nil
+	}
+	certificates := &common.TlsCertificates{}
+	if tlsConfig.Ca != nil {
+		caCertificate, err := getCertificateValue(
+			ctx, k8sClient, operatorNamespace, tlsConfig.Ca, "to resolve the CA certificate of the tls settings", logger,
+		)
+		if err != nil {
+			return nil, "", err
+		}
+		if !x509.NewCertPool().AppendCertsFromPEM([]byte(caCertificate)) {
+			return nil, "", fmt.Errorf("the CA certificate of the tls settings is not PEM-encoded")
+		}
+		certificates.CaCertificate = caCertificate
+	}
+	if tlsConfig.Cert != nil || tlsConfig.Key != nil {
+		if tlsConfig.Cert == nil || tlsConfig.Key == nil || tlsConfig.Key.SecretKeyRef == nil {
+			return nil, "", fmt.Errorf("the tls settings must provide cert and key together")
+		}
+		clientCertificate, err := getCertificateValue(
+			ctx, k8sClient, operatorNamespace, tlsConfig.Cert, "to resolve the client certificate of the tls settings", logger,
+		)
+		if err != nil {
+			return nil, "", err
+		}
+		clientKey, err := getSecretValue(
+			ctx, k8sClient, operatorNamespace, tlsConfig.Key.SecretKeyRef, "to resolve the client key of the tls settings",
+			logger,
+		)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err = tls.X509KeyPair([]byte(clientCertificate), []byte(clientKey)); err != nil {
+			return nil, "", fmt.Errorf("the client certificate and the key of the tls settings are not a valid key pair: %w", err)
+		}
+		certificates.ClientCertificate = clientCertificate
+		certificates.ClientKey = clientKey
+	}
+	hash := sha256.New()
+	for _, content := range []string{certificates.CaCertificate, certificates.ClientCertificate, certificates.ClientKey} {
+		hash.Write([]byte(content))
+		hash.Write([]byte{0})
+	}
+	return certificates, fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+// getCertificateValue fetches a certificate from the secret or config map in the operator namespace that the given
+// source references.
+func getCertificateValue(
+	ctx context.Context,
+	k8sClient client.Client,
+	operatorNamespace string,
+	source *dash0common.CertificateSource,
+	purpose string,
+	logger logd.Logger,
+) (string, error) {
+	if source.SecretKeyRef != nil {
+		return getSecretValue(ctx, k8sClient, operatorNamespace, source.SecretKeyRef, purpose, logger)
+	}
+	if source.ConfigMapKeyRef == nil {
+		return "", fmt.Errorf("the certificate source references neither a secret nor a config map")
+	}
+	ref := source.ConfigMapKeyRef
+	var configMap corev1.ConfigMap
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: ref.Name, Namespace: operatorNamespace}, &configMap); err != nil {
+		return "", fmt.Errorf(
+			"failed to fetch config map with name %s in namespace %s %s: %w", ref.Name, operatorNamespace, purpose, err,
+		)
+	}
+	value, hasKey := configMap.Data[ref.Key]
+	if !hasKey {
+		value = string(configMap.BinaryData[ref.Key])
+	}
+	if value == "" {
+		return "", fmt.Errorf("config map \"%s/%s\" does not contain key \"%s\"", operatorNamespace, ref.Name, ref.Key)
+	}
+	return value, nil
 }
 
 // resolveSelfMonitoringHeaderSecrets returns a map with every secret-backed header value (valueFrom.secretKeyRef)
@@ -425,6 +597,7 @@ func EnableSelfMonitoringInDaemonSet(
 	developmentMode bool,
 	otelCollectorContainerName string,
 ) error {
+	addTlsShaAnnotation(&daemonSet.Spec.Template.ObjectMeta, selfMonitoringConfiguration)
 	return enableSelfMonitoringInPodSpec(
 		&daemonSet.Spec.Template.Spec,
 		selfMonitoringConfiguration,
@@ -447,6 +620,7 @@ func EnableSelfMonitoringInDeployment(
 	developmentMode bool,
 	otelCollectorContainerName string,
 ) error {
+	addTlsShaAnnotation(&deployment.Spec.Template.ObjectMeta, selfMonitoringConfiguration)
 	return enableSelfMonitoringInPodSpec(
 		&deployment.Spec.Template.Spec,
 		selfMonitoringConfiguration,
@@ -454,6 +628,18 @@ func EnableSelfMonitoringInDeployment(
 		developmentMode,
 		otelCollectorContainerName,
 	)
+}
+
+// addTlsShaAnnotation adds the hash over the certificates and the key of the tls settings to the pod template, so that
+// the pods are replaced when they change. Neither the collectors nor the OTel SDK read them again at runtime.
+func addTlsShaAnnotation(podTemplate *metav1.ObjectMeta, selfMonitoringConfiguration SelfMonitoringConfiguration) {
+	if selfMonitoringConfiguration.TlsSha == "" {
+		return
+	}
+	if podTemplate.Annotations == nil {
+		podTemplate.Annotations = map[string]string{}
+	}
+	podTemplate.Annotations[tlsShaAnnotation] = selfMonitoringConfiguration.TlsSha
 }
 
 // enableSelfMonitoringInPodSpec enables self-monitoring for all containers in the given podSpec. It sets the
@@ -474,6 +660,14 @@ func enableSelfMonitoringInPodSpec(
 	// all internal telemetry at the end of an init container process might lead to the init container running longer than
 	// necessary. The alternative would be not flushing telemetry at the process end. This is also not very useful,
 	// because we often would lose most or all of the init containers telemetry anyway.
+	if tlsVolume := selfMonitoringTlsVolume(selfMonitoringConfiguration.Export); tlsVolume != nil {
+		idx := slices.IndexFunc(podSpec.Volumes, func(v corev1.Volume) bool { return v.Name == tlsVolumeName })
+		if idx >= 0 {
+			podSpec.Volumes[idx] = *tlsVolume
+		} else {
+			podSpec.Volumes = append(podSpec.Volumes, *tlsVolume)
+		}
+	}
 	return enableSelfMonitoringInContainers(
 		podSpec.Containers,
 		selfMonitoringConfiguration,
@@ -483,10 +677,97 @@ func enableSelfMonitoringInPodSpec(
 	)
 }
 
+// selfMonitoringTlsSettings returns the tls settings of the self-monitoring export, or nil if it has none.
+func selfMonitoringTlsSettings(selfMonitoringExport dash0common.Export) *dash0common.TlsConfiguration {
+	if selfMonitoringExport.Grpc != nil {
+		return selfMonitoringExport.Grpc.Tls
+	}
+	if selfMonitoringExport.Http != nil {
+		return selfMonitoringExport.Http.Tls
+	}
+	return nil
+}
+
+// selfMonitoringTlsVolume returns a projected volume with the certificates and the key that the tls settings of the
+// self-monitoring export reference, or nil if it has no tls settings.
+func selfMonitoringTlsVolume(selfMonitoringExport dash0common.Export) *corev1.Volume {
+	tlsConfig := selfMonitoringTlsSettings(selfMonitoringExport)
+	if tlsConfig == nil {
+		return nil
+	}
+	var sources []corev1.VolumeProjection
+	addSource := func(secretKeyRef *dash0common.SecretKeySelector, configMapKeyRef *dash0common.ConfigMapKeySelector, path string) {
+		if secretKeyRef != nil {
+			sources = append(sources, corev1.VolumeProjection{
+				Secret: &corev1.SecretProjection{
+					LocalObjectReference: corev1.LocalObjectReference{Name: secretKeyRef.Name},
+					Items:                []corev1.KeyToPath{{Key: secretKeyRef.Key, Path: path}},
+				},
+			})
+		} else if configMapKeyRef != nil {
+			sources = append(sources, corev1.VolumeProjection{
+				ConfigMap: &corev1.ConfigMapProjection{
+					LocalObjectReference: corev1.LocalObjectReference{Name: configMapKeyRef.Name},
+					Items:                []corev1.KeyToPath{{Key: configMapKeyRef.Key, Path: path}},
+				},
+			})
+		}
+	}
+	if tlsConfig.Ca != nil {
+		addSource(tlsConfig.Ca.SecretKeyRef, tlsConfig.Ca.ConfigMapKeyRef, tlsCaFileName)
+	}
+	if tlsConfig.Cert != nil && tlsConfig.Key != nil {
+		addSource(tlsConfig.Cert.SecretKeyRef, tlsConfig.Cert.ConfigMapKeyRef, tlsCertFileName)
+		addSource(tlsConfig.Key.SecretKeyRef, nil, tlsKeyFileName)
+	}
+	if len(sources) == 0 {
+		return nil
+	}
+	return &corev1.Volume{
+		Name: tlsVolumeName,
+		VolumeSource: corev1.VolumeSource{
+			Projected: &corev1.ProjectedVolumeSource{Sources: sources},
+		},
+	}
+}
+
+// addSelfMonitoringTlsFiles mounts the volume from selfMonitoringTlsVolume into the container and sets the environment
+// variables with the file paths: the ones the OTel SDK reads, or for the collector the ones its configuration references.
+func addSelfMonitoringTlsFiles(
+	container *corev1.Container,
+	selfMonitoringExport dash0common.Export,
+	isCollectorContainer bool,
+) {
+	tlsConfig := selfMonitoringTlsSettings(selfMonitoringExport)
+	if tlsConfig == nil {
+		return
+	}
+	idx := slices.IndexFunc(container.VolumeMounts, func(m corev1.VolumeMount) bool { return m.Name == tlsVolumeName })
+	volumeMount := corev1.VolumeMount{Name: tlsVolumeName, MountPath: tlsVolumeDir, ReadOnly: true}
+	if idx >= 0 {
+		container.VolumeMounts[idx] = volumeMount
+	} else {
+		container.VolumeMounts = append(container.VolumeMounts, volumeMount)
+	}
+	caEnvVarName, certEnvVarName, keyEnvVarName := otelExporterOtlpCertificateEnvVarName,
+		otelExporterOtlpClientCertificateEnvVarName, otelExporterOtlpClientKeyEnvVarName
+	if isCollectorContainer {
+		caEnvVarName, certEnvVarName, keyEnvVarName =
+			collectorTlsCaEnvVarName, collectorTlsCertEnvVarName, collectorTlsKeyEnvVarName
+	}
+	if tlsConfig.Ca != nil {
+		updateOrAppendEnvVar(container, caEnvVarName, path.Join(tlsVolumeDir, tlsCaFileName))
+	}
+	if tlsConfig.Cert != nil && tlsConfig.Key != nil {
+		updateOrAppendEnvVar(container, certEnvVarName, path.Join(tlsVolumeDir, tlsCertFileName))
+		updateOrAppendEnvVar(container, keyEnvVarName, path.Join(tlsVolumeDir, tlsKeyFileName))
+	}
+}
+
 // enableSelfMonitoringInContainers enables self-monitoring for the given containers. The container named
 // otelCollectorContainerName is assumed to run the OpenTelemetry collector, which configures its internal telemetry via
-// the service::telemetry section of the collector configuration; it only needs the environment variable holding the
-// auth token, which the rendered self-monitoring pipeline refers to via  ${env:SELF_MONITORING_AUTH_TOKEN}. All other
+// the service::telemetry section of the collector configuration; it only needs the environment variables holding the
+// auth token and the paths of the certificate files, which the rendered self-monitoring pipeline refers to. All other
 // containers are assumed to use the OpenTelemetry Go SDK, which is configured exclusively via environment variables.
 // In a collector pod, they report with the collector's service.name, otherwise with their container name as
 // service.name. Pass an empty otelCollectorContainerName for pod specs without a collector container.
@@ -513,6 +794,7 @@ func enableSelfMonitoringInContainers(
 	for i, container := range containers {
 		if otelCollectorContainerName != "" && container.Name == otelCollectorContainerName {
 			enableSelfMonitoringInOpenTelemetryCollectorContainer(&container, authTokenEnvVar)
+			addSelfMonitoringTlsFiles(&container, selfMonitoringExport, true)
 			containers[i] = container
 			continue
 		}
@@ -528,6 +810,7 @@ func enableSelfMonitoringInContainers(
 			operatorVersion,
 			developmentMode,
 		)
+		addSelfMonitoringTlsFiles(&container, selfMonitoringExport, false)
 		containers[i] = container
 	}
 
@@ -793,9 +1076,13 @@ func grpcSelfMonitoringEndpoint(grpcExport *dash0common.GrpcConfiguration) strin
 		endpoint = endpoint[len(grpcDnsSchemeWithoutAuthority):]
 		endpointLowerCase = strings.ToLower(endpoint)
 	}
-	// The collector only recognizes the lower case schemes.
+	// The collector only recognizes the lower case schemes. Like the collector's exporters, an http:// endpoint uses TLS
+	// if insecure is explicitly false.
 	for _, scheme := range []string{"http://", "https://"} {
 		if strings.HasPrefix(endpointLowerCase, scheme) {
+			if scheme == "http://" && grpcExport.Insecure != nil && !*grpcExport.Insecure {
+				return "https://" + endpoint[len(scheme):]
+			}
 			return scheme + endpoint[len(scheme):]
 		}
 	}
@@ -1014,6 +1301,7 @@ func convertGrpcExportConfigurationToCollectorLogSelfMonitoringPipelineString(
 			endpoint,
 		)
 	pipeline = addInsecureFlagIfNecessary(pipeline, endpoint)
+	pipeline = appendTlsToCollectorSelfMonitoringPipelineString(pipeline, grpcExport.Tls)
 	pipeline = appendHeadersToCollectorLogSelfMonitoringPipelineString(pipeline, grpcExport.Headers, "GRPC")
 	pipeline += "\n"
 	return pipeline
@@ -1035,8 +1323,28 @@ func convertHttpExportConfigurationToCollectorLogSelfMonitoringPipelineString(
 			encoding,
 			httpExport.Endpoint,
 		)
+	pipeline = appendTlsToCollectorSelfMonitoringPipelineString(pipeline, httpExport.Tls)
 	pipeline = appendHeadersToCollectorLogSelfMonitoringPipelineString(pipeline, httpExport.Headers, "HTTP")
 	pipeline += "\n"
+	return pipeline
+}
+
+// appendTlsToCollectorSelfMonitoringPipelineString renders the files of the tls settings into the self-monitoring
+// pipeline. An unset environment variable without default leaves the setting unset (an empty path would fail), so
+// collectors created before the files were mounted send without them instead of failing to load a missing file.
+func appendTlsToCollectorSelfMonitoringPipelineString(pipeline string, tlsConfig *dash0common.TlsConfiguration) string {
+	if tlsConfig == nil {
+		return pipeline
+	}
+	if tlsConfig.Ca != nil {
+		pipeline += fmt.Sprintf(`
+                certificate: "${env:%s}"`, collectorTlsCaEnvVarName)
+	}
+	if tlsConfig.Cert != nil && tlsConfig.Key != nil {
+		pipeline += fmt.Sprintf(`
+                client_certificate: "${env:%s}"
+                client_key: "${env:%s}"`, collectorTlsCertEnvVarName, collectorTlsKeyEnvVarName)
+	}
 	return pipeline
 }
 

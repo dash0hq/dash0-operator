@@ -1835,3 +1835,150 @@ var _ = Describe("operatorConfigurationPredicate", func() {
 		Expect(p.Update(event.UpdateEvent{ObjectOld: baseOperatorConfig(), ObjectNew: nil})).To(BeTrue())
 	})
 })
+
+var _ = Describe("The watch on the secrets and config maps that the tls settings of exports reference", Ordered, func() {
+	ctx := context.Background()
+	var reconciler *OperatorConfigurationReconciler
+
+	BeforeAll(func() {
+		EnsureTestNamespaceExists(ctx, k8sClient)
+		EnsureOperatorNamespaceExists(ctx, k8sClient)
+	})
+
+	BeforeEach(func() {
+		reconciler, _ = createReconciler(&DummyApiClient{}, &DummyApiClient{})
+	})
+
+	AfterEach(func() {
+		DeleteMonitoringResourceIfItExists(ctx, k8sClient)
+		RemoveOperatorConfigurationResource(ctx, k8sClient)
+	})
+
+	secret := func(namespace string, name string, data map[string]string) *corev1.Secret {
+		s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+		for key, value := range data {
+			if s.Data == nil {
+				s.Data = map[string][]byte{}
+			}
+			s.Data[key] = []byte(value)
+		}
+		return s
+	}
+
+	configMap := func(namespace string, name string, data map[string]string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}, Data: data}
+	}
+
+	createAndReconcileOperatorConfigurationWithTlsExport := func() {
+		spec := OperatorConfigurationResourceDefaultSpec
+		spec.Exports = []dash0common.Export{{
+			Grpc: &dash0common.GrpcConfiguration{
+				Endpoint: EndpointGrpcTest,
+				Tls: &dash0common.TlsConfiguration{
+					Ca: &dash0common.CertificateSource{
+						ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+					},
+					Cert: &dash0common.CertificateSource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+					},
+					Key: &dash0common.PrivateKeySource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+					},
+				},
+			},
+		}}
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
+		triggerOperatorConfigurationReconcileRequest(ctx, reconciler, OperatorConfigurationResourceName)
+	}
+
+	It("should not match any secret or config map before the first reconciliation", func() {
+		p := reconciler.exportTlsReferencePredicate()
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "ca-bundle", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "client-cert", nil)})).To(BeFalse())
+	})
+
+	It("should match the referenced secrets and config maps of the operator configuration and monitoring resources", func() {
+		monitoringResourceSpec := MonitoringResourceDefaultSpec
+		monitoringResourceSpec.Exports = []dash0common.Export{{
+			Http: &dash0common.HttpConfiguration{
+				Endpoint: EndpointHttpTest,
+				Encoding: dash0common.Proto,
+				Tls: &dash0common.TlsConfiguration{
+					Ca: &dash0common.CertificateSource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "namespace-ca", Key: "ca.crt"},
+					},
+				},
+			},
+		}}
+		EnsureMonitoringResourceWithSpecExistsAndIsAvailable(ctx, k8sClient, monitoringResourceSpec)
+		createAndReconcileOperatorConfigurationWithTlsExport()
+		p := reconciler.exportTlsReferencePredicate()
+
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "ca-bundle", nil)})).To(BeTrue())
+		Expect(p.Delete(event.DeleteEvent{Object: configMap(OperatorNamespace, "ca-bundle", nil)})).To(BeTrue())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "client-cert", nil)})).To(BeTrue())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "namespace-ca", nil)})).To(BeTrue())
+
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "ca-bundle", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "client-cert", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "other", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: configMap(TestNamespaceName, "ca-bundle", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: secret(TestNamespaceName, "namespace-ca", nil)})).To(BeFalse())
+	})
+
+	It("should match the referenced secrets and config maps of the operator configuration without a collector manager", func() {
+		reconciler.collectorManager = nil
+		createAndReconcileOperatorConfigurationWithTlsExport()
+		p := reconciler.exportTlsReferencePredicate()
+
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "ca-bundle", nil)})).To(BeTrue())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "client-cert", nil)})).To(BeTrue())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "other", nil)})).To(BeFalse())
+	})
+
+	It("should not match any secret or config map after the operator configuration resource has been deleted", func() {
+		reconciler.collectorManager = nil
+		createAndReconcileOperatorConfigurationWithTlsExport()
+		RemoveOperatorConfigurationResource(ctx, k8sClient)
+		triggerOperatorConfigurationReconcileRequest(ctx, reconciler, OperatorConfigurationResourceName)
+		p := reconciler.exportTlsReferencePredicate()
+
+		Expect(p.Create(event.CreateEvent{Object: configMap(OperatorNamespace, "ca-bundle", nil)})).To(BeFalse())
+		Expect(p.Create(event.CreateEvent{Object: secret(OperatorNamespace, "client-cert", nil)})).To(BeFalse())
+	})
+
+	It("should only match updates that change the value of a referenced key", func() {
+		createAndReconcileOperatorConfigurationWithTlsExport()
+		p := reconciler.exportTlsReferencePredicate()
+
+		Expect(p.Update(event.UpdateEvent{
+			ObjectOld: configMap(OperatorNamespace, "ca-bundle", map[string]string{"ca.crt": "ca-1"}),
+			ObjectNew: configMap(OperatorNamespace, "ca-bundle", map[string]string{"ca.crt": "ca-2"}),
+		})).To(BeTrue())
+		Expect(p.Update(event.UpdateEvent{
+			ObjectOld: configMap(OperatorNamespace, "ca-bundle", nil),
+			ObjectNew: configMap(OperatorNamespace, "ca-bundle", map[string]string{"ca.crt": "ca-1"}),
+		})).To(BeTrue())
+		Expect(p.Update(event.UpdateEvent{
+			ObjectOld: secret(OperatorNamespace, "client-cert", map[string]string{"tls.crt": "c1", "tls.key": "k1"}),
+			ObjectNew: secret(OperatorNamespace, "client-cert", map[string]string{"tls.crt": "c1", "tls.key": "k2"}),
+		})).To(BeTrue())
+
+		Expect(p.Update(event.UpdateEvent{
+			ObjectOld: configMap(OperatorNamespace, "ca-bundle", map[string]string{"ca.crt": "ca-1", "other": "1"}),
+			ObjectNew: configMap(OperatorNamespace, "ca-bundle", map[string]string{"ca.crt": "ca-1", "other": "2"}),
+		})).To(BeFalse())
+		Expect(p.Update(event.UpdateEvent{
+			ObjectOld: secret(OperatorNamespace, "client-cert", map[string]string{"tls.crt": "c1", "tls.key": "k1"}),
+			ObjectNew: secret(OperatorNamespace, "client-cert", map[string]string{"tls.crt": "c1", "tls.key": "k1"}),
+		})).To(BeFalse())
+	})
+
+	It("should map an event to a reconcile request for the operator configuration resource", func() {
+		Expect(reconciler.exportTlsReferenceRequests(ctx, secret(OperatorNamespace, "client-cert", nil))).To(BeEmpty())
+
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, OperatorConfigurationResourceDefaultSpec)
+		Expect(reconciler.exportTlsReferenceRequests(ctx, secret(OperatorNamespace, "client-cert", nil))).To(
+			Equal([]reconcile.Request{{NamespacedName: types.NamespacedName{Name: OperatorConfigurationResourceName}}}))
+	})
+})

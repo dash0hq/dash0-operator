@@ -374,6 +374,13 @@ custom resource definition for notification channels should match snapshot:
                 status:
                   description: Dash0NotificationChannelStatus defines the observed state of Dash0NotificationChannel
                   properties:
+                    observedGeneration:
+                      description: |-
+                        ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+                        attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+                        resource.
+                      format: int64
+                      type: integer
                     synchronizationResults:
                       items:
                         description: Dash0NotificationChannelSynchronizationResultPerEndpointAndDataset defines the synchronization result per endpoint

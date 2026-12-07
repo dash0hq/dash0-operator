@@ -73,8 +73,8 @@ spec:
                       the user prompt references. Defaults to false.
                     type: boolean
                   model:
-                    description: 'The model class of the judge: light (fast, low-cost)
-                      or standard (balanced quality and cost).'
+                    description: 'The model class of the judge: light (fast, low-cost).
+                      The value standard is deprecated.'
                     enum:
                     - light
                     - standard
@@ -253,6 +253,13 @@ spec:
             description: Dash0GenerativeAiEvaluationStatus defines the observed state
               of a Dash0GenerativeAiEvaluation resource.
             properties:
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+                  attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+                  resource.
+                format: int64
+                type: integer
               synchronizationResults:
                 items:
                   description: Dash0GenerativeAiEvaluationSynchronizationResultPerEndpointAndDataset

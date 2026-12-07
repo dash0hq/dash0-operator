@@ -35,6 +35,7 @@ import (
 
 type TimeSeriesAggregationReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewTimeSeriesAggregationReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TimeSeriesAggregationReconciler {
 	return &TimeSeriesAggregationReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *TimeSeriesAggregationReconciler) ControllerName() string {
 
 func (r *TimeSeriesAggregationReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *TimeSeriesAggregationReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *TimeSeriesAggregationReconciler) SetDefaultApiConfigs(
@@ -335,8 +342,9 @@ func (r *TimeSeriesAggregationReconciler) Reconcile(ctx context.Context, req rec
 		msg := "cannot serialize the time series aggregation resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				timeSeriesAggregationResource,
 				synchronizationResults{},
 				logger,
@@ -462,18 +470,22 @@ func (r *TimeSeriesAggregationReconciler) renderTimeSeriesAggregationUrl(
 	), timeSeriesAggregationOrigin
 }
 
-func (r *TimeSeriesAggregationReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *TimeSeriesAggregationReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	timeSeriesAggregation := synchronizedResource.(*dash0v1alpha1.Dash0TimeSeriesAggregation)
 
-	// common result
-	timeSeriesAggregation.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	timeSeriesAggregation.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	timeSeriesAggregation.Status.ValidationIssues = nil // we do not validate anything for time series aggregations
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &timeSeriesAggregation.Status.SynchronizationStatus,
+			synchronizedAt:        &timeSeriesAggregation.Status.SynchronizedAt,
+			observedGeneration:    &timeSeriesAggregation.Status.ObservedGeneration,
+			validationIssues:      &timeSeriesAggregation.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	timeSeriesAggregationSyncResults :=
@@ -508,10 +520,6 @@ func (r *TimeSeriesAggregationReconciler) WriteSynchronizationResultToSynchroniz
 		timeSeriesAggregationSyncResults = append(timeSeriesAggregationSyncResults, syncResultPerEndpointAndDataset)
 	}
 	timeSeriesAggregation.Status.SynchronizationResults = timeSeriesAggregationSyncResults
-
-	if err := r.Status().Update(ctx, timeSeriesAggregation); err != nil {
-		logger.Error(err, "Failed to update Dash0 time series aggregation status.")
-	}
 }
 
 func (r *TimeSeriesAggregationReconciler) CreateReconcileRequestsForRetryableSyncErrors(

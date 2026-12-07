@@ -31,6 +31,14 @@ var templatesWithOwnDot = map[string]func(*collectorConfigurationTemplateValues)
 	"sendingQueue": func(values *collectorConfigurationTemplateValues) []any {
 		return []any{values.ExporterBatching, values.ExporterBatching.NonDash0()}
 	},
+	"exporterTls": func(values *collectorConfigurationTemplateValues) []any {
+		allExporters := values.Exporters.allExporters()
+		dots := make([]any, 0, len(allExporters))
+		for _, exporter := range allExporters {
+			dots = append(dots, exporter)
+		}
+		return dots
+	},
 }
 
 // conditionsWithUnreachableFalseBranch lists the template conditions whose false branch no configuration can reach,

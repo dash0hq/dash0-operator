@@ -23,6 +23,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/cluster"
+	"github.com/dash0hq/dash0-operator/internal/util/exporters"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
 )
@@ -41,6 +42,9 @@ type CollectorManager struct {
 	// targetAllocatorMtlsClientCertSecretName is the effective name of the target-allocator mTLS client cert secret as
 	// of the most recent reconciliation, empty if mTLS is disabled. The collector reconciler watches this secret.
 	targetAllocatorMtlsClientCertSecretName atomic.Pointer[string]
+	// exportTlsReferences holds the secret and config map keys that the tls settings of the exports reference, as of the
+	// most recent reconciliation. The operator configuration reconciler watches these secrets and config maps.
+	exportTlsReferences atomic.Pointer[exporters.TlsReferences]
 }
 
 type CollectorReconcileTrigger string
@@ -130,8 +134,30 @@ func (m *CollectorManager) storeTargetAllocatorMtlsClientCertSecretName(extraCon
 	m.targetAllocatorMtlsClientCertSecretName.Store(&secretName)
 }
 
+// ExportTlsReferencedKeys returns the keys of the secret (isSecret=true) or config map with the given name in the
+// operator namespace that the tls settings of the exports reference as of the most recent reconciliation, or nil if the
+// object is not referenced.
+func (m *CollectorManager) ExportTlsReferencedKeys(name string, isSecret bool) []string {
+	return m.exportTlsReferences.Load().ReferencedKeys(name, isSecret)
+}
+
+func (m *CollectorManager) storeExportTlsReferences(
+	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
+	allMonitoringResources []dash0v1beta1.Dash0Monitoring,
+) {
+	var allExports []dash0common.Export
+	if operatorConfigurationResource != nil {
+		allExports = append(allExports, operatorConfigurationResource.EffectiveExports()...)
+	}
+	for _, monitoringResource := range allMonitoringResources {
+		allExports = append(allExports, monitoringResource.EffectiveExports()...)
+	}
+	m.exportTlsReferences.Store(exporters.NewTlsReferences(allExports))
+}
+
 // ReconcileOpenTelemetryCollector can be triggered by a
-//  1. a reconcile request from the Dash0OperatorConfiguration resource.
+//  1. a reconcile request from the Dash0OperatorConfiguration resource, also issued for a change of a secret or config
+//     map that the tls settings of an export reference.
 //  2. a reconcile request from a Dash0Monitoring resource in the cluster.
 //  3. a change event on one of the OpenTelemetry collector related resources that the operator manages (a change to one
 //     of "our" config maps or similar), or on the target-allocator mTLS client cert secret.
@@ -222,6 +248,7 @@ func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, 
 	extraConfig := util.EffectiveExtraConfig(
 		*fileExtraConfig, m.extraConfigDefaults, operatorConfigurationResource, signalControlResource)
 	m.storeTargetAllocatorMtlsClientCertSecretName(extraConfig)
+	m.storeExportTlsReferences(operatorConfigurationResource, allMonitoringResources)
 
 	if operatorConfigurationResource == nil {
 		logger.WarnTelemetryCollectionIssue(logMsgOperatorConfigMissing)
@@ -316,7 +343,16 @@ func (m *CollectorManager) createOrUpdateOpenTelemetryCollector(
 			signalControlResource,
 			logger,
 		)
-	if err != nil {
+	if otelcolresources.IsExportTlsReferenceError(err) {
+		// Not returned as an error, so that it does not hold up the other reconciliations of the operator
+		// configuration. The watch on the referenced secrets and config maps triggers the next attempt.
+		logger.ErrorTelemetryCollectionIssue(
+			err,
+			"the tls settings of an export of the operator configuration resource cannot be applied, the "+
+				"OpenTelemetry collector resources are not updated until the referenced secret or config map is fixed",
+		)
+		return nil
+	} else if err != nil {
 		logger.ErrorTelemetryCollectionIssue(
 			err,
 			"failed to create one or more of the OpenTelemetry collector DaemonSet/Deployment resources, some or "+

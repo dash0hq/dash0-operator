@@ -129,6 +129,10 @@ operator:
   # sensitive data, use valueFrom.secretKeyRef instead of a literal value; the referenced secret has to exist in the
   # namespace the operator is installed in.
   #
+  # A grpc or http export can reference a CA certificate (tls.ca) and a client certificate (tls.cert) from secrets or
+  # config maps, and the private key of the client certificate (tls.key) from a secret, all in the namespace the operator
+  # is installed in, see the section "Custom CA Certificates and Mutual TLS" in docs/advanced-configuration.md.
+  #
   # Example:
   # exports:
   #   - dash0:
@@ -151,6 +155,11 @@ operator:
   #             secretKeyRef:
   #               name: my-backend-secret
   #               key: token
+  #       tls:
+  #         ca:
+  #           configMapKeyRef:
+  #             name: my-ca-bundle
+  #             key: ca.crt
   exports: []
 
   # The name prefix for the Kubernetes resources the operator creates and manages: the OpenTelemetry collectors, the
@@ -641,7 +650,7 @@ operator:
     repository: "ghcr.io/dash0hq/signal-control-collector"
     # The Signal Control collector is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
-    tag: "1.6.1"
+    tag: "1.7.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy
@@ -652,7 +661,7 @@ operator:
     repository: "ghcr.io/dash0hq/edge-proxy"
     # The Edge Proxy is versioned independently of the operator, so this tag is pinned to that component version; it
     # does not track the chart appVersion.
-    tag: "1.6.1"
+    tag: "1.7.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy

@@ -35,6 +35,7 @@ import (
 
 type TeamReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewTeamReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *TeamReconciler {
 	return &TeamReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *TeamReconciler) ControllerName() string {
 
 func (r *TeamReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *TeamReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *TeamReconciler) SetDefaultApiConfigs(
@@ -332,8 +339,9 @@ func (r *TeamReconciler) Reconcile(
 		msg := "cannot serialize the team resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				teamResource,
 				synchronizationResults{},
 				logger,
@@ -480,18 +488,22 @@ func (r *TeamReconciler) renderTeamUrl(
 	), teamOrigin
 }
 
-func (r *TeamReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *TeamReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	team := synchronizedResource.(*dash0dashv1alpha1.Dash0Team)
 
-	// common result
-	team.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	team.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	team.Status.ValidationIssues = nil // we do not validate anything for teams operator-side
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &team.Status.SynchronizationStatus,
+			synchronizedAt:        &team.Status.SynchronizedAt,
+			observedGeneration:    &team.Status.ObservedGeneration,
+			validationIssues:      &team.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	teamSyncResults := make(
@@ -526,10 +538,6 @@ func (r *TeamReconciler) WriteSynchronizationResultToSynchronizedResource(
 		teamSyncResults = append(teamSyncResults, syncResultPerEndpoint)
 	}
 	team.Status.SynchronizationResults = teamSyncResults
-
-	if err := r.Status().Update(ctx, team); err != nil {
-		logger.Error(err, "Failed to update Dash0 team status.")
-	}
 }
 
 func (r *TeamReconciler) CreateReconcileRequestsForRetryableSyncErrors(

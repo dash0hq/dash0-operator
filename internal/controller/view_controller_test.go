@@ -1434,6 +1434,7 @@ spec:
 func createViewReconciler(clusterId string) *ViewReconciler {
 	viewReconciler := NewViewReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		viewLeaderElectionAware,
 		recorder,
@@ -1594,6 +1595,7 @@ func verifyViewSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(view.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(view.Status.ObservedGeneration).To(Equal(view.Generation))
 			g.Expect(view.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(view.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			// views have no operator-side validations, all local validations are encoded in the CRD already
@@ -1639,6 +1641,7 @@ func verifyViewMultiExportSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(view.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(view.Status.ObservedGeneration).To(Equal(view.Generation))
 			g.Expect(view.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(view.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			g.Expect(view.Status.ValidationIssues).To(BeNil())
