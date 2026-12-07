@@ -1136,6 +1136,10 @@ Notes:
   used as is and is not affected by `global.image.registry`.
 * Setting a repository explicitly to its default `ghcr.io/...` value cannot be told apart from leaving it unset, so it
   is not supported as a way to keep a single image on `ghcr.io` while a global registry is set.
+* `global.image.registry` cannot be used on GKE Autopilot.
+  The GKE Autopilot workload allowlists for the Dash0 workloads only accept the default `ghcr.io` image repositories,
+  so GKE Autopilot would reject workloads pulled from another registry.
+  The chart fails to render if both `global.image.registry` and `operator.gke.autopilot.enabled` are set.
 
 ## Related Documentation
 

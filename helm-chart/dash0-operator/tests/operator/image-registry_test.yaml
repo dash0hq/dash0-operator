@@ -5,8 +5,6 @@ templates:
   - operator/deployment.yaml
   - operator/pre-delete-hook-uninstrument-all.yaml
   - operator/post-install-hook-operator-configuration-available-check.yaml
-  - operator/pre-install-hook-allowlist-synchronizer-ready-check.yaml
-  - operator/post-delete-remove-allowlist-synchronizer.yaml
 release:
   name: test-release
 tests:
@@ -367,44 +365,38 @@ tests:
           path: spec.template.spec.containers[0].image
           value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
 
-  - it: should apply the global registry to the allowlist synchronizer ready-check job
-    chart:
-      version: 4.5.6
-      appVersion: 99.100.101
-    template: operator/pre-install-hook-allowlist-synchronizer-ready-check.yaml
+  - it: should fail if global.image.registry is combined with GKE Autopilot
+    template: operator/deployment.yaml
     set:
       global:
         image:
-          registry: mirror.example.com/ghcr/
+          registry: mirror.example.com/ghcr
       operator:
         gke:
           autopilot:
             enabled: true
-    documentSelector:
-      path: kind
-      value: Job
     asserts:
-      - equal:
-          path: spec.template.spec.containers[0].image
-          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+      - failedTemplate:
+          errorMessage: "Error: global.image.registry cannot be combined with operator.gke.autopilot.enabled=true. Remove global.image.registry when installing the operator on GKE Autopilot."
 
-  - it: should apply the global registry to the allowlist synchronizer remove job
+  - it: should not fail on GKE Autopilot if global.image.registry consists only of slashes
     chart:
       version: 4.5.6
       appVersion: 99.100.101
-    template: operator/post-delete-remove-allowlist-synchronizer.yaml
+    template: operator/deployment.yaml
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
     set:
       global:
         image:
-          registry: mirror.example.com/ghcr/
+          registry: "/"
       operator:
         gke:
           autopilot:
             enabled: true
-    documentSelector:
-      path: kind
-      value: Job
     asserts:
+      - notFailedTemplate: {}
       - equal:
           path: spec.template.spec.containers[0].image
-          value: mirror.example.com/ghcr/dash0hq/operator-controller:99.100.101
+          value: ghcr.io/dash0hq/operator-controller:99.100.101
