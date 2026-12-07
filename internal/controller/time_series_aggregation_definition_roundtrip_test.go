@@ -16,16 +16,7 @@ import (
 
 var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's TimeSeriesAggregationDefinition", func() {
 	It("loses no field of the time series aggregation spec", func() {
-		unstructuredTimeSeriesAggregation, err := structToMap(fullyPopulatedTimeSeriesAggregation())
-		Expect(err).ToNot(HaveOccurred())
-
-		timeSeriesAggregationDefinition, err :=
-			mapToTimeSeriesAggregationDefinition(unstructuredTimeSeriesAggregation.Object)
-		Expect(err).ToNot(HaveOccurred())
-		serialized, err := json.Marshal(timeSeriesAggregationDefinition)
-		Expect(err).ToNot(HaveOccurred())
-		roundTripped := map[string]any{}
-		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+		roundTripped := roundTripTimeSeriesAggregation(fullyPopulatedTimeSeriesAggregation())
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0TimeSeriesAggregation"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
@@ -84,6 +75,12 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 						"entities": []any{"k8s.deployment", "k8s.namespace"},
 					},
 				},
+				map[string]any{
+					"kind": "drop_entity",
+					"spec": map[string]any{
+						"entities": []any{"k8s.pod"},
+					},
+				},
 			},
 			"gaugeAggregation": "avg",
 		}))
@@ -98,20 +95,22 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 	It("does not add a gauge aggregation that is not set", func() {
 		timeSeriesAggregation := fullyPopulatedTimeSeriesAggregation()
 		timeSeriesAggregation.Spec.GaugeAggregation = nil
-		unstructuredTimeSeriesAggregation, err := structToMap(timeSeriesAggregation)
-		Expect(err).ToNot(HaveOccurred())
-
-		timeSeriesAggregationDefinition, err :=
-			mapToTimeSeriesAggregationDefinition(unstructuredTimeSeriesAggregation.Object)
-		Expect(err).ToNot(HaveOccurred())
-		serialized, err := json.Marshal(timeSeriesAggregationDefinition)
-		Expect(err).ToNot(HaveOccurred())
-		roundTripped := map[string]any{}
-		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
-
-		Expect(roundTripped["spec"]).ToNot(HaveKey("gaugeAggregation"))
+		Expect(roundTripTimeSeriesAggregation(timeSeriesAggregation)["spec"]).ToNot(HaveKey("gaugeAggregation"))
 	})
 })
+
+// roundTripTimeSeriesAggregation converts the resource to the API client's definition and serializes that to a map.
+func roundTripTimeSeriesAggregation(resource *dash0v1alpha1.Dash0TimeSeriesAggregation) map[string]any {
+	unstructuredResource, err := structToMap(resource)
+	Expect(err).ToNot(HaveOccurred())
+	timeSeriesAggregationDefinition, err := mapToTimeSeriesAggregationDefinition(unstructuredResource.Object)
+	Expect(err).ToNot(HaveOccurred())
+	serialized, err := json.Marshal(timeSeriesAggregationDefinition)
+	Expect(err).ToNot(HaveOccurred())
+	roundTripped := map[string]any{}
+	Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+	return roundTripped
+}
 
 func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggregation {
 	return &dash0v1alpha1.Dash0TimeSeriesAggregation{
@@ -185,8 +184,14 @@ func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggrega
 						Entities: []string{"k8s.deployment", "k8s.namespace"},
 					},
 				},
+				{
+					Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+					Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+						Entities: []string{"k8s.pod"},
+					},
+				},
 			},
-			GaugeAggregation: ptr.To(dash0v1alpha1.Dash0TimeSeriesAggregationGaugeAggregation("avg")),
+			GaugeAggregation: ptr.To(dash0v1alpha1.Dash0GaugeAggregationAvg),
 		},
 		Status: dash0v1alpha1.Dash0TimeSeriesAggregationStatus{
 			SynchronizationStatus: "successful",

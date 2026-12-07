@@ -16,15 +16,7 @@ import (
 
 var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalToMetricsDefinition", func() {
 	It("loses no field of the signal-to-metrics spec", func() {
-		unstructuredSignalToMetrics, err := structToMap(fullyPopulatedSignalToMetrics())
-		Expect(err).ToNot(HaveOccurred())
-
-		signalToMetricsDefinition, err := mapToSignalToMetricsDefinition(unstructuredSignalToMetrics.Object)
-		Expect(err).ToNot(HaveOccurred())
-		serialized, err := json.Marshal(signalToMetricsDefinition)
-		Expect(err).ToNot(HaveOccurred())
-		roundTripped := map[string]any{}
-		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+		roundTripped := roundTripSignalToMetrics(fullyPopulatedSignalToMetrics())
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0SignalToMetrics"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
@@ -90,21 +82,24 @@ var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalTo
 
 	It("does not add a gauge aggregation that is not set", func() {
 		signalToMetrics := fullyPopulatedSignalToMetrics()
-		signalToMetrics.Spec.Output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeGauge)
 		signalToMetrics.Spec.Output.GaugeAggregation = nil
-		unstructuredSignalToMetrics, err := structToMap(signalToMetrics)
-		Expect(err).ToNot(HaveOccurred())
-
-		signalToMetricsDefinition, err := mapToSignalToMetricsDefinition(unstructuredSignalToMetrics.Object)
-		Expect(err).ToNot(HaveOccurred())
-		serialized, err := json.Marshal(signalToMetricsDefinition)
-		Expect(err).ToNot(HaveOccurred())
-		roundTripped := map[string]any{}
-		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
-
-		Expect(roundTripped["spec"].(map[string]any)["output"]).ToNot(HaveKey("gaugeAggregation"))
+		Expect(roundTripSignalToMetrics(signalToMetrics)["spec"]).To(
+			HaveKeyWithValue("output", Not(HaveKey("gaugeAggregation"))))
 	})
 })
+
+// roundTripSignalToMetrics converts the resource to the API client's definition and serializes that to a map.
+func roundTripSignalToMetrics(resource *dash0v1alpha1.Dash0SignalToMetrics) map[string]any {
+	unstructuredResource, err := structToMap(resource)
+	Expect(err).ToNot(HaveOccurred())
+	signalToMetricsDefinition, err := mapToSignalToMetricsDefinition(unstructuredResource.Object)
+	Expect(err).ToNot(HaveOccurred())
+	serialized, err := json.Marshal(signalToMetricsDefinition)
+	Expect(err).ToNot(HaveOccurred())
+	roundTripped := map[string]any{}
+	Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+	return roundTripped
+}
 
 func fullyPopulatedSignalToMetrics() *dash0v1alpha1.Dash0SignalToMetrics {
 	return &dash0v1alpha1.Dash0SignalToMetrics{
@@ -171,7 +166,7 @@ func fullyPopulatedSignalToMetrics() *dash0v1alpha1.Dash0SignalToMetrics {
 				Monotonic:        ptr.To(false),
 				MaxSize:          ptr.To(int32(80)),
 				Count:            ptr.To("attributes[\"batch.size\"]"),
-				GaugeAggregation: ptr.To(dash0v1alpha1.Dash0TimeSeriesAggregationGaugeAggregation("max")),
+				GaugeAggregation: ptr.To(dash0v1alpha1.Dash0GaugeAggregationMax),
 			},
 			DropMatched: ptr.To(true),
 		},

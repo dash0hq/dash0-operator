@@ -181,7 +181,7 @@ type Dash0SignalToMetricsOutput struct {
 	// Defaults to last. With sum, avg, min or max, a collector that stops reporting (for example after a restart) keeps
 	// contributing its latest value for up to 10 minutes.
 	// +kubebuilder:validation:Optional
-	GaugeAggregation *Dash0TimeSeriesAggregationGaugeAggregation `json:"gaugeAggregation,omitempty"`
+	GaugeAggregation *Dash0GaugeAggregation `json:"gaugeAggregation,omitempty"`
 }
 
 // Dash0SignalToMetricsOutputType is the kind of metric a rule computes from its value expression.

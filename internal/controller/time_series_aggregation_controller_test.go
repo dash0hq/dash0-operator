@@ -774,9 +774,47 @@ spec:
 									Entities: []string{"k8s.deployment"},
 								},
 							}}
-							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0TimeSeriesAggregationGaugeAggregation("sum"))
+							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregationSum)
 						},
 						"",
+					),
+					Entry(
+						"accepts drop_entity with entities",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities: []string{"k8s.pod"},
+								},
+							}}
+						},
+						"",
+					),
+					Entry(
+						"rejects drop_entity with keyMatcher",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities:   []string{"k8s.pod"},
+									KeyMatcher: keyMatcher,
+								},
+							}}
+						},
+						"spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes",
+					),
+					Entry(
+						"rejects drop_entity with context",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Context:  "resource",
+									Entities: []string{"k8s.pod"},
+								},
+							}}
+						},
+						"spec.context must not be set for the kinds keep_entity and drop_entity",
 					),
 					Entry(
 						"rejects drop_entity without entities",
@@ -838,7 +876,7 @@ spec:
 					Entry(
 						"rejects an unknown gaugeAggregation",
 						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
-							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0TimeSeriesAggregationGaugeAggregation("median"))
+							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregation("median"))
 						},
 						"spec.gaugeAggregation: Unsupported value",
 					),

@@ -53,19 +53,26 @@ type Dash0TimeSeriesAggregationSpec struct {
 	// How gauges from several source time series are merged into one aggregated time series. Applies to every gauge
 	// the rule matches; other metric types ignore it. Defaults to last.
 	// +kubebuilder:validation:Optional
-	GaugeAggregation *Dash0TimeSeriesAggregationGaugeAggregation `json:"gaugeAggregation,omitempty"`
+	GaugeAggregation *Dash0GaugeAggregation `json:"gaugeAggregation,omitempty"`
 }
 
-// Dash0TimeSeriesAggregationGaugeAggregation is how gauges from several source time series are merged into one time
-// series:
+// Dash0GaugeAggregation is how gauges from several source time series are merged into one time series:
 //   - last: the most recently reported value.
 //   - sum, min, max: the sum, minimum, or maximum of the latest value of each source.
 //   - avg: the unweighted mean of the latest value of each source.
 //
 // With any value other than last, a source without a data point in a window still contributes its latest value until
-// it is considered stale.
+// it has reported nothing for sample.staleAfter.
 // +kubebuilder:validation:Enum=avg;sum;min;max;last
-type Dash0TimeSeriesAggregationGaugeAggregation string
+type Dash0GaugeAggregation string
+
+const (
+	Dash0GaugeAggregationAvg  Dash0GaugeAggregation = "avg"
+	Dash0GaugeAggregationSum  Dash0GaugeAggregation = "sum"
+	Dash0GaugeAggregationMin  Dash0GaugeAggregation = "min"
+	Dash0GaugeAggregationMax  Dash0GaugeAggregation = "max"
+	Dash0GaugeAggregationLast Dash0GaugeAggregation = "last"
+)
 
 // Dash0TimeSeriesAggregationDisplay defines display configuration.
 type Dash0TimeSeriesAggregationDisplay struct {
@@ -151,9 +158,9 @@ type Dash0TimeSeriesAggregationSample struct {
 
 // Dash0TimeSeriesAggregationAttributeModification adds or removes attributes from the aggregated metric.
 //
-// +kubebuilder:validation:XValidation:rule="(self.kind == 'keep_entity' || self.kind == 'drop_entity') == has(self.spec.entities)",message="spec.entities must be set for the kinds keep_entity and drop_entity, and must not be set otherwise"
-// +kubebuilder:validation:XValidation:rule="(self.kind == 'keep_entity' || self.kind == 'drop_entity') != has(self.spec.keyMatcher)",message="spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes, and must not be set otherwise"
-// +kubebuilder:validation:XValidation:rule="!(self.kind == 'keep_entity' || self.kind == 'drop_entity') || !has(self.spec.context)",message="spec.context must not be set for the kinds keep_entity and drop_entity"
+// +kubebuilder:validation:XValidation:rule="(self.kind in ['keep_entity', 'drop_entity']) == has(self.spec.entities)",message="spec.entities must be set for the kinds keep_entity and drop_entity, and must not be set otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.kind in ['keep_entity', 'drop_entity']) != has(self.spec.keyMatcher)",message="spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes, and must not be set otherwise"
+// +kubebuilder:validation:XValidation:rule="!(self.kind in ['keep_entity', 'drop_entity']) || !has(self.spec.context)",message="spec.context must not be set for the kinds keep_entity and drop_entity"
 type Dash0TimeSeriesAggregationAttributeModification struct {
 	// Whether the matched attributes or entities are dropped or kept.
 	// +kubebuilder:validation:Required

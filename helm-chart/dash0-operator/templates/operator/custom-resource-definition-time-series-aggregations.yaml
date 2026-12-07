@@ -128,16 +128,13 @@ spec:
                   x-kubernetes-validations:
                   - message: spec.entities must be set for the kinds keep_entity and
                       drop_entity, and must not be set otherwise
-                    rule: (self.kind == 'keep_entity' || self.kind == 'drop_entity')
-                      == has(self.spec.entities)
+                    rule: (self.kind in ['keep_entity', 'drop_entity']) == has(self.spec.entities)
                   - message: spec.keyMatcher must be set for the kinds keep_attributes
                       and drop_attributes, and must not be set otherwise
-                    rule: (self.kind == 'keep_entity' || self.kind == 'drop_entity')
-                      != has(self.spec.keyMatcher)
+                    rule: (self.kind in ['keep_entity', 'drop_entity']) != has(self.spec.keyMatcher)
                   - message: spec.context must not be set for the kinds keep_entity
                       and drop_entity
-                    rule: '!(self.kind == ''keep_entity'' || self.kind == ''drop_entity'')
-                      || !has(self.spec.context)'
+                    rule: '!(self.kind in [''keep_entity'', ''drop_entity'']) || !has(self.spec.context)'
                 type: array
               display:
                 description: Display configuration for the rule (e.g. the human-readable

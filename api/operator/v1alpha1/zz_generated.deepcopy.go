@@ -1272,7 +1272,7 @@ func (in *Dash0SignalToMetricsOutput) DeepCopyInto(out *Dash0SignalToMetricsOutp
 	}
 	if in.GaugeAggregation != nil {
 		in, out := &in.GaugeAggregation, &out.GaugeAggregation
-		*out = new(Dash0TimeSeriesAggregationGaugeAggregation)
+		*out = new(Dash0GaugeAggregation)
 		**out = **in
 	}
 }
@@ -2414,7 +2414,7 @@ func (in *Dash0TimeSeriesAggregationSpec) DeepCopyInto(out *Dash0TimeSeriesAggre
 	}
 	if in.GaugeAggregation != nil {
 		in, out := &in.GaugeAggregation, &out.GaugeAggregation
-		*out = new(Dash0TimeSeriesAggregationGaugeAggregation)
+		*out = new(Dash0GaugeAggregation)
 		**out = **in
 	}
 }
