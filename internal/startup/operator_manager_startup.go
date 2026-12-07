@@ -1686,10 +1686,10 @@ func detectDocker(
 /*
 newManagerCacheOptions returns the cache options of the operator manager.
 
-The operator manager only reads secrets in the operator namespace and does not always hold cluster-wide permissions for
-secrets. Without restricting the secret cache to the operator namespace, the first Get for a secret would make
-controller-runtime list/watch secrets in the entire cluster to build its cache, which fails without cluster-wide
-permissions.
+The operator manager only reads and watches secrets and config maps in the operator namespace and does not always hold
+cluster-wide permissions for them (for config maps, e.g. with telemetry collection disabled). Without restricting their
+cache to the operator namespace, the first Get or watch for a secret or config map would make controller-runtime
+list/watch them in the entire cluster to build its cache, which fails without cluster-wide permissions.
 
 The managed fields of all cached objects are stripped, since the operator never reads them from the cache, and they make
 up a large part of the memory of objects like config maps or the replica sets watched for pod-level instrumentation.
@@ -1698,6 +1698,11 @@ func newManagerCacheOptions(operatorNamespace string) cache.Options {
 	return cache.Options{
 		ByObject: map[client.Object]cache.ByObject{
 			&corev1.Secret{}: {
+				Namespaces: map[string]cache.Config{
+					operatorNamespace: {},
+				},
+			},
+			&corev1.ConfigMap{}: {
 				Namespaces: map[string]cache.Config{
 					operatorNamespace: {},
 				},
