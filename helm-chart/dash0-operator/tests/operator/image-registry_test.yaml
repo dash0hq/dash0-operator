@@ -1,3 +1,5 @@
+# The tags of images whose default tag is pinned in values.yaml are set explicitly in the tests, so that bumping an
+# image version in values.yaml does not break them.
 suite: test global image registry
 templates:
   - operator/deployment.yaml
@@ -16,6 +18,10 @@ tests:
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
+    set:
+      operator:
+        syntheticsWorkerImage:
+          tag: 4.5.6
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
@@ -34,7 +40,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_SYNTHETICS_WORKER_IMAGE
-            value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+            value: ghcr.io/dash0hq/dash0-synthetics-worker:4.5.6
 
   - it: should keep ghcr.io images when global.image.registry is empty
     chart:
@@ -86,6 +92,14 @@ tests:
         signalControl:
           enabled: true
         ebpfProfilerEnabled: true
+        signalControlCollectorImage:
+          tag: 2.3.4
+        edgeProxyImage:
+          tag: 3.4.5
+        syntheticsWorkerImage:
+          tag: 4.5.6
+        ebpfProfilerImage:
+          tag: test-agent
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
@@ -109,7 +123,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/signal-control-collector:1.6.1
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/signal-control-collector:2.3.4
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -134,7 +148,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_EDGE_PROXY_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/edge-proxy:1.6.1
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/edge-proxy:3.4.5
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -144,12 +158,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_SYNTHETICS_WORKER_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/dash0-synthetics-worker:0.3.1
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/dash0-synthetics-worker:4.5.6
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_EBPF_PROFILER_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:v0.51.5
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:test-agent
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -172,6 +186,10 @@ tests:
         signalControl:
           enabled: true
         ebpfProfilerEnabled: true
+        signalControlCollectorImage:
+          tag: 2.3.4
+        ebpfProfilerImage:
+          tag: test-agent
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
@@ -185,12 +203,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/signal-control-collector:1.6.1
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/signal-control-collector:2.3.4
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_EBPF_PROFILER_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:v0.51.5
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:test-agent
 
   - it: should render the same image references with several trailing slashes on the global registry
     chart:

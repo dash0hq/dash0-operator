@@ -1047,16 +1047,13 @@ including the organization segment.
 The example above yields images such as
 `123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:<tag>` and
 `123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:<tag>`.
-The value may or may not end with a slash; `.../ghcr` and `.../ghcr/` are handled identically.
 
 Notes:
 
-* When `global.image.registry` is unset, the image references are unchanged.
 * An `operator.*Image.repository` that does not start with `ghcr.io` (for example `myreg.example.com/org/collector`) is
   used as is and is not affected by `global.image.registry`.
 * Setting a repository explicitly to its default `ghcr.io/...` value cannot be told apart from leaving it unset, so it
   is not supported as a way to keep a single image on `ghcr.io` while a global registry is set.
-* If the mirror needs credentials, set `operator.imagePullSecrets` as well.
 
 ## Related Documentation
 
