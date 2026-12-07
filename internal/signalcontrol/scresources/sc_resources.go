@@ -139,6 +139,7 @@ func (m *SignalControlResourceManager) edgeProxySelfMonitoring(
 	// The Edge Proxy receives the secret refs as environment variables instead.
 	selfMonitoringConfiguration.Token = nil
 	selfMonitoringConfiguration.ResolvedSecretHeaderValues = nil
+	selfMonitoringConfiguration.ResolvedTls = nil
 	selfMonitoring.directExport = &selfMonitoringConfiguration
 	return selfMonitoring
 }

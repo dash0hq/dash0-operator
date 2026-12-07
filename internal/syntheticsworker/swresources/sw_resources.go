@@ -388,6 +388,7 @@ func (m *SyntheticsWorkerResourceManager) createSelfMonitoringInput(
 	// environment variables of its container.
 	selfMonitoringConfiguration.Token = nil
 	selfMonitoringConfiguration.ResolvedSecretHeaderValues = nil
+	selfMonitoringConfiguration.ResolvedTls = nil
 
 	protocol := selfmonitoringapiaccess.ConvertExportConfigurationToEnvVarSettings(selfMonitoringConfiguration.Export).Protocol
 	// The synthetics-worker only builds gRPC OTel exporters.

@@ -5,7 +5,14 @@ package common
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -310,16 +317,16 @@ func (metricsServiceServer) Export(
 	return &colmetricspb.ExportMetricsServiceResponse{}, nil
 }
 
-// startGrpcServer starts an OTLP gRPC receiver, using TLS with the given (self-signed) certificate if it is not nil.
-func startGrpcServer(t *testing.T, certificate *tls.Certificate) string {
+// startGrpcServer starts an OTLP gRPC receiver, using TLS with the given config if it is not nil.
+func startGrpcServer(t *testing.T, tlsConfig *tls.Config) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("cannot listen: %v", err)
 	}
 	var serverOptions []grpc.ServerOption
-	if certificate != nil {
-		serverOptions = append(serverOptions, grpc.Creds(credentials.NewServerTLSFromCert(certificate)))
+	if tlsConfig != nil {
+		serverOptions = append(serverOptions, grpc.Creds(credentials.NewTLS(tlsConfig)))
 	}
 	grpcServer := grpc.NewServer(serverOptions...)
 	collogspb.RegisterLogsServiceServer(grpcServer, logsServiceServer{})
@@ -340,8 +347,20 @@ func TestExportersHonorTlsSettings(t *testing.T) {
 	defer httpServer.Close()
 	httpPlaintextServer := httptest.NewServer(otlpHttpHandler)
 	defer httpPlaintextServer.Close()
-	selfSignedCertificate := &httpServer.TLS.Certificates[0]
-	grpcTlsAddress := startGrpcServer(t, selfSignedCertificate)
+	selfSignedCertificate := httpServer.TLS.Certificates[0]
+	caCertificate := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: httpServer.Certificate().Raw}))
+	clientCertificate, clientKey, clientCas := createClientCertificate(t)
+	mtlsConfig := &tls.Config{
+		Certificates: []tls.Certificate{selfSignedCertificate},
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    clientCas,
+	}
+	httpMtlsServer := httptest.NewUnstartedServer(otlpHttpHandler)
+	httpMtlsServer.TLS = mtlsConfig
+	httpMtlsServer.StartTLS()
+	defer httpMtlsServer.Close()
+	grpcTlsAddress := startGrpcServer(t, &tls.Config{Certificates: []tls.Certificate{selfSignedCertificate}})
+	grpcMtlsAddress := startGrpcServer(t, mtlsConfig)
 	grpcPlaintextAddress := startGrpcServer(t, nil)
 
 	tests := []struct {
@@ -421,6 +440,55 @@ func TestExportersHonorTlsSettings(t *testing.T) {
 			wantSuccess: true,
 		},
 		{
+			name: "gRPC, https, CA certificate",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: "https://" + grpcTlsAddress,
+				Protocol: ProtocolGrpc,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "gRPC, no scheme, CA certificate",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: grpcTlsAddress,
+				Protocol: ProtocolGrpc,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "gRPC, https, mutual TLS",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: "https://" + grpcMtlsAddress,
+				Protocol: ProtocolGrpc,
+				Tls: &TlsCertificates{
+					CaCertificate:     caCertificate,
+					ClientCertificate: clientCertificate,
+					ClientKey:         clientKey,
+				},
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "gRPC, https, mutual TLS without client certificate",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: "https://" + grpcMtlsAddress,
+				Protocol: ProtocolGrpc,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: false,
+		},
+		{
+			name: "gRPC, http, certificates are ignored",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: "http://" + grpcPlaintextAddress,
+				Protocol: ProtocolGrpc,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: true,
+		},
+		{
 			name: "HTTP, https, certificate verification fails",
 			oTelSdkConfig: OTelSdkConfig{
 				Endpoint: httpServer.URL,
@@ -443,6 +511,46 @@ func TestExportersHonorTlsSettings(t *testing.T) {
 				Endpoint:           httpPlaintextServer.URL,
 				Protocol:           ProtocolHttpProtobuf,
 				InsecureSkipVerify: true,
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "HTTP, https, CA certificate",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: httpServer.URL,
+				Protocol: ProtocolHttpProtobuf,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "HTTP, https, mutual TLS",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: httpMtlsServer.URL,
+				Protocol: ProtocolHttpProtobuf,
+				Tls: &TlsCertificates{
+					CaCertificate:     caCertificate,
+					ClientCertificate: clientCertificate,
+					ClientKey:         clientKey,
+				},
+			},
+			wantSuccess: true,
+		},
+		{
+			name: "HTTP, https, mutual TLS without client certificate",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: httpMtlsServer.URL,
+				Protocol: ProtocolHttpProtobuf,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
+			},
+			wantSuccess: false,
+		},
+		{
+			name: "HTTP, http, certificates are ignored",
+			oTelSdkConfig: OTelSdkConfig{
+				Endpoint: httpPlaintextServer.URL,
+				Protocol: ProtocolHttpProtobuf,
+				Tls:      &TlsCertificates{CaCertificate: caCertificate},
 			},
 			wantSuccess: true,
 		},
@@ -487,6 +595,41 @@ func TestExportersHonorTlsSettings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// createClientCertificate creates a self-signed client certificate and returns it and its key PEM-encoded, together
+// with a pool that verifies it.
+func createClientCertificate(t *testing.T) (string, string, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("cannot generate the client key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "self-monitoring-client"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("cannot create the client certificate: %v", err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("cannot parse the client certificate: %v", err)
+	}
+	keyDer, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatalf("cannot marshal the client key: %v", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(certificate)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDer})),
+		pool
 }
 
 func attributeValue(attributes []attribute.KeyValue, key string) string {

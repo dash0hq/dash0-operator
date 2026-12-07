@@ -129,6 +129,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 	// resources do not need access to resolved secret literals, they attach the secret ref as an env var to the
 	// container.
 	selfMonitoringConfiguration.ResolvedSecretHeaderValues = nil
+	selfMonitoringConfiguration.ResolvedTls = nil
 
 	prometheusCrdSupportEnabled := false
 	clusterName := ""

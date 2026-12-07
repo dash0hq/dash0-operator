@@ -30,7 +30,10 @@ type OTelSdkConfigInput struct {
 	token *string
 	// resolvedSecretHeaderValues holds resolved secret values for HTTP/gRPC headers (in case of a plain HTTP or gRPC
 	// export with secret-backed headers)
-	resolvedSecretHeaderValues    map[string]string
+	resolvedSecretHeaderValues map[string]string
+	// resolvedTls holds the resolved certificates and key of the tls settings (in case of a plain HTTP or gRPC export
+	// with tls settings that uses TLS)
+	resolvedTls                   *common.TlsCertificates
 	pseudoClusterUid              types.UID
 	clusterName                   string
 	operatorNamespace             string
@@ -93,6 +96,7 @@ func (s *OTelSdkStarter) SetOTelSdkParameters(
 	export dash0common.Export,
 	token *string,
 	resolvedSecretHeaderValues map[string]string,
+	resolvedTls *common.TlsCertificates,
 	pseudoClusterUid types.UID,
 	clusterName string,
 	operatorNamespace string,
@@ -107,6 +111,7 @@ func (s *OTelSdkStarter) SetOTelSdkParameters(
 			export:                        export,
 			token:                         token,
 			resolvedSecretHeaderValues:    resolvedSecretHeaderValues,
+			resolvedTls:                   resolvedTls,
 			clusterName:                   clusterName,
 			pseudoClusterUid:              pseudoClusterUid,
 			operatorNamespace:             operatorNamespace,
@@ -178,7 +183,7 @@ func (s *OTelSdkStarter) UpdateOTelSdkState(newState bool) {
 }
 
 // redactOTelSdkConfigForLogging returns a copy safe to log: all header values are redacted, since any of them (in
-// particular the Authorization header) may carry a secret.
+// particular the Authorization header) may carry a secret, and so are the certificates and the key.
 func redactOTelSdkConfigForLogging(c *common.OTelSdkConfig) *common.OTelSdkConfig {
 	if c == nil {
 		return nil
@@ -191,6 +196,7 @@ func redactOTelSdkConfigForLogging(c *common.OTelSdkConfig) *common.OTelSdkConfi
 		}
 		redacted.Headers = redactedHeaders
 	}
+	redacted.Tls = redactTlsCertificates(c.Tls)
 	return &redacted
 }
 
@@ -271,6 +277,7 @@ func convertExportConfigurationToOTelSDKConfig(
 		Protocol:           endpointAndHeaders.Protocol,
 		Insecure:           insecure,
 		InsecureSkipVerify: insecureSkipVerify,
+		Tls:                oTelSdkConfigInput.resolvedTls,
 		ServiceName:        operatorManagerServiceName,
 		ServiceVersion:     oTelSdkConfigInput.operatorVersion,
 		PseudoClusterUid:   string(oTelSdkConfigInput.pseudoClusterUid),

@@ -147,6 +147,7 @@ func (m *Agent0ConnectorResourceManager) createSelfMonitoringInput(
 	// environment variables of its container.
 	selfMonitoringConfiguration.Token = nil
 	selfMonitoringConfiguration.ResolvedSecretHeaderValues = nil
+	selfMonitoringConfiguration.ResolvedTls = nil
 
 	return selfMonitoringInput{
 		configuration: selfMonitoringConfiguration,
