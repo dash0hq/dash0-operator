@@ -7,6 +7,8 @@ The two installation methods cannot be combined: a cluster has either a Helm ins
 operator, see [Switching from Helm to OLM](#switching-from-helm-to-olm).
 On Red Hat OpenShift, the operator can also be installed from the community catalog of OpenShift, see
 [Installation from the OpenShift Community Catalog](openshift-community-catalog.md).
+On Kubernetes clusters with the upstream installation of OLM, the operator can also be installed from the catalog of
+OperatorHub.io, see [Installation from the OperatorHub.io Catalog](operatorhub-io-catalog.md).
 
 ## Table of Contents
 
