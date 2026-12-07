@@ -311,11 +311,25 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 {{- include "dash0-operator.imageRef" (dict "image" .Values.operator.debuginfoProxyImage "context" .) -}}
 {{- end }}
 
+{{/*
+Renders a container image reference from the repository and the tag or digest.
+When global.image.registry is set, a repository that starts with the default registry "ghcr.io" has that prefix
+replaced by the global registry. Trailing slashes of the global registry are ignored, so "mirror.example.com/ghcr" and
+"mirror.example.com/ghcr/" resolve to the same reference. A repository that does not start with "ghcr.io" is used as is.
+*/}}
 {{- define "dash0-operator.imageRef" -}}
+{{- $repository := .image.repository -}}
+{{- $globalRegistry := "" -}}
+{{- with .context.Values.global -}}{{- with .image -}}{{- with .registry -}}
+{{- $globalRegistry = regexReplaceAll "/+$" (toString .) "" -}}
+{{- end -}}{{- end -}}{{- end -}}
+{{- if and $globalRegistry (or (eq $repository "ghcr.io") (hasPrefix "ghcr.io/" $repository)) -}}
+{{- $repository = printf "%s%s" $globalRegistry (trimPrefix "ghcr.io" $repository) -}}
+{{- end -}}
 {{- if .image.digest -}}
-{{- printf "%s@%s" .image.repository .image.digest }}
+{{- printf "%s@%s" $repository .image.digest }}
 {{- else -}}
-{{- printf "%s:%s" .image.repository (default .context.Chart.AppVersion .image.tag) }}
+{{- printf "%s:%s" $repository (default .context.Chart.AppVersion .image.tag) }}
 {{- end }}
 {{- end }}
 

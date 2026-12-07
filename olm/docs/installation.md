@@ -439,6 +439,7 @@ The following Helm values have no equivalent under OLM:
 * `operator.replicaCount`: The operator manager always runs with one replica.
 * `operator.managerPriorityClassName`: The `Subscription` cannot set a priority class for the operator manager.
 * `operator.imagePullSecrets`: The `Subscription` cannot set image pull secrets for the operator manager.
+* `global.image.registry`: OLM installations always pull from the image references baked into the operator bundle.
 
 ## Notes on OpenShift
 

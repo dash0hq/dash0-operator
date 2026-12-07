@@ -25,6 +25,7 @@ This guide covers advanced configuration topics for the Dash0 operator, includin
 - [Disable Self-Monitoring](#disable-self-monitoring)
 - [Exporting Data to Other Observability Backends](#exporting-data-to-other-observability-backends)
   - [Note regarding TLS when using arbitrary OTLP-compatible backends](#note-regarding-tls-when-using-arbitrary-otlp-compatible-backends)
+- [Using a Container Image Registry Mirror](#using-a-container-image-registry-mirror)
 
 ## Filelog Offset Storage
 
@@ -1110,6 +1111,31 @@ renewed, the operator restarts all of them. The operator manager applies the cha
 If a certificate or the key cannot be used, for one of the reasons listed above, the operator logs an error, and the
 operator manager and the operator components other than the collectors do not send self-monitoring telemetry until the
 problem has been fixed. The collectors are not updated in the meantime, as described above.
+
+## Using a Container Image Registry Mirror
+
+The chart pulls its images from `ghcr.io` by default.
+If you mirror those images into a private registry or a pull-through cache, set `global.image.registry` once instead of
+overriding every `operator.*Image.repository` value:
+
+```yaml
+global:
+  image:
+    registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr"
+```
+
+The chart replaces the leading `ghcr.io` of every image repository with that value and keeps the rest of the path,
+including the organization segment.
+The example above yields images such as
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller:<tag>` and
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/parca-dev/parca-agent:<tag>`.
+
+Notes:
+
+* An `operator.*Image.repository` that does not start with `ghcr.io` (for example `myreg.example.com/org/collector`) is
+  used as is and is not affected by `global.image.registry`.
+* Setting a repository explicitly to its default `ghcr.io/...` value cannot be told apart from leaving it unset, so it
+  is not supported as a way to keep a single image on `ghcr.io` while a global registry is set.
 
 ## Related Documentation
 

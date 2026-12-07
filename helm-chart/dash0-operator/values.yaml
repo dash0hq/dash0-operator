@@ -1,6 +1,23 @@
 # This file contains the default values for the Dash0 Operator Helm chart.
 # Values can be overriden via --set or by providing additional yaml files when running helm install.
 
+global:
+  image:
+    # Global image registry for all container images of the chart. When set, the leading "ghcr.io" of every
+    # operator.*Image.repository is replaced by this value; the rest of the repository path is kept, including the org
+    # segment (dash0hq/..., parca-dev/...). Trailing slashes are ignored, so "mirror.example.com/ghcr" and
+    # "mirror.example.com/ghcr/" are equivalent. The value may contain a path. Example for an ECR pull-through cache of
+    # ghcr.io:
+    #   global.image.registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr"
+    # which turns ghcr.io/dash0hq/operator-controller into
+    #   123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/operator-controller
+    # A repository that has been changed to something that does not start with "ghcr.io" is used as is, that is,
+    # operator.*Image.repository overrides the global registry. Setting a repository explicitly to its default
+    # "ghcr.io/..." value cannot be told apart from leaving it unset, so it cannot be used to keep a single image on
+    # ghcr.io when the global registry is set.
+    # Leaving this unset keeps the repositories as configured.
+    registry:
+
 # Settings for the Dash0 operator:
 operator:
 

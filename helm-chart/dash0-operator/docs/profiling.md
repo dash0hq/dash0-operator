@@ -80,6 +80,8 @@ The image repository defaults to `ghcr.io/parca-dev/parca-agent`. The debuginfo 
 `operator.debuginfoProxyImage` accept `repository`, `tag`, `digest`, and `pullPolicy`; a digest takes precedence over a tag.
 On GKE Autopilot, the workload allowlists only accept the default repositories, so only the tag or digest can be
 changed there.
+When `global.image.registry` is set, it replaces the leading `ghcr.io` of both repositories, see
+[Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror).
 
 ### Node-local delivery
 
