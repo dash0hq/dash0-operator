@@ -67,11 +67,12 @@ var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalTo
 						"value":    "http.",
 					},
 				},
-				"type":      "exponential-histogram",
-				"value":     "Seconds(end_time - start_time)",
-				"monotonic": false,
-				"maxSize":   float64(80),
-				"count":     "attributes[\"batch.size\"]",
+				"type":             "exponential-histogram",
+				"value":            "Seconds(end_time - start_time)",
+				"monotonic":        false,
+				"maxSize":          float64(80),
+				"count":            "attributes[\"batch.size\"]",
+				"gaugeAggregation": "max",
 			},
 			"dropMatched": true,
 		}))
@@ -85,6 +86,23 @@ var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalTo
 		}))
 		Expect(roundTripped).ToNot(HaveKey("apiVersion"))
 		Expect(roundTripped).ToNot(HaveKey("status"))
+	})
+
+	It("does not add a gauge aggregation that is not set", func() {
+		signalToMetrics := fullyPopulatedSignalToMetrics()
+		signalToMetrics.Spec.Output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeGauge)
+		signalToMetrics.Spec.Output.GaugeAggregation = nil
+		unstructuredSignalToMetrics, err := structToMap(signalToMetrics)
+		Expect(err).ToNot(HaveOccurred())
+
+		signalToMetricsDefinition, err := mapToSignalToMetricsDefinition(unstructuredSignalToMetrics.Object)
+		Expect(err).ToNot(HaveOccurred())
+		serialized, err := json.Marshal(signalToMetricsDefinition)
+		Expect(err).ToNot(HaveOccurred())
+		roundTripped := map[string]any{}
+		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+
+		Expect(roundTripped["spec"].(map[string]any)["output"]).ToNot(HaveKey("gaugeAggregation"))
 	})
 })
 
@@ -146,13 +164,14 @@ func fullyPopulatedSignalToMetrics() *dash0v1alpha1.Dash0SignalToMetrics {
 						Value:    ptr.To("http."),
 					},
 				},
-				// The CRD schema does not allow monotonic together with maxSize and count, but this test only covers the
-				// field mapping.
-				Type:      ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeExponentialHistogram),
-				Value:     ptr.To("Seconds(end_time - start_time)"),
-				Monotonic: ptr.To(false),
-				MaxSize:   ptr.To(int32(80)),
-				Count:     ptr.To("attributes[\"batch.size\"]"),
+				// The CRD schema does not allow monotonic, maxSize, count and gaugeAggregation together, but this test only
+				// covers the field mapping.
+				Type:             ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeExponentialHistogram),
+				Value:            ptr.To("Seconds(end_time - start_time)"),
+				Monotonic:        ptr.To(false),
+				MaxSize:          ptr.To(int32(80)),
+				Count:            ptr.To("attributes[\"batch.size\"]"),
+				GaugeAggregation: ptr.To(dash0v1alpha1.Dash0TimeSeriesAggregationGaugeAggregation("max")),
 			},
 			DropMatched: ptr.To(true),
 		},

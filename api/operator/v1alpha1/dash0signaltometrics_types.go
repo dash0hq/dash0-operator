@@ -128,6 +128,7 @@ type Dash0SignalToMetricsFilterOperator string
 // +kubebuilder:validation:XValidation:rule="!has(self.monotonic) || (has(self.type) && self.type == 'sum')",message="monotonic is only allowed when type is 'sum'"
 // +kubebuilder:validation:XValidation:rule="!has(self.maxSize) || (has(self.type) && self.type == 'exponential-histogram')",message="maxSize is only allowed when type is 'exponential-histogram'"
 // +kubebuilder:validation:XValidation:rule="!has(self.count) || (has(self.type) && self.type == 'exponential-histogram')",message="count is only allowed when type is 'exponential-histogram'"
+// +kubebuilder:validation:XValidation:rule="!has(self.gaugeAggregation) || (has(self.type) && self.type == 'gauge')",message="gaugeAggregation is only allowed when type is 'gauge'"
 type Dash0SignalToMetricsOutput struct {
 	// The name of the resulting metric.
 	// +kubebuilder:validation:Required
@@ -152,7 +153,7 @@ type Dash0SignalToMetricsOutput struct {
 	KeepSignalAttributes []Dash0SignalToMetricsMatcher `json:"keepSignalAttributes,omitempty"`
 
 	// The kind of metric computed from value (sum, gauge or exponential-histogram). The fields value, monotonic,
-	// maxSize and count are only allowed when type is set.
+	// maxSize, count and gaugeAggregation are only allowed when type is set.
 	// +kubebuilder:validation:Optional
 	Type *Dash0SignalToMetricsOutputType `json:"type,omitempty"`
 
@@ -175,6 +176,12 @@ type Dash0SignalToMetricsOutput struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`\S`
 	Count *string `json:"count,omitempty"`
+
+	// How the copies of a gauge reported by several collectors are merged into one time series. Only for type gauge.
+	// Defaults to last. With sum, avg, min or max, a collector that stops reporting (for example after a restart) keeps
+	// contributing its latest value for up to 10 minutes.
+	// +kubebuilder:validation:Optional
+	GaugeAggregation *Dash0TimeSeriesAggregationGaugeAggregation `json:"gaugeAggregation,omitempty"`
 }
 
 // Dash0SignalToMetricsOutputType is the kind of metric a rule computes from its value expression.

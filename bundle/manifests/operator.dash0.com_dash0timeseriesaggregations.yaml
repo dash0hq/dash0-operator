@@ -50,25 +50,39 @@ spec:
                     or removes attributes from the aggregated metric.
                   properties:
                     kind:
-                      description: Whether the matched attributes are dropped or kept.
+                      description: Whether the matched attributes or entities are
+                        dropped or kept.
                       enum:
                       - drop_attributes
                       - keep_attributes
+                      - drop_entity
+                      - keep_entity
                       type: string
                     spec:
                       description: The details of the modification.
                       properties:
                         context:
-                          description: The telemetry context the modification applies
-                            to.
+                          description: |-
+                            The telemetry context the modification applies to. When omitted, the modification applies to all contexts. Only
+                            for the kinds keep_attributes and drop_attributes.
                           enum:
                           - resource
                           - scope
                           - datapoint
                           type: string
+                        entities:
+                          description: |-
+                            OpenTelemetry entity types (for example k8s.pod or k8s.deployment) whose identifying and descriptive resource
+                            attributes are kept or dropped. Required for the kinds keep_entity and drop_entity, not allowed for the other
+                            kinds.
+                          items:
+                            type: string
+                          minItems: 1
+                          type: array
                         keyMatcher:
-                          description: Matcher applied to the attribute keys the modification
-                            affects.
+                          description: |-
+                            Matcher applied to the attribute keys the modification affects. Required for the kinds keep_attributes and
+                            drop_attributes, not allowed for keep_entity and drop_entity.
                           properties:
                             operator:
                               description: The match operator.
@@ -106,13 +120,24 @@ spec:
                           required:
                           - operator
                           type: object
-                      required:
-                      - keyMatcher
                       type: object
                   required:
                   - kind
                   - spec
                   type: object
+                  x-kubernetes-validations:
+                  - message: spec.entities must be set for the kinds keep_entity and
+                      drop_entity, and must not be set otherwise
+                    rule: (self.kind == 'keep_entity' || self.kind == 'drop_entity')
+                      == has(self.spec.entities)
+                  - message: spec.keyMatcher must be set for the kinds keep_attributes
+                      and drop_attributes, and must not be set otherwise
+                    rule: (self.kind == 'keep_entity' || self.kind == 'drop_entity')
+                      != has(self.spec.keyMatcher)
+                  - message: spec.context must not be set for the kinds keep_entity
+                      and drop_entity
+                    rule: '!(self.kind == ''keep_entity'' || self.kind == ''drop_entity'')
+                      || !has(self.spec.context)'
                 type: array
               display:
                 description: Display configuration for the rule (e.g. the human-readable
@@ -128,6 +153,17 @@ spec:
               enabled:
                 description: Whether this rule is active.
                 type: boolean
+              gaugeAggregation:
+                description: |-
+                  How gauges from several source time series are merged into one aggregated time series. Applies to every gauge
+                  the rule matches; other metric types ignore it. Defaults to last.
+                enum:
+                - avg
+                - sum
+                - min
+                - max
+                - last
+                type: string
               match:
                 description: Match selects which metrics this rule applies to.
                 properties:
