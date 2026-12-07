@@ -306,6 +306,7 @@ func convertResourceToGrpcExportConfiguration(
 	// self-monitoring telemetry of the collectors and other components.
 	if !hasUnsupportedGrpcSelfMonitoringScheme(grpcExport.Endpoint) {
 		warnIfInsecureSkipVerifyIsIgnored(grpcExport.InsecureSkipVerify, grpcSelfMonitoringEndpoint(grpcExport), logger)
+		warnIfTlsIsIgnored(grpcExport.Tls, grpcSelfMonitoringEndpoint(grpcExport), logger)
 	}
 	return SelfMonitoringConfiguration{
 		SelfMonitoringEnabled: selfMonitoringEnabled,
@@ -344,6 +345,7 @@ func convertResourceToHttpExportConfiguration(
 		return SelfMonitoringConfiguration{}, nil
 	}
 	warnIfInsecureSkipVerifyIsIgnored(httpExport.InsecureSkipVerify, httpExport.Endpoint, logger)
+	warnIfTlsIsIgnored(httpExport.Tls, httpExport.Endpoint, logger)
 	return SelfMonitoringConfiguration{
 		SelfMonitoringEnabled: selfMonitoringEnabled,
 		Export: dash0common.Export{
@@ -374,6 +376,24 @@ func warnIfInsecureSkipVerifyIsIgnored(insecureSkipVerify *bool, selfMonitoringE
 			),
 		)
 	}
+}
+
+// warnIfTlsIsIgnored logs a warning if the export has tls settings for an endpoint that is not http://, since
+// self-monitoring telemetry is sent without them.
+func warnIfTlsIsIgnored(tls *dash0common.TlsConfiguration, selfMonitoringEndpoint string, logger logd.Logger) {
+	if tls == nil || strings.HasPrefix(strings.ToLower(selfMonitoringEndpoint), "http://") {
+		return
+	}
+	logger.Warn(
+		fmt.Sprintf(
+			"The export to %s has tls settings, which are not used for self-monitoring telemetry. The operator "+
+				"manager, the OpenTelemetry collectors and other operator components send their self-monitoring "+
+				"telemetry without the configured CA certificate and client certificate, which will fail if the "+
+				"endpoint's certificate is not signed by a CA that these components trust by default, or if the endpoint "+
+				"requires a client certificate.",
+			selfMonitoringEndpoint,
+		),
+	)
 }
 
 // resolveSelfMonitoringHeaderSecrets returns a map with every secret-backed header value (valueFrom.secretKeyRef)

@@ -226,6 +226,41 @@ func cmTestHttpExporterWithInsecure() otlpExporters {
 	}
 }
 
+func cmTestExportersWithTls() otlpExporters {
+	grpcExporter, err := convertGrpcExporterToOtlpExporter(&dash0common.GrpcConfiguration{
+		Endpoint:           grpcEndpointTest,
+		InsecureSkipVerify: new(true),
+		Tls: &dash0common.TlsConfiguration{
+			Ca: &dash0common.CertificateSource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+			},
+			Cert: &dash0common.CertificateSource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+			},
+			Key: &dash0common.PrivateKeySource{
+				SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+			},
+		},
+	}, "default_0")
+	Expect(err).ToNot(HaveOccurred())
+	httpExporterNs1, err := convertHttpExporterToOtlpExporter(&dash0common.HttpConfiguration{
+		Endpoint: "https://otlp.example.com:4318",
+		Encoding: dash0common.Proto,
+		Tls: &dash0common.TlsConfiguration{
+			Ca: &dash0common.CertificateSource{
+				ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+			},
+		},
+	}, "ns/"+namespace1+"_0")
+	Expect(err).ToNot(HaveOccurred())
+	return otlpExporters{
+		Default: []otlpExporter{*grpcExporter},
+		Namespaced: map[string][]otlpExporter{
+			namespace1: {*httpExporterNs1},
+		},
+	}
+}
+
 func cmTestDash0ExporterWithKeepalive() otlpExporters {
 	export := Dash0ExportWithEndpointAndToken()
 	export.Dash0.Keepalive = &dash0common.KeepaliveClientConfig{
@@ -1010,6 +1045,33 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			httpOtlpExporter := httpExporter.(map[string]any)
 			Expect(httpOtlpExporter["endpoint"]).To(Equal(httpInsecureEndpointTest))
 			Expect(httpOtlpExporter["encoding"]).To(Equal("proto"))
+		}, daemonSetAndDeployment)
+
+		DescribeTable("should render the tls settings of gRPC and HTTP exporters", func(cmTypeDef configMapTypeDefinition) {
+			configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         cmTestExportersWithTls(),
+				KubernetesInfrastructureMetricsCollectionEnabled: true,
+			}, monitoredNamespaces, nil, nil, false)
+
+			Expect(err).ToNot(HaveOccurred())
+			collectorConfig := parseConfigMapContent(configMap)
+			exporters := collectorConfig["exporters"].(map[string]any)
+
+			grpcExporter := exporters["otlp_grpc/default_0"].(map[string]any)
+			Expect(grpcExporter["tls"]).To(Equal(map[string]any{
+				"insecure_skip_verify": true,
+				"ca_file":              "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_CA_CRT:-}",
+				"cert_file":            "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_CRT:-}",
+				"key_file":             "${env:DASH0_EXPORT_TLS_GRPC_DEFAULT_0_TLS_KEY:-}",
+				"reload_interval":      "5m",
+			}))
+
+			httpExporter := exporters["otlp_http/ns/"+namespace1+"_0/proto"].(map[string]any)
+			Expect(httpExporter["tls"]).To(Equal(map[string]any{
+				"ca_file": "${env:DASH0_EXPORT_TLS_HTTP_NS_NAMESPACE_1_0_CA_CRT:-}",
+			}))
 		}, daemonSetAndDeployment)
 
 		DescribeTable("should render Dash0 exporter with keepalive config", func(cmTypeDef configMapTypeDefinition) {
@@ -4135,6 +4197,64 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}
 		}
 	})
+
+	DescribeTable("should derive the message size limit of the OTLP gRPC receivers from the sending queue capacities", func(
+		daemonSetMemoryLimit string,
+		deploymentMemoryLimit string,
+		signalControlMemoryLimit string,
+		sendingQueueSizeMiB *uint32,
+		sceOnlyMode bool,
+		expectedDaemonSetMiB int,
+		expectedSignalControlMiB int,
+	) {
+		parseMemoryLimit := func(limit string) resource.Quantity {
+			if limit == "" {
+				return resource.Quantity{}
+			}
+			return resource.MustParse(limit)
+		}
+		config := &oTelColConfig{
+			OperatorNamespace: OperatorNamespace,
+			NamePrefix:        namePrefix,
+			Exporters:         cmTestSingleDefaultOtlpExporter(),
+			SignalControl: SignalControlConfig{
+				Enabled:     true,
+				Endpoint:    "decision-maker.example.com:443",
+				ApiEndpoint: "https://control-plane-api.dash0.com",
+				Dataset:     "default",
+			},
+			SignalControlSceOnlyMode:          sceOnlyMode,
+			SendingQueueSizeMiB:               sendingQueueSizeMiB,
+			DaemonSetCollectorMemoryLimit:     parseMemoryLimit(daemonSetMemoryLimit),
+			DeploymentCollectorMemoryLimit:    parseMemoryLimit(deploymentMemoryLimit),
+			SignalControlCollectorMemoryLimit: parseMemoryLimit(signalControlMemoryLimit),
+		}
+		maxRecvMsgSizePath := []string{"receivers", "otlp", "protocols", "grpc", "max_recv_msg_size_mib"}
+
+		daemonSetConfigMap, err := assembleDaemonSetCollectorConfigMap(
+			config, monitoredNamespaces, nil, nil, nil, nil, TargetAllocatorMtlsConfig{}, false)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ReadFromMap(parseConfigMapContent(daemonSetConfigMap), maxRecvMsgSizePath)).
+			To(Equal(expectedDaemonSetMiB))
+
+		signalControlConfigMap, err := assembleSignalControlCollectorConfigMap(config, monitoredNamespaces, false)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ReadFromMap(parseConfigMapContent(signalControlConfigMap), maxRecvMsgSizePath)).
+			To(Equal(expectedSignalControlMiB))
+	},
+		// memory_limiter soft limits: 500Mi -> 372 MiB, 1Gi -> 871 MiB, 2Gi -> 1742 MiB; the queues get 20% of it.
+		Entry("with the default memory limits", "500Mi", "500Mi", "1Gi", nil, false, 74, 74),
+		Entry("with the default queue capacity if the collectors have no memory limit", "", "", "", nil, false, 64, 64),
+		Entry("with the configured queue capacity", "500Mi", "500Mi", "1Gi", ptr.To(uint32(100)), false, 100, 100),
+		Entry("with the largest producer queue capacity for the Signal Control collector",
+			"500Mi", "1Gi", "2Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity if the daemonset's exceeds it",
+			"2Gi", "500Mi", "1Gi", nil, false, 348, 174),
+		Entry("with the Signal Control collector's own queue capacity if the deployment's exceeds it",
+			"500Mi", "2Gi", "1Gi", nil, false, 74, 174),
+		Entry("with the Signal Control collector's own queue capacity in SCE-only mode",
+			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
+	)
 
 	DescribeTable("should keep the queues of exporters to other backends than Dash0 draining", func(
 		exportersUnderTest func() otlpExporters,

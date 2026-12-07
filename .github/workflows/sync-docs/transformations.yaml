@@ -140,6 +140,20 @@ files:
         find: '\]\(\.\./\.\./helm-chart/dash0-operator/docs/'
         replace: '](docs/'
 
+  - source: ../../olm/docs/openshift-community-catalog.md
+    target: dash0-operator/openshift-community-catalog.md
+    title: Installation from the OpenShift Community Catalog
+    navTitle: OpenShift Community Catalog
+    description: Install the Dash0 operator on Red Hat OpenShift from the community catalog, via the web console or the CLI.
+    tags:
+      - kubernetes
+      - dash0-operator
+    transformations:
+      - description: rewrite links to the OLM installation guide, which is synced under the target name olm-installation
+        type: replace-regex
+        find: '\]\(installation\.md'
+        replace: '](olm-installation.md'
+
   - source: ../../olm/docs/operatorhub-io-catalog.md
     target: dash0-operator/operatorhub-io-catalog.md
     title: Installation from the OperatorHub.io Catalog

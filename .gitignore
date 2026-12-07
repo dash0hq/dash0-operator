@@ -54,3 +54,7 @@ test-resources/*.env
 
 # the intermediate files of the OLM bundle generation and test bundles (make olm-bundle, make olm-test-bundle)
 /olm/build/
+
+# the patched copy of the contrib module internal/k8sinventory (make collector-k8sinventory-patched), see
+# images/collector/src/k8sinventory-patch/README.md
+/images/collector/src/k8sinventory/

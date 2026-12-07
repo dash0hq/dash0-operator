@@ -50,7 +50,7 @@ fi
 if kubectl delete -n "$target_namespace" -f test-resources/customresources/dash0slo/dash0slo.yaml; then
   wait_for_third_party_resource_deletion="true"
 fi
-if kubectl delete -n "$target_namespace" -f test-resources/customresources/dash0view/dash0view.yaml; then
+if kubectl delete -n "$target_namespace" -f test-resources/customresources/dash0view/; then
   wait_for_third_party_resource_deletion="true"
 fi
 if kubectl delete -n "$target_namespace" -f test-resources/customresources/dash0spamfilter/dash0spamfilter.yaml; then

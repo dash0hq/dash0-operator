@@ -180,7 +180,12 @@ receivers:
     protocols:
       grpc:
         endpoint: "{{ .SelfIpReference }}:4317"
-        max_recv_msg_size_mib: 8388608
+        {{- /*
+        The limit is the capacity of an exporter's sending queue (see otlpGrpcMaxRecvMsgSizeMiB in
+        collector_config_maps.go): a larger request would typically not fit into the queue, so it is rejected before it
+        is decoded, even if processors would have dropped enough of it to fit.
+        */}}
+        max_recv_msg_size_mib: {{ .OtlpGrpcMaxRecvMsgSizeMiB }}
       http:
         endpoint: "{{ .SelfIpReference }}:4318"
 

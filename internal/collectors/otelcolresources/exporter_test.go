@@ -322,6 +322,118 @@ var _ = Describe("Exporter Conversion", func() {
 			Expect(exporter.InsecureSkipVerify).To(BeFalse())
 		})
 
+		It("should map the tls settings to files in the export TLS volume", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: EndpointGrpcTest,
+				Tls: &dash0common.TlsConfiguration{
+					Ca: &dash0common.CertificateSource{
+						ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.pem"},
+					},
+					Cert: &dash0common.CertificateSource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+					},
+					Key: &dash0common.PrivateKeySource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+					},
+				},
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "ns/test-namespace_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Tls).To(Equal(&exporterTls{
+				Ca: &exporterTlsFile{
+					Path:            "grpc/ns/test-namespace_0/ca.crt",
+					EnvVarName:      "DASH0_EXPORT_TLS_GRPC_NS_TEST_NAMESPACE_0_CA_CRT",
+					ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.pem"},
+				},
+				Cert: &exporterTlsFile{
+					Path:         "grpc/ns/test-namespace_0/tls.crt",
+					EnvVarName:   "DASH0_EXPORT_TLS_GRPC_NS_TEST_NAMESPACE_0_TLS_CRT",
+					SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+				},
+				Key: &exporterTlsFile{
+					Path:         "grpc/ns/test-namespace_0/tls.key",
+					EnvVarName:   "DASH0_EXPORT_TLS_GRPC_NS_TEST_NAMESPACE_0_TLS_KEY",
+					SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+				},
+			}))
+		})
+
+		It("should ignore the tls settings when insecure is true", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: EndpointGrpcTest,
+				Insecure: new(true),
+				Tls:      tlsWithCaFromSecret(),
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "default_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Insecure).To(BeTrue())
+			Expect(exporter.Tls).To(BeNil())
+		})
+
+		It("should ignore the tls settings for an http:// endpoint", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: "http://endpoint:4317",
+				Tls:      tlsWithCaFromSecret(),
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "default_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Tls).To(BeNil())
+		})
+
+		It("should apply the tls settings for an http:// endpoint with insecure explicitly set to false", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: "http://endpoint:4317",
+				Insecure: new(false),
+				Tls:      tlsWithCaFromSecret(),
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "default_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Insecure).To(BeFalse())
+			Expect(exporter.Tls).ToNot(BeNil())
+			Expect(exporter.Tls.Ca.Path).To(Equal("grpc/default_0/ca.crt"))
+		})
+
+		It("should return an error when the tls settings have a cert without a key", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: EndpointGrpcTest,
+				Tls: &dash0common.TlsConfiguration{
+					Cert: &dash0common.CertificateSource{
+						SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+					},
+				},
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "default_0")
+
+			Expect(err).To(MatchError(ContainSubstring("must provide cert and key together")))
+			Expect(exporter).To(BeNil())
+		})
+
+		It("should return an error when the CA certificate references both a secret and a config map", func() {
+			grpcConfig := &dash0common.GrpcConfiguration{
+				Endpoint: EndpointGrpcTest,
+				Tls: &dash0common.TlsConfiguration{
+					Ca: &dash0common.CertificateSource{
+						SecretKeyRef:    &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+						ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+					},
+				},
+			}
+
+			exporter, err := convertGrpcExporterToOtlpExporter(grpcConfig, "default_0")
+
+			Expect(err).To(MatchError(ContainSubstring("tls.ca of the export default_0 must reference exactly one")))
+			Expect(exporter).To(BeNil())
+		})
+
 		It("should use namespace suffix for namespaced exporter", func() {
 			grpcConfig := &dash0common.GrpcConfiguration{
 				Endpoint: EndpointGrpcTest,
@@ -601,6 +713,38 @@ var _ = Describe("Exporter Conversion", func() {
 
 			Expect(err).NotTo(HaveOccurred())
 			Expect(exporter.InsecureSkipVerify).To(BeTrue())
+		})
+
+		It("should map the tls settings to files in the export TLS volume", func() {
+			httpConfig := &dash0common.HttpConfiguration{
+				Endpoint: "https://endpoint:4318",
+				Encoding: dash0common.Proto,
+				Tls:      tlsWithCaFromSecret(),
+			}
+
+			exporter, err := convertHttpExporterToOtlpExporter(httpConfig, "default_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Tls).To(Equal(&exporterTls{
+				Ca: &exporterTlsFile{
+					Path:         "http/default_0/ca.crt",
+					EnvVarName:   "DASH0_EXPORT_TLS_HTTP_DEFAULT_0_CA_CRT",
+					SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+				},
+			}))
+		})
+
+		It("should ignore the tls settings for an http:// endpoint", func() {
+			httpConfig := &dash0common.HttpConfiguration{
+				Endpoint: "http://endpoint:4318",
+				Encoding: dash0common.Proto,
+				Tls:      tlsWithCaFromSecret(),
+			}
+
+			exporter, err := convertHttpExporterToOtlpExporter(httpConfig, "default_0")
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(exporter.Tls).To(BeNil())
 		})
 
 		It("should use namespace suffix for namespaced exporter", func() {
@@ -1256,12 +1400,8 @@ var _ = Describe("Exporter Conversion", func() {
 			Expect(exporters).To(HaveKey("valid-namespace"))
 			Expect(exporters["valid-namespace"]).To(HaveLen(2))
 
-			// The namespace with the invalid entry should still have all exporters from the _valid_ entries
-			// processed before the error was encountered. The implementation breaks on the first error
-			// for a namespace, so only the first entry's exporters are kept.
-			Expect(exporters).To(HaveKey("namespace-with-invalid-entry"))
-			Expect(exporters["namespace-with-invalid-entry"]).To(HaveLen(1))
-			Expect(exporters["namespace-with-invalid-entry"][0].Name).To(Equal("otlp_grpc/dash0/ns/namespace-with-invalid-entry_0"))
+			// The namespace with the invalid entry falls back to the default exporters, also for its valid entries.
+			Expect(exporters).ToNot(HaveKey("namespace-with-invalid-entry"))
 		})
 
 		It("should return three Exports entries each with a different type for a single namespace", func() {
@@ -1334,3 +1474,11 @@ var _ = Describe("Exporter Conversion", func() {
 		})
 	})
 })
+
+func tlsWithCaFromSecret() *dash0common.TlsConfiguration {
+	return &dash0common.TlsConfiguration{
+		Ca: &dash0common.CertificateSource{
+			SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+		},
+	}
+}

@@ -374,6 +374,31 @@ data:
     {{- if and $export.http (not $export.http.endpoint) }}
     {{- fail (printf "Error: operator.exports[%d].http has no endpoint." $index) -}}
     {{- end }}
+    {{- range $protocol := list "grpc" "http" }}
+    {{- $protocolExport := get $export $protocol }}
+    {{- if and $protocolExport (kindIs "map" $protocolExport.tls) }}
+    {{- $tls := $protocolExport.tls }}
+    {{- $tlsPath := printf "operator.exports[%d].%s.tls" $index $protocol }}
+    {{- if empty $tls }}
+    {{- fail (printf "Error: %s is empty, at least one of ca, cert or key is required." $tlsPath) -}}
+    {{- end }}
+    {{- range $field := list "ca" "cert" }}
+    {{- $source := get $tls $field }}
+    {{- if and (kindIs "map" $source) (eq (empty $source.secretKeyRef) (empty $source.configMapKeyRef)) }}
+    {{- fail (printf "Error: %s.%s needs exactly one of secretKeyRef or configMapKeyRef." $tlsPath $field) -}}
+    {{- end }}
+    {{- end }}
+    {{- if and (kindIs "map" $tls.key) (not $tls.key.secretKeyRef) }}
+    {{- fail (printf "Error: %s.key has no secretKeyRef, the private key can only be read from a secret." $tlsPath) -}}
+    {{- end }}
+    {{- if ne (empty $tls.cert) (empty $tls.key) }}
+    {{- fail (printf "Error: %s has only one of cert and key, cert and key have to be provided together." $tlsPath) -}}
+    {{- end }}
+    {{- if and (eq $protocol "grpc") $protocolExport.insecure }}
+    {{- fail (printf "Error: operator.exports[%d].grpc has both insecure=true and tls settings." $index) -}}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     {{- end }}
     exports:
       {{- toYaml .Values.operator.exports | nindent 6 }}

@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Required to update the collector modules of the custom internal-telemetry factory, see
+      # Required to update the collector modules of the custom internal-telemetry factory and the watch stall test, see
       # .github/workflows/scripts/update-collector-components-check-and-bump-versions.sh.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -29,6 +29,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             images/collector/src/telemetry/go.sum
+            images/collector/src/watchstalltest/go.sum
 
       - name: check if open PR already exists
         id: open_pr_exists

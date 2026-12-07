@@ -35,6 +35,7 @@ import (
 
 type SyntheticCheckReconciler struct {
 	client.Client
+	apiReader             client.Reader
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
@@ -52,12 +53,14 @@ var (
 
 func NewSyntheticCheckReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SyntheticCheckReconciler {
 	return &SyntheticCheckReconciler{
 		Client:               k8sClient,
+		apiReader:            apiReader,
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
@@ -117,6 +120,10 @@ func (r *SyntheticCheckReconciler) ControllerName() string {
 
 func (r *SyntheticCheckReconciler) K8sClient() client.Client {
 	return r.Client
+}
+
+func (r *SyntheticCheckReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *SyntheticCheckReconciler) SetDefaultApiConfigs(
@@ -330,8 +337,9 @@ func (r *SyntheticCheckReconciler) Reconcile(ctx context.Context, req reconcile.
 		msg := "cannot serialize the synthetic check resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			r.WriteSynchronizationResultToSynchronizedResource(
+			writeOwnedResourceStatus(
 				ctx,
+				r,
 				syntheticCheckResource,
 				synchronizationResults{},
 				logger,
@@ -462,18 +470,22 @@ func (r *SyntheticCheckReconciler) renderSyntheticCheckUrl(
 	), syntheticCheckOrigin
 }
 
-func (r *SyntheticCheckReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *SyntheticCheckReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	syntheticCheck := synchronizedResource.(*dash0v1alpha1.Dash0SyntheticCheck)
 
-	// common result
-	syntheticCheck.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	syntheticCheck.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	syntheticCheck.Status.ValidationIssues = nil // we do not validate anything for synthetic checks
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &syntheticCheck.Status.SynchronizationStatus,
+			synchronizedAt:        &syntheticCheck.Status.SynchronizedAt,
+			observedGeneration:    &syntheticCheck.Status.ObservedGeneration,
+			validationIssues:      &syntheticCheck.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	syntheticCheckSyncResults := make([]dash0v1alpha1.Dash0SyntheticCheckSynchronizationResultPerEndpointAndDataset, 0,
@@ -506,10 +518,6 @@ func (r *SyntheticCheckReconciler) WriteSynchronizationResultToSynchronizedResou
 		syntheticCheckSyncResults = append(syntheticCheckSyncResults, syncResultPerEndpointAndDataset)
 	}
 	syntheticCheck.Status.SynchronizationResults = syntheticCheckSyncResults
-
-	if err := r.Status().Update(ctx, syntheticCheck); err != nil {
-		logger.Error(err, "Failed to update Dash0 synthetic check status.")
-	}
 }
 
 func (r *SyntheticCheckReconciler) CreateReconcileRequestsForRetryableSyncErrors(

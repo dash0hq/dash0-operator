@@ -1,0 +1,40 @@
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0View
+metadata:
+  name: operator-test-view-profiles
+  annotations:
+    dash0.com/folder-path: "/test-folder"
+spec:
+  type: profiles
+  display:
+    name: Test Profiles View
+    description: A test view for testing the operator's synchronization of profiles views.
+  filter:
+    - key: service.name
+      operator: is
+      value: operator-manager
+  profileType:
+    sampleType: samples
+    sampleUnit: count
+    periodType: cpu
+    periodUnit: nanoseconds
+    delta: true
+  frameFilters:
+    - field: functionName
+      operator: does_not_start_with
+      value: runtime.
+  stackFilters:
+    - kind: field
+      field: executableName
+      operator: is
+      value: manager
+    - kind: prefix
+      operator: is
+      prefix:
+        - functionName:
+            value: runtime.goexit
+        - frameType:
+            value: go
+  sumBy:
+    - k8s.pod.name
+  invertCallStack: false

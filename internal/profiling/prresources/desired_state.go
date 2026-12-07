@@ -142,7 +142,7 @@ func (c Config) profiler(
 	} else {
 		args = append(args, "--debuginfo-upload-disable")
 	}
-	env := []corev1.EnvVar{
+	env := append([]corev1.EnvVar{
 		{Name: "NODE_NAME", ValueFrom: &corev1.EnvVarSource{
 			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "spec.nodeName"},
 		}},
@@ -151,7 +151,7 @@ func (c Config) profiler(
 		}},
 		{Name: "OTEL_RESOURCE_ATTRIBUTES", Value: "k8s.pod.uid=$(K8S_POD_UID)"},
 		{Name: "GOMEMLIMIT", Value: settings.EbpfProfilerContainerResources.EffectiveGoMemLimitPercent(util.GoMemLimitDefaultPercent)},
-	}
+	}, nvidiaDriverLibraryEnv()...)
 	container := corev1.Container{
 		Name: profilerComponent, Image: c.ProfilerImage, ImagePullPolicy: c.ProfilerImagePullPolicy, Args: args, Env: env,
 		Resources:       settings.EbpfProfilerContainerResources.ToResourceRequirements(),
@@ -259,6 +259,16 @@ func mergeLabels(custom, required map[string]string) map[string]string {
 	}
 	maps.Copy(merged, required)
 	return merged
+}
+
+// nvidiaDriverLibraryEnv asks the NVIDIA container runtime to mount the node's NVML library into the profiler for its
+// GPU metrics, without allocating a GPU to the profiler. Runtimes other than NVIDIA's ignore these variables.
+// See https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
+func nvidiaDriverLibraryEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		{Name: "NVIDIA_VISIBLE_DEVICES", Value: "all"},
+		{Name: "NVIDIA_DRIVER_CAPABILITIES", Value: "utility"},
+	}
 }
 
 func defaultLogLevel(level string) string {

@@ -510,6 +510,30 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 			Expect(err).To(MatchError(ContainSubstring(ErrorMessageMonitoringGrpcExportInvalidInsecure)))
 		})
 
+		It("should reject monitoring resources with a GRPC export having insecure set to true and tls settings", func() {
+			_, err := CreateMonitoringResourceWithPotentialError(ctx, k8sClient, &dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: MonitoringResourceDefaultObjectMeta,
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+						Mode: dash0common.InstrumentWorkloadsModeAll,
+					},
+					Exports: []dash0common.Export{{
+						Grpc: &dash0common.GrpcConfiguration{
+							Endpoint: "https://example.com:1234",
+							Insecure: new(true),
+							Tls: &dash0common.TlsConfiguration{
+								Ca: &dash0common.CertificateSource{
+									SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+								},
+							},
+						},
+					}},
+				},
+			})
+
+			Expect(err).To(MatchError(ContainSubstring(ErrorMessageMonitoringGrpcExportInsecureWithTls)))
+		})
+
 		DescribeTable("should reject monitoring resource creation with telemetry settings if the operator configuration resource has telemetry collection disabled", func(testConfig validationTestConfig) {
 			operatorConfigurationResource := CreateOperatorConfigurationResourceWithSpec(
 				ctx,

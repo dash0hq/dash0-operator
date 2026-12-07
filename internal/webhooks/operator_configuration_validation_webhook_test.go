@@ -466,6 +466,121 @@ var _ = Describe("The validation webhook for the operator configuration resource
 		Expect(err).To(MatchError(ContainSubstring(ErrorMessageOperatorConfigurationGrpcExportInvalidInsecure)))
 	})
 
+	It("should allow a new operator configuration resource with tls settings for GRPC and HTTP exports", func() {
+		operatorConfigurationResource, err := CreateOperatorConfigurationResource(
+			ctx,
+			k8sClient,
+			&dash0v1alpha1.Dash0OperatorConfiguration{
+				ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+				Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+					Exports: []dash0common.Export{
+						{
+							Grpc: &dash0common.GrpcConfiguration{
+								Endpoint: EndpointGrpcTest,
+								Tls: &dash0common.TlsConfiguration{
+									Ca: &dash0common.CertificateSource{
+										ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+									},
+									Cert: &dash0common.CertificateSource{
+										SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+									},
+									Key: &dash0common.PrivateKeySource{
+										SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.key"},
+									},
+								},
+							},
+							Http: &dash0common.HttpConfiguration{
+								Endpoint: EndpointHttpTest,
+								Encoding: dash0common.Proto,
+								Tls: &dash0common.TlsConfiguration{
+									Ca: &dash0common.CertificateSource{
+										SecretKeyRef: &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(operatorConfigurationResource).ToNot(BeNil())
+	})
+
+	It("should reject a new operator configuration resource with a GRPC export having insecure set to true and tls settings", func() {
+		_, err := CreateOperatorConfigurationResource(
+			ctx,
+			k8sClient,
+			&dash0v1alpha1.Dash0OperatorConfiguration{
+				ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+				Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+					Exports: []dash0common.Export{
+						{
+							Grpc: &dash0common.GrpcConfiguration{
+								Endpoint: EndpointGrpcTest,
+								Insecure: new(true),
+								Tls: &dash0common.TlsConfiguration{
+									Ca: &dash0common.CertificateSource{
+										ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
+		Expect(err).To(MatchError(ContainSubstring(ErrorMessageOperatorConfigurationGrpcExportInsecureWithTls)))
+	})
+
+	It("should reject tls settings with a client certificate but without a key", func() {
+		_, err := CreateOperatorConfigurationResource(
+			ctx,
+			k8sClient,
+			&dash0v1alpha1.Dash0OperatorConfiguration{
+				ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+				Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+					Exports: []dash0common.Export{
+						{
+							Grpc: &dash0common.GrpcConfiguration{
+								Endpoint: EndpointGrpcTest,
+								Tls: &dash0common.TlsConfiguration{
+									Cert: &dash0common.CertificateSource{
+										SecretKeyRef: &dash0common.SecretKeySelector{Name: "client-cert", Key: "tls.crt"},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
+		Expect(err).To(MatchError(ContainSubstring("cert and key have to be provided together")))
+	})
+
+	It("should reject a CA certificate that references both a secret and a config map", func() {
+		_, err := CreateOperatorConfigurationResource(
+			ctx,
+			k8sClient,
+			&dash0v1alpha1.Dash0OperatorConfiguration{
+				ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+				Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+					Exports: []dash0common.Export{
+						{
+							Http: &dash0common.HttpConfiguration{
+								Endpoint: EndpointHttpTest,
+								Encoding: dash0common.Proto,
+								Tls: &dash0common.TlsConfiguration{
+									Ca: &dash0common.CertificateSource{
+										SecretKeyRef:    &dash0common.SecretKeySelector{Name: "ca-secret", Key: "ca.crt"},
+										ConfigMapKeyRef: &dash0common.ConfigMapKeySelector{Name: "ca-bundle", Key: "ca.crt"},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
+		Expect(err).To(MatchError(ContainSubstring("exactly one of secretKeyRef or configMapKeyRef has to be provided")))
+	})
+
 	It("should allow updating an existing operator configuration resource", func() {
 		operatorConfiguration, err := CreateOperatorConfigurationResource(
 			ctx,

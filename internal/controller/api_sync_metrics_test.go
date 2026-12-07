@@ -191,6 +191,7 @@ var _ = Describe("API sync self-monitoring metrics", func() {
 				Build()
 			viewReconciler = NewViewReconciler(
 				failingClient,
+				failingClient,
 				"cluster-id",
 				NewLeaderElectionAwareMock(true),
 				recorder,

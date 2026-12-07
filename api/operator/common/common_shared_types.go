@@ -139,6 +139,12 @@ type HttpConfiguration struct {
 	//
 	// +kubebuilder:validation:Optional
 	InsecureSkipVerify *bool `json:"insecureSkipVerify,omitempty"`
+
+	// Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+	// certificate and key for mutual TLS. Ignored when the endpoint uses an insecure connection.
+	//
+	// +kubebuilder:validation:Optional
+	Tls *TlsConfiguration `json:"tls,omitempty"`
 }
 
 // GrpcConfiguration descibe the settings for an exporter to send telemetry to an arbitrary OTLP-compatible receiver
@@ -164,6 +170,13 @@ type GrpcConfiguration struct {
 	//
 	// +kubebuilder:validation:Optional
 	InsecureSkipVerify *bool `json:"insecureSkipVerify,omitempty"`
+
+	// Certificates for the TLS connection to the endpoint: a CA certificate to verify the server with, and a client
+	// certificate and key for mutual TLS. Cannot be combined with `insecure=true`. Ignored for an 'http://' endpoint
+	// unless `insecure` is set to false.
+	//
+	// +kubebuilder:validation:Optional
+	Tls *TlsConfiguration `json:"tls,omitempty"`
 
 	// The client-side gRPC keepalive settings. There is usually no need to configure them.
 	//
@@ -229,6 +242,70 @@ type SecretKeySelector struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Key string `json:"key"`
+}
+
+// ConfigMapKeySelector selects a key of a Kubernetes config map.
+type ConfigMapKeySelector struct {
+	// The name of the config map containing the value.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+
+	// The key within the config map which contains the value.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Key string `json:"key"`
+}
+
+// TlsConfiguration describes the certificates for the TLS connection of an exporter. The referenced secrets and config
+// maps need to be in the namespace of the operator. A change of the CA certificate restarts the collectors, the client
+// certificate and key are reloaded without a restart. Keep the client certificate and key in one secret and update both
+// in one write, a certificate and key that do not belong together cannot be used.
+//
+// +kubebuilder:validation:MinProperties=1
+// +kubebuilder:validation:XValidation:rule="has(self.cert) == has(self.key)",message="cert and key have to be provided together"
+type TlsConfiguration struct {
+	// The CA certificate(s) in PEM format to verify the server's certificate with, instead of the system's CA
+	// certificates.
+	//
+	// +kubebuilder:validation:Optional
+	Ca *CertificateSource `json:"ca,omitempty"`
+
+	// The client certificate in PEM format for mutual TLS. Requires key.
+	//
+	// +kubebuilder:validation:Optional
+	Cert *CertificateSource `json:"cert,omitempty"`
+
+	// The private key of the client certificate in PEM format. Requires cert.
+	//
+	// +kubebuilder:validation:Optional
+	Key *PrivateKeySource `json:"key,omitempty"`
+}
+
+// CertificateSource describes where a certificate is read from. Exactly one of secretKeyRef and configMapKeyRef has to
+// be provided.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.secretKeyRef) != has(self.configMapKeyRef)",message="exactly one of secretKeyRef or configMapKeyRef has to be provided"
+type CertificateSource struct {
+	// A reference to a key in a Kubernetes secret containing the certificate.
+	//
+	// +kubebuilder:validation:Optional
+	SecretKeyRef *SecretKeySelector `json:"secretKeyRef,omitempty"`
+
+	// A reference to a key in a Kubernetes config map containing the certificate.
+	//
+	// +kubebuilder:validation:Optional
+	ConfigMapKeyRef *ConfigMapKeySelector `json:"configMapKeyRef,omitempty"`
+}
+
+// PrivateKeySource describes where a private key is read from.
+type PrivateKeySource struct {
+	// A reference to a key in a Kubernetes secret containing the private key.
+	//
+	// +kubebuilder:validation:Required
+	SecretKeyRef *SecretKeySelector `json:"secretKeyRef"`
 }
 
 // KeepaliveClientConfig exposes the keepalive.ClientParameters for gRPC clients.

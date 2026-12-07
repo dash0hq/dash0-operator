@@ -307,8 +307,13 @@ func (p *proxy) Upload(stream pb.DebuginfoService_UploadServer) error {
 	return stream.SendAndClose(response)
 }
 
+// destinationIdentity hashes only our own config values, never the JSON shape of dependency types like configtls.
 func destinationIdentity(exporter exporterConfig) string {
-	data, _ := json.Marshal(exporter)
+	data, _ := json.Marshal(struct {
+		Endpoint string            `json:"endpoint"`
+		Headers  map[string]string `json:"headers,omitempty"`
+		Insecure bool              `json:"insecure"`
+	}{exporter.Endpoint, exporter.Headers, exporter.TLS.Insecure})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 

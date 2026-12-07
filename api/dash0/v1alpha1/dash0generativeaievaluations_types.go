@@ -103,7 +103,7 @@ type Dash0GenerativeAiEvaluationSampling struct {
 
 // Dash0GenerativeAiEvaluationJudge configures the model and the prompts that score a span.
 type Dash0GenerativeAiEvaluationJudge struct {
-	// The model class of the judge: light (fast, low-cost) or standard (balanced quality and cost).
+	// The model class of the judge: light (fast, low-cost). The value standard is deprecated.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Enum=light;standard
 	Model string `json:"model"`
@@ -183,6 +183,11 @@ type Dash0GenerativeAiEvaluationStatus struct {
 	SynchronizedAt         metav1.Time                                                             `json:"synchronizedAt"`
 	ValidationIssues       []string                                                                `json:"validationIssues,omitempty"`
 	SynchronizationResults []Dash0GenerativeAiEvaluationSynchronizationResultPerEndpointAndDataset `json:"synchronizationResults"`
+	// ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+	// attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+	// resource.
+	// +kubebuilder:validation:Optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
 // Dash0GenerativeAiEvaluationSynchronizationResultPerEndpointAndDataset captures the result of a single sync attempt.

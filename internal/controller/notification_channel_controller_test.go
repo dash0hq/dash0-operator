@@ -697,6 +697,7 @@ var _ = Describe(
 func createNotificationChannelReconciler(clusterId string) *NotificationChannelReconciler {
 	ncReconciler := NewNotificationChannelReconciler(
 		k8sClient,
+		k8sClient,
 		types.UID(clusterId),
 		notificationChannelLeaderElectionAware,
 		testApiClientPool(),
@@ -819,6 +820,7 @@ func verifyNotificationChannelSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(nc.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(nc.Status.ObservedGeneration).To(Equal(nc.Generation))
 			g.Expect(nc.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(nc.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			// notification channels have no operator-side validations

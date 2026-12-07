@@ -124,15 +124,12 @@ jobs:
         run: |
           make test
 
-  # Intentionally without "permissions:": an explicit "packages: write" would also apply to Dependabot PRs, which get a
-  # read-only token otherwise. To push the test image for a Dependabot PR, amend and force-push its commit. Do not add a
-  # workflow-level "permissions:" block either, this job would inherit it instead of the default token.
-  # jactionlint ignore=missing-permissions
   instrumentation_image_tests:
     name: Instrumentation Image Tests
     uses: ./.github/workflows/instrumentation-image-tests.yaml
-    secrets:
-      github-token: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      actions: read
+      contents: read
     needs: check_for_successful_builds_for_same_commit
     if: always() && needs.check_for_successful_builds_for_same_commit.outputs.should_skip != 'true'
 

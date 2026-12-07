@@ -155,6 +155,7 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 	entry.config.Images.SignalControlCollectorImage = "dash0-signal-control-collector:1.2.3"
 	// Namespaced exporters can be combined with every other option, including profiling and Signal Control.
 	entry.config.Exporters.Namespaced = matrixNamespacedExporters().Namespaced
+	entry.config.Exporters.Default = append(entry.config.Exporters.Default, cmTestExportersWithTls().Default...)
 	return entry
 }
 
@@ -553,6 +554,22 @@ func matrixSettings() []matrixSetting {
 			},
 		},
 		{
+			name: "export-tls",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				// Only the default exporter with tls settings is flipped, the other exporters of the baseline are kept.
+				defaultExporters := make([]otlpExporter, 0, len(e.config.Exporters.Default)+1)
+				for _, exporter := range e.config.Exporters.Default {
+					if exporter.Tls == nil {
+						defaultExporters = append(defaultExporters, exporter)
+					}
+				}
+				if enabled {
+					defaultExporters = append(defaultExporters, cmTestExportersWithTls().Default...)
+				}
+				e.config.Exporters.Default = defaultExporters
+			},
+		},
+		{
 			name: "namespaced-exporters",
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				// Only the namespaced exporters are flipped, the default exporters of the baseline are kept.
@@ -849,6 +866,7 @@ func (e *collectorConfigMatrixEntry) templateValues() *collectorConfigurationTem
 		e.filters,
 		e.transforms,
 		e.config.DaemonSetCollectorMemoryLimit,
+		nil,
 		e.targetAllocatorMtlsConfig,
 	)
 }

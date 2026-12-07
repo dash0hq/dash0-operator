@@ -91,6 +91,7 @@ var _ = Describe(
 					func() {
 						sloReconciler = NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -664,6 +665,7 @@ spec:
 					"fails the setup when the CRD lookup fails, rather than silently proceeding", func() {
 						reconciler := NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -686,6 +688,7 @@ spec:
 
 						reconciler := NewSLOReconciler(
 							k8sClient,
+							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
 							testApiClientPool(),
@@ -698,6 +701,7 @@ spec:
 				It(
 					"clears the conflict flag once the conflicting CRD is gone", func() {
 						reconciler := NewSLOReconciler(
+							k8sClient,
 							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
@@ -717,6 +721,7 @@ spec:
 					"reports no resolution when the verdict does not change, so the initial synchronization is not "+
 						"repeated on every CRD event", func() {
 						reconciler := NewSLOReconciler(
+							k8sClient,
 							k8sClient,
 							types.UID(clusterId),
 							sloLeaderElectionAware,
@@ -1251,6 +1256,7 @@ func verifySLOSynchronizationStatus(
 			)
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(slo.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(slo.Status.ObservedGeneration).To(Equal(slo.Generation))
 			g.Expect(slo.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(slo.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			g.Expect(slo.Status.ValidationIssues).To(BeNil())

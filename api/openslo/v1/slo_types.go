@@ -200,6 +200,11 @@ type SLOStatus struct {
 	SynchronizedAt         metav1.Time                                       `json:"synchronizedAt"`
 	ValidationIssues       []string                                          `json:"validationIssues,omitempty"`
 	SynchronizationResults []SLOSynchronizationResultPerEndpointAndDataset   `json:"synchronizationResults"`
+	// ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+	// attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+	// resource.
+	// +kubebuilder:validation:Optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
 // SLOSynchronizationResultPerEndpointAndDataset defines the synchronization result per endpoint and dataset.

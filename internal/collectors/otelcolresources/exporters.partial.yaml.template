@@ -15,13 +15,7 @@ exporters:
   {{- range $i, $exporter := .Exporters.Default }}
   {{ $exporter.Name }}:
     endpoint: "{{ $exporter.Endpoint }}"
-    {{- if $exporter.Insecure }}
-    tls:
-      insecure: true
-    {{- else if $exporter.InsecureSkipVerify }}
-    tls:
-      insecure_skip_verify: true
-    {{- end }}
+    {{- template "exporterTls" $exporter }}
     {{- if $exporter.Headers }}
     headers:
       {{- range $i, $header := $exporter.Headers }}
@@ -59,13 +53,7 @@ exporters:
   {{- range $i, $exporter := $exporters }}
   {{ $exporter.Name }}:
     endpoint: "{{ $exporter.Endpoint }}"
-    {{- if $exporter.Insecure }}
-    tls:
-      insecure: true
-    {{- else if $exporter.InsecureSkipVerify }}
-    tls:
-      insecure_skip_verify: true
-    {{- end }}
+    {{- template "exporterTls" $exporter }}
     {{- if $exporter.Headers }}
     headers:
       {{- range $i, $header := $exporter.Headers }}
@@ -112,6 +100,33 @@ hints possible. A client-side balancer would resolve pod IPs directly and bypass
     tls:
       insecure: true
     {{- template "sendingQueue" .ExporterBatching }}
+{{- end -}}
+{{- /*
+exporterTls renders the tls section of an exporter. The collector reloads the client certificate and key every
+reload_interval, but reads the CA certificate only when it starts or reloads its configuration; the operator restarts
+the collectors when a CA certificate changes, see the export-tls-ca-sha pod template annotation. The file paths are environment variables that
+are empty in collector pods which do not mount the file yet, since a missing file would fail the exporter start.
+*/ -}}
+{{- define "exporterTls" }}
+    {{- if .Insecure }}
+    tls:
+      insecure: true
+    {{- else if or .InsecureSkipVerify .Tls }}
+    tls:
+      {{- if .InsecureSkipVerify }}
+      insecure_skip_verify: true
+      {{- end }}
+      {{- with .Tls }}
+      {{- with .Ca }}
+      ca_file: "${env:{{ .EnvVarName }}:-}"
+      {{- end }}
+      {{- if .Cert }}
+      cert_file: "${env:{{ .Cert.EnvVarName }}:-}"
+      key_file: "${env:{{ .Key.EnvVarName }}:-}"
+      reload_interval: 5m
+      {{- end }}
+      {{- end }}
+    {{- end }}
 {{- end -}}
 {{- /*
 nonDash0ExportSettings keeps the queues of exporters to other backends than Dash0 draining while such a backend is

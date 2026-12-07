@@ -1,0 +1,22 @@
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0View
+metadata:
+  name: operator-test-view-services
+  annotations:
+    dash0.com/folder-path: "/test-folder"
+spec:
+  type: services
+  display:
+    name: Test Services View
+    description: A test view for testing the operator's synchronization of services views.
+  filter:
+    - key: k8s.namespace.name
+      operator: is_set
+  serviceMapProperties:
+    layout: force
+    selectedMetric: requests_rate
+    nodeSizing: true
+    particles: false
+    externalServices: hide
+    showIndirectServices: false
+    showSyntheticServices: false

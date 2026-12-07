@@ -16,7 +16,6 @@ type namedCrdSchemaDriftCheck struct {
 }
 
 const (
-	notSupportedByDash0ViewYet           = "not supported by Dash0View yet"
 	notSupportedByDash0SyntheticCheckYet = "not supported by Dash0SyntheticCheck yet"
 	onlyHttpSyntheticChecksReason        = "the custom resource only supports http checks"
 	errorAssertionValueReason            = "the custom resource has one value field for all assertion kinds, the " +
@@ -40,14 +39,8 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		allowedDifferences: map[string]string{
 			"only in CRD: display.folder": "ignored by the Dash0 API, folders are set via the dash0.com/folder-path " +
 				"annotation",
-			"only in client: frameFilters":         notSupportedByDash0ViewYet,
-			"only in client: invertCallStack":      notSupportedByDash0ViewYet,
-			"only in client: profileType":          notSupportedByDash0ViewYet,
-			"only in client: serviceMapProperties": notSupportedByDash0ViewYet,
 			"only in client: serviceName": "legacy field of the profiling page, profiles views use a service.name " +
 				"criterion in filter instead",
-			"only in client: stackFilters": notSupportedByDash0ViewYet,
-			"only in client: sumBy":        notSupportedByDash0ViewYet,
 		},
 	}},
 	{"Dash0SyntheticCheck", crdSchemaDriftCheck{
