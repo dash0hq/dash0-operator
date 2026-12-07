@@ -50,6 +50,7 @@ type OperatorConfigurationValues struct {
 	ProfilingEnabled                                 bool
 	EbpfProfilerEnabled                              bool
 	EbpfProfilerPIDNamespaceTranslationMode          string
+	EbpfProfilerEnableOOMProfiling                   bool
 	TelemetryCollectionEnabled                       bool
 	ClusterName                                      string
 	AutoMonitorNamespacesEnabled                     bool
@@ -743,6 +744,9 @@ func convertValuesToResource(
 		spec.Profiling.EbpfProfiler = &dash0v1alpha1.EbpfProfiler{
 			Enabled:                     new(true),
 			PIDNamespaceTranslationMode: operatorConfigurationValues.EbpfProfilerPIDNamespaceTranslationMode,
+		}
+		if operatorConfigurationValues.EbpfProfilerEnableOOMProfiling {
+			spec.Profiling.EbpfProfiler.EnableOOMProfiling = new(true)
 		}
 	}
 	if operatorConfigurationValues.InstrumentationDelivery != "" {

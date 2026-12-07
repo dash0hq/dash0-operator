@@ -5015,6 +5015,10 @@ custom resource definition for operator configuration should match snapshot:
                               default: false
                               description: Whether to collect error frames. Defaults to false.
                               type: boolean
+                            enableOOMProfiling:
+                              default: false
+                              description: Records heap profiles of Go processes ended by the OOM killer.
+                              type: boolean
                             enabled:
                               default: false
                               description: Whether to deploy the eBPF profiler. This requires an explicit opt-in and defaults to false.

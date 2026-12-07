@@ -3086,6 +3086,11 @@ func (in *EbpfProfiler) DeepCopyInto(out *EbpfProfiler) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.EnableOOMProfiling != nil {
+		in, out := &in.EnableOOMProfiling, &out.EnableOOMProfiling
+		*out = new(bool)
+		**out = **in
+	}
 	if in.MapScaleFactor != nil {
 		in, out := &in.MapScaleFactor, &out.MapScaleFactor
 		*out = new(int32)

@@ -14,6 +14,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -101,6 +102,7 @@ func (c Config) profiler(
 	uploads bool,
 ) []client.Object {
 	spec := configuration.Spec.Profiling.EbpfProfiler
+	oomProfiling := ptr.Deref(spec.EnableOOMProfiling, false)
 	tracers := spec.Tracers
 	if len(tracers) == 0 {
 		tracers = []string{"python", "hotspot", "php", "ruby", "perl", "v8", "dotnet", "beam", "luajit", "labels", "cuda"}
@@ -116,6 +118,9 @@ func (c Config) profiler(
 		"--profiling-enable-error-frames=" + strconv.FormatBool(ptr.Deref(spec.EnableErrorFrames, false)),
 		"--bpf-map-scale-factor=" + strconv.Itoa(int(ptr.Deref(spec.MapScaleFactor, 0))),
 		"--log-level=" + defaultLogLevel(spec.LogLevel),
+	}
+	if oomProfiling {
+		args = append(args, "--enable-oom-prof")
 	}
 	if spec.PIDNamespaceTranslationMode != "" {
 		args = append(args, "--pid-namespace-translation-mode="+spec.PIDNamespaceTranslationMode)
@@ -142,6 +147,11 @@ func (c Config) profiler(
 	} else {
 		args = append(args, "--debuginfo-upload-disable")
 	}
+	resources := settings.EbpfProfilerContainerResources
+	goMemLimit := resources.EffectiveGoMemLimitPercent(util.GoMemLimitDefaultPercent)
+	if oomProfiling {
+		resources = withOOMProfilingOverhead(resources)
+	}
 	env := append([]corev1.EnvVar{
 		{Name: "NODE_NAME", ValueFrom: &corev1.EnvVarSource{
 			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "spec.nodeName"},
@@ -150,11 +160,11 @@ func (c Config) profiler(
 			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.uid"},
 		}},
 		{Name: "OTEL_RESOURCE_ATTRIBUTES", Value: "k8s.pod.uid=$(K8S_POD_UID)"},
-		{Name: "GOMEMLIMIT", Value: settings.EbpfProfilerContainerResources.EffectiveGoMemLimitPercent(util.GoMemLimitDefaultPercent)},
+		{Name: "GOMEMLIMIT", Value: goMemLimit},
 	}, nvidiaDriverLibraryEnv()...)
 	container := corev1.Container{
 		Name: profilerComponent, Image: c.ProfilerImage, ImagePullPolicy: c.ProfilerImagePullPolicy, Args: args, Env: env,
-		Resources:       settings.EbpfProfilerContainerResources.ToResourceRequirements(),
+		Resources:       resources.ToResourceRequirements(),
 		SecurityContext: &corev1.SecurityContext{Privileged: ptr.To(true), RunAsUser: ptr.To(int64(0)), RunAsNonRoot: ptr.To(false)},
 		VolumeMounts: []corev1.VolumeMount{{Name: "proc", MountPath: "/proc", ReadOnly: true},
 			{Name: "sys", MountPath: "/sys", ReadOnly: true}, {Name: "tmp", MountPath: "/tmp"}},
@@ -286,4 +296,23 @@ func (c Config) validateImages(uploads bool) error {
 		return fmt.Errorf("configure the debuginfo proxy image before enabling uploads")
 	}
 	return nil
+}
+
+// oomProfilingMemoryOverhead is added to the memory request and limit of the profiler container when OOM profiling is
+// enabled. It covers the eBPF maps that the agent and its supervising parent process each load for it (about 40 MiB
+// each), plus the heap of the parent process. GOMEMLIMIT is derived from the configured limit, without this overhead,
+// since the eBPF maps are kernel memory that the Go heap cannot use.
+var oomProfilingMemoryOverhead = resource.MustParse("96Mi")
+
+// withOOMProfilingOverhead returns a copy of resources with oomProfilingMemoryOverhead added to the memory request and
+// the memory limit, where they are set.
+func withOOMProfilingOverhead(resources util.ResourceRequirementsWithGoMemLimit) util.ResourceRequirementsWithGoMemLimit {
+	resources = resources.DeepCopy()
+	for _, list := range []corev1.ResourceList{resources.Requests, resources.Limits} {
+		if memory, ok := list[corev1.ResourceMemory]; ok {
+			memory.Add(oomProfilingMemoryOverhead)
+			list[corev1.ResourceMemory] = memory
+		}
+	}
+	return resources
 }
