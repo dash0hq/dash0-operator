@@ -1405,6 +1405,10 @@ spec:
     - role: basic_member
       actions:
         - dataset:read
+    - teamId: <team-id>
+      actions:
+        - dataset:read
+        - dataset:write
 ```
 
 `spec.slug` is the identifier that telemetry and queries use for the dataset.
@@ -1413,6 +1417,19 @@ It is required and cannot be changed after the resource has been created.
 All other fields are optional.
 A field you omit takes the Dash0 default when the dataset is created, and keeps its current value in Dash0 when the
 dataset is updated.
+
+`spec.permissions` grants access to a role (`basic_member`), a team (`teamId`) or a user (`userId`).
+The `actions` of each grant name one of the permission levels of the Dash0 UI:
+
+| Level    | `actions`                                         |
+|----------|---------------------------------------------------|
+| View     | `[dataset:read]`                                  |
+| Edit     | `[dataset:read, dataset:write]`                   |
+| Maintain | `[dataset:read, dataset:write, dataset:delete]`   |
+
+Dash0 stores a level as the full list of actions it grants.
+On a dataset managed by the operator, Maintain is stored without `dataset:write`.
+Any other list of actions is rejected when the resource is applied.
 
 If a dataset with the same slug already exists in Dash0, for example because it was created in the Dash0 UI, the
 operator takes it over and from then on manages it from the resource.

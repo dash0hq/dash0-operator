@@ -510,6 +510,32 @@ var _ = Describe(
 				}`))
 			},
 		)
+
+		DescribeTable(
+			"accepts only the permission levels of the Dash0 UI", func(actions []string, expectedError string) {
+				resource := createDatasetResource()
+				resource.Spec.Permissions[0].Actions = nil
+				for _, action := range actions {
+					resource.Spec.Permissions[0].Actions = append(
+						resource.Spec.Permissions[0].Actions, dash0dashv1alpha1.Dash0DatasetAction(action),
+					)
+				}
+				err := k8sClient.Create(ctx, resource)
+				if expectedError == "" {
+					Expect(err).ToNot(HaveOccurred())
+				} else {
+					Expect(err).To(MatchError(ContainSubstring(expectedError)))
+				}
+			},
+			Entry("view", []string{"dataset:read"}, ""),
+			Entry("edit", []string{"dataset:read", "dataset:write"}, ""),
+			Entry("maintain", []string{"dataset:read", "dataset:write", "dataset:delete"}, ""),
+			Entry("maintain in another order", []string{"dataset:delete", "dataset:read", "dataset:write"}, ""),
+			Entry("write without read", []string{"dataset:write"}, "actions must be one permission level"),
+			Entry("delete without write", []string{"dataset:read", "dataset:delete"}, "actions must be one permission level"),
+			Entry("a granular action", []string{"dataset:read", "dataset:createSLO"}, "Unsupported value"),
+			Entry("a duplicate action", []string{"dataset:read", "dataset:read"}, "Duplicate value"),
+		)
 	},
 )
 

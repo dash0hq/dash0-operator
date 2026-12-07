@@ -45,6 +45,7 @@ type Dash0DatasetSpec struct {
 	// Who may do what with this dataset. The list replaces the stored grants; an omitted or empty list keeps them
 	// unchanged.
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=1000
 	Permissions []Dash0DatasetPermission `json:"permissions,omitempty"`
 
 	// What Dash0 derives, stores and redacts for this dataset.
@@ -72,9 +73,14 @@ type Dash0DatasetDisplay struct {
 //
 // +kubebuilder:validation:XValidation:rule="(has(self.userId) ? 1 : 0) + (has(self.teamId) ? 1 : 0) + (has(self.role) ? 1 : 0) == 1",message="exactly one of userId, teamId or role must be set"
 type Dash0DatasetPermission struct {
-	// The actions granted.
+	// The permission level granted, as in the Dash0 UI: [dataset:read] is View, [dataset:read, dataset:write] is
+	// Edit, and [dataset:read, dataset:write, dataset:delete] is Maintain. Dash0 stores a level as the full list of
+	// actions it grants. On a dataset managed by the operator, Maintain is stored without dataset:write.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=3
+	// +listType=set
+	// +kubebuilder:validation:XValidation:rule="'dataset:read' in self && (!('dataset:delete' in self) || 'dataset:write' in self)",message="actions must be one permission level: [dataset:read], [dataset:read, dataset:write] or [dataset:read, dataset:write, dataset:delete]"
 	Actions []Dash0DatasetAction `json:"actions"`
 
 	// The role the grant applies to. The only role that can be granted is basic_member.
@@ -93,9 +99,10 @@ type Dash0DatasetPermission struct {
 	UserId *string `json:"userId,omitempty"`
 }
 
-// Dash0DatasetAction is an action that can be granted on a dataset.
+// Dash0DatasetAction is an action of a dataset permission level.
 //
-// +kubebuilder:validation:Enum="dataset:read";"dataset:write";"dataset:delete";"dataset:createCheckRule";"dataset:createRecordingRuleGroup";"dataset:createSLO";"dataset:createSyntheticCheck";"dataset:createAgent0Automation"
+// +kubebuilder:validation:Enum="dataset:read";"dataset:write";"dataset:delete"
+// +kubebuilder:validation:MaxLength=14
 type Dash0DatasetAction string
 
 // Dash0DatasetPrivacy defines what Dash0 derives, stores and redacts for a dataset.
