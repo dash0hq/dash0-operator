@@ -59,7 +59,10 @@ clusters:
 - collecting the extra metadata labels `container.id` and `k8s.volume.type` for the `kubeletstats` receiver metrics is
   disabled, collecting these requires access to the `/pod` endpoint of the kubelet API which is not available in GKE
   autopilot due to the lack of the `nodes/proxy` permission
-- pulling the images from a registry mirror via `global.image.registry` (see
+- pulling images from other repositories by setting any of the `operator.*Image.repository` values. The workload
+  allowlists only accept the default image repositories. GKE Autopilot rejects workloads that need an allowlist if they
+  use an image from any other repository.
+- pulling images from a registry mirror via `global.image.registry` (see
   [Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror))
 
 GKE Autopilot [adjusts](https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-resource-requests) the
