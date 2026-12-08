@@ -34,11 +34,13 @@ Metering: the mark a dash0metering processor stamps is what settles Signal Contr
 enforcement on for an organization it is also what every Signal Control component requires before it acts.
 
 Processor order: every SC branch runs the Signal Control processors in the order Dash0 runs them: metering, the ingress
-filter, redaction, transform, dash0resource, then signal-to-metrics; operation naming, log enrichment and the egress
-filter follow in a post-filter pipeline, and RED metrics are derived from what the egress filter keeps. The one intended difference is the position of dash0resource: Dash0
-runs it after the metric-deriving connectors, here it runs before them, because it stamps dash0.edge.origin and the
+filter, redaction, transform, dash0resource, then signal-to-metrics; log enrichment and the egress filter follow in a
+post-filter pipeline, and RED metrics are derived from what the egress filter keeps. Two differences are intended.
+dash0resource runs before the metric-deriving connectors, not after them, because it stamps dash0.edge.origin and the
 connectors copy the resource of the telemetry they derive metrics from; without the marker Dash0 does not treat these
 metrics as processed on the edge. Running after transform, dash0resource also hashes the transformed resource.
+dash0operation runs before signal-to-metrics, not after it, because existing signal-to-metrics rules match on the
+dash0.operation.* and dash0.span.* attributes it sets.
 
 Filter stages: with the spam filter enabled, every SC branch runs dash0filter twice, as Dash0 does: with the ingress
 role before signal-to-metrics, and with the egress role after signal-to-metrics and before RED metrics. The ingress
@@ -601,6 +603,7 @@ service:
         - dash0transform
         {{- end }}
         - dash0resource
+        - dash0operation
       exporters:
         - forward/traces-post-filter
         {{- if .SignalControl.SignalToMetricsEnabled }}
@@ -612,7 +615,6 @@ service:
         - forward/traces-post-filter
       processors:
         - dash0metering/post-filter
-        - dash0operation
         {{- if .SignalControl.SpamFilterEnabled }}
         - dash0filter/egress
         {{- end }}
@@ -693,6 +695,7 @@ service:
         - dash0transform/ns/{{ $ns }}/{{ $b.DatasetIndex }}
         {{- end }}
         - dash0resource
+        - dash0operation
       exporters:
         - forward/traces-post-filter/ns/{{ $ns }}/{{ $b.DatasetIndex }}
         {{- if $.SignalControl.SignalToMetricsEnabled }}
@@ -704,7 +707,6 @@ service:
         - forward/traces-post-filter/ns/{{ $ns }}/{{ $b.DatasetIndex }}
       processors:
         - dash0metering/ns/{{ $ns }}/{{ $b.DatasetIndex }}/post-filter
-        - dash0operation
         {{- if $.SignalControl.SpamFilterEnabled }}
         - dash0filter/ns/{{ $ns }}/{{ $b.DatasetIndex }}/egress
         {{- end }}

@@ -192,15 +192,17 @@ processors in this order:
 3. `dash0redaction` (with cardholder data redaction on)
 4. `dash0transform`
 5. `dash0resource`
-6. signal-to-metrics are derived
-7. `dash0operation` (traces only), `dash0logparser` and `dash0loggrouping` (logs only, with log enrichment on)
-8. `dash0filter`, post-filter step (with the spam filter on)
-9. RED metrics are derived (traces only)
+6. `dash0operation` (traces only)
+7. signal-to-metrics are derived
+8. `dash0logparser` and `dash0loggrouping` (logs only, with log enrichment on)
+9. `dash0filter`, post-filter step (with the spam filter on)
+10. RED metrics are derived (traces only)
 
 The metrics pipeline runs steps 1 to 5, then `dash0operation` and the post-filter step. This is the order Dash0 uses,
-with one difference: Dash0 runs `dash0resource` after the metrics are derived. In the cluster it runs before, because it
-marks the telemetry as processed in the cluster, and the derived metrics take this mark from the telemetry they are
-derived from.
+with two differences. Dash0 runs `dash0resource` after the metrics are derived. In the cluster it runs before, because
+it marks the telemetry as processed in the cluster, and the derived metrics take this mark from the telemetry they are
+derived from. Dash0 also runs `dash0operation` after signal-to-metrics. In the cluster it runs before, so
+signal-to-metrics rules can match on the `dash0.operation.*` and `dash0.span.*` attributes it adds.
 
 The pre-filter step only applies spam filter rules that match positively. Rules with a negative match, rules on what log
 enrichment adds and rules on attributes a transformation rule sets take effect in the post-filter step.

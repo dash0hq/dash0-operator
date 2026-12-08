@@ -2413,7 +2413,6 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					To(ContainElement("forward/traces-post-filter/ns/" + branch))
 				Expect(readPipelineProcessors(pipelines, "traces/post-filter/ns/"+branch)).To(Equal([]any{
 					"dash0metering/ns/" + branch + "/post-filter",
-					"dash0operation",
 					"dash0filter/ns/" + branch + "/egress",
 				}))
 			}
@@ -3124,6 +3123,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0metering",
 				"dash0filter/ingress",
 				"dash0resource",
+				"dash0operation",
 			}))
 			Expect(readPipelineProcessors(pipelines, "logs/sc/default")).To(Equal([]any{
 				"resource/signal_control_attributes",
@@ -3139,7 +3139,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			// egress stage feeds sampling.
 			Expect(readPipelineExporters(pipelines, "traces/sc/default")).To(ConsistOf("forward/traces-post-filter"))
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation", "dash0filter/egress"}))
+				To(Equal([]any{"dash0metering/post-filter", "dash0filter/egress"}))
 			Expect(readPipelineExporters(pipelines, "traces/post-filter/default")).
 				To(ConsistOf("dash0redmetrics", "forward/traces-to-sampling"))
 			Expect(readPipelineExporters(pipelines, "logs/sc/default")).To(ConsistOf("forward/logs-post-filter"))
@@ -3264,7 +3264,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).
 				ToNot(ContainElement("dash0filter/ingress"))
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation"}))
+				To(Equal([]any{"dash0metering/post-filter"}))
 			Expect(pipelines["logs/post-filter/default"]).ToNot(HaveKey("processors"))
 			Expect(readPipelineExporters(pipelines, "logs/post-filter/default")).
 				To(ConsistOf("forward/logs-default-exporter"))
@@ -6944,6 +6944,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0filter/ingress",
 				"dash0redaction",
 				"dash0resource",
+				"dash0operation",
 			}))
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).To(Equal([]any{
 				"resource/signal_control_attributes",
@@ -6980,6 +6981,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0metering",
 				"dash0redaction",
 				"dash0resource",
+				"dash0operation",
 			}))
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).To(Equal([]any{
 				"resource/signal_control_attributes",
@@ -7074,10 +7076,11 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0redaction",
 				"dash0transform",
 				"dash0resource",
+				"dash0operation",
 			}))
 			Expect(readPipelineExporters(pipelines, "traces/sc/default")).To(Equal([]any{"forward/traces-post-filter"}))
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation", "dash0filter/egress"}))
+				To(Equal([]any{"dash0metering/post-filter", "dash0filter/egress"}))
 			Expect(readPipelineExporters(pipelines, "traces/post-filter/default")).
 				To(Equal([]any{"dash0redmetrics", "forward/traces-default-exporter"}))
 
@@ -7158,18 +7161,17 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			for idx, dataset := range map[string]string{"0": "ds-a", "1": "ds-b"} {
 				branch := namespace1 + "/" + idx
 				for _, signal := range []string{"traces", "logs"} {
-					Expect(readPipelineProcessors(pipelines, signal+"/sc/ns/"+branch)).To(Equal([]any{
-						"resource/signal_control_attributes/ns/" + branch,
-						"dash0metering/ns/" + branch,
-						"dash0filter/ns/" + branch + "/ingress",
-						"dash0redaction/ns/" + branch,
-						"dash0transform/ns/" + branch,
+					Expect(readPipelineProcessors(pipelines, signal+"/sc/ns/"+branch)).To(Equal(withOperationOnTraces(signal,
+						"resource/signal_control_attributes/ns/"+branch,
+						"dash0metering/ns/"+branch,
+						"dash0filter/ns/"+branch+"/ingress",
+						"dash0redaction/ns/"+branch,
+						"dash0transform/ns/"+branch,
 						"dash0resource",
-					}), signal+" "+branch)
+					)), signal+" "+branch)
 				}
 				Expect(readPipelineProcessors(pipelines, "traces/post-filter/ns/"+branch)).To(Equal([]any{
 					"dash0metering/ns/" + branch + "/post-filter",
-					"dash0operation",
 					"dash0filter/ns/" + branch + "/egress",
 				}), branch)
 				Expect(readPipelineProcessors(pipelines, "metrics/sc/ns/"+branch)).To(Equal([]any{
@@ -7209,12 +7211,12 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			pipelines := readPipelines(collectorConfig)
 
 			for _, pipelineName := range []string{"traces/sc/default", "logs/sc/default"} {
-				Expect(readPipelineProcessors(pipelines, pipelineName)).To(Equal([]any{
+				Expect(readPipelineProcessors(pipelines, pipelineName)).To(Equal(withOperationOnTraces(pipelineName,
 					"resource/signal_control_attributes",
 					"dash0metering",
 					"dash0transform",
 					"dash0resource",
-				}), pipelineName)
+				)), pipelineName)
 			}
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).To(Equal([]any{
 				"resource/signal_control_attributes",
@@ -7224,7 +7226,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0operation",
 			}))
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation"}))
+				To(Equal([]any{"dash0metering/post-filter"}))
 			Expect(pipelines["logs/post-filter/default"]).ToNot(HaveKey("processors"))
 			for name := range topLevelComponentKeys(collectorConfig, "processors") {
 				Expect(name).ToNot(HavePrefix("dash0filter"))
@@ -7332,16 +7334,16 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"dash0filter/egress",
 			}))
 			for _, pipelineName := range []string{"traces/sc/default", "logs/sc/default"} {
-				Expect(readPipelineProcessors(pipelines, pipelineName)).To(Equal([]any{
+				Expect(readPipelineProcessors(pipelines, pipelineName)).To(Equal(withOperationOnTraces(pipelineName,
 					"resource/signal_control_attributes",
 					"dash0metering",
 					"dash0filter/ingress",
 					"dash0resource",
-				}), pipelineName)
+				)), pipelineName)
 			}
 			// The post-filter pipelines are fed by the SC pipelines, so their telemetry arrives already counted.
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation", "dash0filter/egress"}))
+				To(Equal([]any{"dash0metering/post-filter", "dash0filter/egress"}))
 			Expect(readPipelineProcessors(pipelines, "logs/post-filter/default")).
 				To(Equal([]any{"dash0metering/post-filter", "dash0filter/egress"}))
 		})
@@ -7381,9 +7383,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"resource/signal_control_attributes",
 				"dash0metering",
 				"dash0resource",
+				"dash0operation",
 			}))
 			Expect(readPipelineProcessors(pipelines, "traces/post-filter/default")).
-				To(Equal([]any{"dash0metering/post-filter", "dash0operation"}))
+				To(Equal([]any{"dash0metering/post-filter"}))
 			// ...while the metrics and logs pipelines now run no capability, hence no metering. dash0resource goes
 			// with it on the metrics path: it is there only to pair the edge-origin marker with metering's mark.
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).
@@ -7429,12 +7432,12 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				branch := namespace1 + "/" + idx
 				metering := "dash0metering/ns/" + branch
 				for _, signal := range []string{"traces", "logs"} {
-					Expect(readPipelineProcessors(pipelines, signal+"/sc/ns/"+branch)).To(Equal([]any{
-						"resource/signal_control_attributes/ns/" + branch,
+					Expect(readPipelineProcessors(pipelines, signal+"/sc/ns/"+branch)).To(Equal(withOperationOnTraces(signal,
+						"resource/signal_control_attributes/ns/"+branch,
 						metering,
-						"dash0filter/ns/" + branch + "/ingress",
+						"dash0filter/ns/"+branch+"/ingress",
 						"dash0resource",
-					}), signal+" "+branch)
+					)), signal+" "+branch)
 				}
 				Expect(readPipelineProcessors(pipelines, "metrics/sc/ns/"+branch)).To(Equal([]any{
 					"resource/signal_control_attributes/ns/" + branch,
@@ -7450,7 +7453,6 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				Expect(processors[postFilterMetering].(map[string]interface{})).To(HaveKeyWithValue("mode", "mark_only"))
 				Expect(readPipelineProcessors(pipelines, "traces/post-filter/ns/"+branch)).To(Equal([]any{
 					postFilterMetering,
-					"dash0operation",
 					"dash0filter/ns/" + branch + "/egress",
 				}))
 				Expect(readPipelineProcessors(pipelines, "logs/post-filter/ns/"+branch)).To(Equal([]any{
@@ -9856,6 +9858,15 @@ func readServiceExtensions(collectorConfig map[string]any) []any {
 
 func readPipelineReceivers(pipelines map[string]any, pipelineName string) []any {
 	return readPipelineList(pipelines, pipelineName, "receivers")
+}
+
+// withOperationOnTraces appends dash0operation to the expected processors when the pipeline or signal is traces,
+// because only the traces Signal Control pipelines run dash0operation before the metric-deriving connectors.
+func withOperationOnTraces(pipelineOrSignal string, processors ...any) []any {
+	if strings.HasPrefix(pipelineOrSignal, "traces") {
+		return append(processors, "dash0operation")
+	}
+	return processors
 }
 
 func readPipelineProcessors(pipelines map[string]any, pipelineName string) []any {
