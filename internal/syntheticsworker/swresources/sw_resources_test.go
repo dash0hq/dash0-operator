@@ -166,7 +166,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(results[0].DesiredReplicas).To(Equal(int32(1)))
 			Expect(results[0].ReadyReplicas).To(Equal(int32(0)))
 
-			verifySyntheticsWorkerResourcesExist(ctx, testLocationID)
+			verifySyntheticsWorkerResourcesExist(ctx)
 		})
 
 		It("should make the operator manager deployment the owner of all resources", func() {
@@ -179,7 +179,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 
 			for _, object := range []client.Object{
 				&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-					Name:      ServiceAccountName(testNamePrefix, testLocationID),
+					Name:      ServiceAccountName(testNamePrefix),
 					Namespace: OperatorNamespace,
 				}},
 				&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
@@ -197,7 +197,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			}
 		})
 
-		It("creates one deployment and service account per instance, and does not let one instance's "+
+		It("creates one deployment per instance and one shared service account, and does not let one instance's "+
 			"misconfiguration block the others", func() {
 			resource := DefaultOperatorConfigurationResource()
 			brokenToken := ""
@@ -225,7 +225,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(okResult.Created).To(BeTrue())
 			Expect(errors.Is(brokenResult.Err, ErrNoAuthorizationToken)).To(BeTrue())
 
-			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, ServiceAccountName(testNamePrefix, "location-a"), &corev1.ServiceAccount{})
+			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, ServiceAccountName(testNamePrefix), &corev1.ServiceAccount{})
 			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, DeploymentName(testNamePrefix, "location-a"), &appsv1.Deployment{})
 			Expect(k8sClient.Get(
 				ctx,
@@ -251,16 +251,53 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, DeploymentName(testNamePrefix, "location-a"), &appsv1.Deployment{})
+			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, ServiceAccountName(testNamePrefix), &corev1.ServiceAccount{})
 			Expect(k8sClient.Get(
 				ctx,
 				client.ObjectKey{Name: DeploymentName(testNamePrefix, "location-b"), Namespace: OperatorNamespace},
 				&appsv1.Deployment{},
 			)).To(MatchError(ContainSubstring("not found")))
+		})
+
+		It("deletes the shared service account when the last instance has been removed", func() {
+			resource := operatorConfigurationResourceWithSyntheticsWorker(syntheticsWorkerAuthToken)
+			_, err := manager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+			Expect(err).ToNot(HaveOccurred())
+			verifySyntheticsWorkerResourcesExist(ctx)
+
+			resource.Spec.SyntheticsWorker.Instances = nil
+			_, err = manager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+			Expect(err).ToNot(HaveOccurred())
+
+			verifySyntheticsWorkerResourcesDoNotExist(ctx, Default, testLocationID)
+		})
+
+		It("moves an existing instance to the shared service account and deletes its own service account", func() {
+			// Operator versions before the shared service account created one service account per instance, named
+			// <prefix>-synthetics-worker-<locationId>-sa.
+			legacyServiceAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+				Name:      testNamePrefix + "-synthetics-worker-" + testLocationID + "-sa",
+				Namespace: OperatorNamespace,
+				Labels:    labels(testLocationID),
+			}}
+			Expect(k8sClient.Create(ctx, legacyServiceAccount)).To(Succeed())
+
+			_, err := manager.CreateOrUpdateSyntheticsWorkerResources(
+				ctx,
+				operatorConfigurationResourceWithSyntheticsWorker(syntheticsWorkerAuthToken),
+				logger,
+			)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(legacyServiceAccount), &corev1.ServiceAccount{})).
+				To(MatchError(ContainSubstring("not found")))
+			deployment := &appsv1.Deployment{}
 			Expect(k8sClient.Get(
 				ctx,
-				client.ObjectKey{Name: ServiceAccountName(testNamePrefix, "location-b"), Namespace: OperatorNamespace},
-				&corev1.ServiceAccount{},
-			)).To(MatchError(ContainSubstring("not found")))
+				client.ObjectKey{Name: DeploymentName(testNamePrefix, testLocationID), Namespace: OperatorNamespace},
+				deployment,
+			)).To(Succeed())
+			Expect(deployment.Spec.Template.Spec.ServiceAccountName).To(Equal(ServiceAccountName(testNamePrefix)))
 		})
 	})
 
@@ -335,7 +372,11 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(errors.Is(results[0].Err, ErrMisconfigured)).To(BeTrue())
 			Expect(errors.Is(results[0].Err, ErrNoAuthorizationToken)).To(BeTrue())
 			Expect(results[0].Created).To(BeFalse())
-			verifySyntheticsWorkerResourcesDoNotExist(ctx, Default, testLocationID)
+			Expect(k8sClient.Get(
+				ctx,
+				client.ObjectKey{Name: DeploymentName(testNamePrefix, testLocationID), Namespace: OperatorNamespace},
+				&appsv1.Deployment{},
+			)).To(MatchError(ContainSubstring("not found")))
 		})
 	})
 
@@ -559,7 +600,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(created).To(BeFalse())
 			Expect(updated).To(BeFalse())
 
-			verifySyntheticsWorkerResourcesExist(ctx, testLocationID)
+			verifySyntheticsWorkerResourcesExist(ctx)
 		})
 	})
 
@@ -591,8 +632,8 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			Expect(err).To(HaveOccurred())
 			Expect(k8sClient.Get(
 				ctx,
-				client.ObjectKey{Name: ServiceAccountName(testNamePrefix, "location-a"), Namespace: OperatorNamespace},
-				&corev1.ServiceAccount{},
+				client.ObjectKey{Name: DeploymentName(testNamePrefix, "location-a"), Namespace: OperatorNamespace},
+				&appsv1.Deployment{},
 			)).To(MatchError(ContainSubstring("not found")))
 			VerifyResourceExists(
 				ctx, k8sClient, OperatorNamespace, DeploymentName(testNamePrefix, "location-b"), &appsv1.Deployment{})
@@ -663,7 +704,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 				logger,
 			)
 			Expect(err).ToNot(HaveOccurred())
-			verifySyntheticsWorkerResourcesExist(ctx, testLocationID)
+			verifySyntheticsWorkerResourcesExist(ctx)
 
 			deleted, err := manager.DeleteResources(ctx, logger)
 			Expect(err).ToNot(HaveOccurred())
@@ -733,16 +774,18 @@ func getDeployedSyntheticsWorkerContainer(ctx context.Context) corev1.Container 
 	return deployment.Spec.Template.Spec.Containers[0]
 }
 
-func verifySyntheticsWorkerResourcesExist(ctx context.Context, locationID string) {
+func verifySyntheticsWorkerResourcesExist(ctx context.Context) {
 	GinkgoHelper()
-	VerifyResourceExists(ctx, k8sClient, OperatorNamespace, ServiceAccountName(testNamePrefix, locationID), &corev1.ServiceAccount{})
-	VerifyResourceExists(ctx, k8sClient, OperatorNamespace, DeploymentName(testNamePrefix, locationID), &appsv1.Deployment{})
+	VerifyResourceExists(ctx, k8sClient, OperatorNamespace, ServiceAccountName(testNamePrefix), &corev1.ServiceAccount{})
+	VerifyResourceExists(ctx, k8sClient, OperatorNamespace, DeploymentName(testNamePrefix, testLocationID), &appsv1.Deployment{})
 }
 
+// verifySyntheticsWorkerResourcesDoNotExist checks that neither the instance's deployment nor the shared service
+// account exists; use it only when no instance at all is left.
 func verifySyntheticsWorkerResourcesDoNotExist(ctx context.Context, g Gomega, locationID string) {
 	g.Expect(k8sClient.Get(
 		ctx,
-		client.ObjectKey{Name: ServiceAccountName(testNamePrefix, locationID), Namespace: OperatorNamespace},
+		client.ObjectKey{Name: ServiceAccountName(testNamePrefix), Namespace: OperatorNamespace},
 		&corev1.ServiceAccount{},
 	)).To(MatchError(ContainSubstring("not found")))
 	g.Expect(k8sClient.Get(

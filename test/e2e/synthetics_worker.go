@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
@@ -124,14 +125,51 @@ func verifySyntheticsWorkerExecutesHttpCheck(locationId string, workerId string)
 	}, 60*time.Second, pollingInterval).Should(Succeed())
 }
 
+// verifySyntheticsWorkerBrowserHostIsUp verifies that the synthetics-worker for the given location ID has started its
+// browser host, which requires the capabilities and volumes the operator adds for browser checks, and that the
+// browser host is still running. The log messages come from internal/browserrunner/host.go in the synthetics-worker.
+func verifySyntheticsWorkerBrowserHostIsUp(locationId string) {
+	By("verifying that the synthetics-worker has started its browser host")
+	deployment := "deployment/" + swresources.DeploymentName(operatorHelmReleaseName, locationId)
+	Eventually(func(g Gomega) {
+		logs, err := run(exec.Command("kubectl", "-n", operatorNamespace, "logs", deployment), false)
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(logs).To(ContainSubstring("Browser host is up"))
+	}, 120*time.Second, pollingInterval).Should(Succeed())
+	Consistently(func(g Gomega) {
+		logs, err := run(exec.Command("kubectl", "-n", operatorNamespace, "logs", deployment), false)
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(logs).ToNot(ContainSubstring("Browser host exited"))
+	}, 10*time.Second, pollingInterval).Should(Succeed())
+}
+
+// verifySyntheticsWorkerRunsWithBrowserCheckPrivileges verifies that the synthetics-worker container for the given
+// location ID has exactly the capabilities browser checks need, and still forbids privilege escalation.
+func verifySyntheticsWorkerRunsWithBrowserCheckPrivileges(locationId string) {
+	By("verifying the security context of the synthetics-worker container")
+	output, err := run(exec.Command(
+		"kubectl",
+		"-n", operatorNamespace,
+		"get", "deployment", swresources.DeploymentName(operatorHelmReleaseName, locationId),
+		"-o", "jsonpath={.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation} "+
+			"{.spec.template.spec.containers[0].securityContext.capabilities.add}",
+	), false)
+	Expect(err).ToNot(HaveOccurred())
+	fields := strings.SplitN(strings.TrimSpace(output), " ", 2)
+	Expect(fields).To(HaveLen(2))
+	Expect(fields[0]).To(Equal("false"))
+	Expect(fields[1]).To(Equal(`["SETUID","SETGID","KILL"]`))
+}
+
 // verifySyntheticsWorkerResourcesDoNotExist verifies that the operator has removed every Kubernetes resource it
-// manages for the synthetics-worker instance with the given location ID. Unlike the agent0-connector, there is no
+// manages for the synthetics-worker instance with the given location ID, including the service account all instances
+// share; use it only when no instance is left. Unlike the agent0-connector, there is no
 // ClusterRole/ClusterRoleBinding, the synthetics-worker only dials outbound and needs no cluster-wide read access.
 func verifySyntheticsWorkerResourcesDoNotExist(locationId string) {
 	By("verifying that the synthetics-worker Kubernetes resources have been removed")
 	namespacedResources := map[string]string{
 		"deployment":     swresources.DeploymentName(operatorHelmReleaseName, locationId),
-		"serviceaccount": swresources.ServiceAccountName(operatorHelmReleaseName, locationId),
+		"serviceaccount": swresources.ServiceAccountName(operatorHelmReleaseName),
 	}
 	Eventually(func(g Gomega) {
 		for resourceType, resourceName := range namespacedResources {

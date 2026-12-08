@@ -47,6 +47,11 @@ const ErrorMessageSyntheticsWorkerEnabledWithoutInstances = "The synthetics-work
 	"spec.syntheticsWorker.instances is empty. Configure at least one instance (locationId and authorization), or " +
 	"disable the synthetics-worker."
 
+const ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm = "Browser checks for the synthetics-worker have " +
+	"not been enabled via the Helm chart (operator.syntheticsWorker.browserChecks.enabled: false), but the provided " +
+	"Dash0 operator configuration resource enables browserChecks for the instance with locationId %s. Set " +
+	"operator.syntheticsWorker.browserChecks.enabled: true via the Helm chart first."
+
 const ErrorMessageEbpfProfilerDisabledViaHelm = "The eBPF profiler has been disabled via the Helm chart " +
 	"(operator.ebpfProfilerEnabled: false). Set operator.ebpfProfilerEnabled: true via Helm before enabling " +
 	"spec.profiling.ebpfProfiler.enabled."
@@ -118,14 +123,16 @@ const ErrorMessageOperatorConfigurationDash0ExportRequiredBySignalControl = "The
 	"resource before removing the Dash0 export."
 
 type OperatorConfigurationValidationWebhookHandler struct {
-	Client                            client.Client
-	EbpfProfilerEnabledViaHelm        bool
-	telemetryCollectionEnabledViaHelm bool
-	instrumentationEnabledViaHelm     bool
-	agent0ConnectorEnabledViaHelm     bool
-	syntheticsWorkerEnabledViaHelm    bool
-	extraConfig                       atomic.Pointer[util.ExtraConfig]
-	extraConfigDefaults               util.ExtraConfig
+	Client                     client.Client
+	EbpfProfilerEnabledViaHelm bool
+	// SyntheticsWorkerBrowserChecksEnabledViaHelm is the Helm value operator.syntheticsWorker.browserChecks.enabled.
+	SyntheticsWorkerBrowserChecksEnabledViaHelm bool
+	telemetryCollectionEnabledViaHelm           bool
+	instrumentationEnabledViaHelm               bool
+	agent0ConnectorEnabledViaHelm               bool
+	syntheticsWorkerEnabledViaHelm              bool
+	extraConfig                                 atomic.Pointer[util.ExtraConfig]
+	extraConfigDefaults                         util.ExtraConfig
 }
 
 // NewOperatorConfigurationValidationWebhookHandler creates the validation webhook handler for operator configuration
@@ -205,6 +212,10 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 	}
 
 	if response, denied := h.validateSyntheticsWorkerHasInstances(spec, request, logger); denied {
+		return response
+	}
+
+	if response, denied := h.validateSyntheticsWorkerBrowserChecks(spec, request, logger); denied {
 		return response
 	}
 
@@ -570,6 +581,44 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker
 	}
 	logger.Warn(ErrorMessageSyntheticsWorkerDisabledViaHelm)
 	return admission.Denied(ErrorMessageSyntheticsWorkerDisabledViaHelm), true
+}
+
+// validateSyntheticsWorkerBrowserChecks rejects a request that newly enables browser checks for a synthetics-worker
+// instance while they have not been enabled via the Helm chart. Without the Helm value, the chart renders neither the
+// OpenShift SecurityContextConstraints nor the GKE Autopilot check, and the operator deploys such an instance as an
+// HTTP-only worker. An instance that already had browser checks in the old resource is not rejected again, so that
+// unrelated updates of an existing resource keep working.
+func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorkerBrowserChecks(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) (admission.Response, bool) {
+	if h.SyntheticsWorkerBrowserChecksEnabledViaHelm {
+		return admission.Response{}, false
+	}
+	for _, instance := range spec.SyntheticsWorker.Instances {
+		if !instance.RunsBrowserChecks() {
+			continue
+		}
+		newlyEnabled, errorResponse := isFeatureNewlyEnabled(request, logger, "synthetics-worker browser checks",
+			func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
+				for _, oldInstance := range r.Spec.SyntheticsWorker.Instances {
+					if oldInstance.LocationID == instance.LocationID {
+						return oldInstance.RunsBrowserChecks()
+					}
+				}
+				return false
+			})
+		if errorResponse != nil {
+			return *errorResponse, true
+		}
+		if newlyEnabled {
+			message := fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, instance.LocationID)
+			logger.Warn(message)
+			return admission.Denied(message), true
+		}
+	}
+	return admission.Response{}, false
 }
 
 // validateSyntheticsWorkerHasInstances rejects a request that newly enables the synthetics-worker, or newly clears

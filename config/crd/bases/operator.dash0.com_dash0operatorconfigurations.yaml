@@ -5646,10 +5646,8 @@ spec:
                 properties:
                   enabled:
                     description: |-
-                      An opt-out switch for the synthetics-worker feature. This setting is optional. Setting it to `false` prevents
-                      the operator from deploying any synthetics-worker instance, even when the synthetics-worker is enabled via the
-                      Helm chart. It is a validation error to set it to `true` when the synthetics-worker is disabled via the Helm
-                      chart.
+                      An opt-out switch: `false` prevents the operator from deploying any synthetics-worker instance, even when the
+                      synthetics-worker is enabled via the Helm chart. `true` is rejected when it is disabled via the Helm chart.
                     type: boolean
                   instances:
                     description: |-
@@ -5688,17 +5686,34 @@ spec:
                               description: The Dash0 authorization token, see https://app.dash0.com/settings/auth-tokens.
                               type: string
                           type: object
+                        browserChecks:
+                          description: Browser checks for this instance. Requires
+                            the Helm value operator.syntheticsWorker.browserChecks.enabled.
+                          properties:
+                            enabled:
+                              default: false
+                              description: Defaults to false.
+                              type: boolean
+                            slots:
+                              default: 2
+                              description: Concurrent browser checks per pod. Defaults
+                                to 2.
+                              format: int32
+                              maximum: 64
+                              minimum: 1
+                              type: integer
+                          type: object
                         locationId:
                           description: |-
-                            The identifier of the private location that this instance executes checks for. It must be unique within
-                            spec.syntheticsWorker.instances, and is used to derive the names of this instance's Kubernetes resources.
+                            The private location this instance executes checks for. Unique within spec.syntheticsWorker.instances, and part of
+                            the names of this instance's Kubernetes resources.
                           maxLength: 40
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                           type: string
                         nodeAffinity:
                           description: |-
-                            NodeAffinity constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's
-                            worker to nodes in a particular region or zone. This setting is optional.
+                            Constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's worker to nodes
+                            in a particular region or zone.
                           properties:
                             preferredDuringSchedulingIgnoredDuringExecution:
                               description: |-
@@ -5904,8 +5919,8 @@ spec:
                           minimum: 0
                           type: integer
                         resources:
-                          description: Resources describes the compute resource requirements
-                            for this instance's container. This setting is optional.
+                          description: The compute resource requirements of this instance's
+                            container.
                           properties:
                             claims:
                               description: |-
@@ -5965,9 +5980,8 @@ spec:
                               type: object
                           type: object
                         tolerations:
-                          description: Tolerations allow this instance's pods to be
-                            scheduled on nodes with matching taints. This setting
-                            is optional.
+                          description: Allow this instance's pods to be scheduled
+                            on nodes with matching taints.
                           items:
                             description: |-
                               The pod this Toleration is attached to tolerates any taint that matches

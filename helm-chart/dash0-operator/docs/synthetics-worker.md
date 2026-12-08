@@ -77,14 +77,63 @@ for the full `SyntheticsWorker`/`SyntheticsWorkerInstance` schema, including per
 
 ## How it works
 
-For each configured instance, the operator creates one Deployment and one ServiceAccount in the operator's own
-namespace. The authorization token is passed to the pod as an environment variable, either from the literal
+For each configured instance, the operator creates one Deployment in the operator's own namespace. All instances run
+with one shared ServiceAccount, `<prefix>-synthetics-worker-sa`, which the operator creates as well. The authorization token is passed to the pod as an environment variable, either from the literal
 `authorization.token` value or, via `authorization.secretRef`, from a Kubernetes secret — the operator never reads
 that secret itself; Kubernetes substitutes it into the pod's environment directly.
 
 Every instance's NodeAffinity defaults to the same node selection used by the operator's other workloads (excluding
 nodes labeled `dash0.com/enable=false`, and requiring `kubernetes.io/os=linux`) unless you set `nodeAffinity`
 explicitly on that instance.
+
+## Browser Checks
+
+By default, an instance runs HTTP checks only. To let an instance run browser checks as well, enable them chart-wide
+and then for each instance:
+
+```shell
+helm upgrade --install dash0-operator dash0-operator/dash0-operator \
+  --namespace dash0-system \
+  --set operator.syntheticsWorker.enabled=true \
+  --set operator.syntheticsWorker.serverAddress=ingress.<cell>.dash0.com:443 \
+  --set operator.syntheticsWorker.browserChecks.enabled=true
+```
+
+```yaml
+spec:
+  syntheticsWorker:
+    instances:
+      - locationId: my-cluster-location
+        authorization:
+          token: auth_...
+        browserChecks:
+          enabled: true
+          slots: 2
+```
+
+`slots` is the number of browser checks one pod runs at the same time, from 1 to 64 (default 2). The operator rejects
+`browserChecks.enabled: true` on an instance while `operator.syntheticsWorker.browserChecks.enabled` is `false`.
+
+An instance with browser checks differs from an HTTP-only instance in these ways:
+
+- **Capabilities.** The worker container adds `SETUID`, `SETGID` and `KILL` and still drops all other capabilities.
+  The worker runs the browser and every concurrent check as a Linux user of its own, so that one check cannot read
+  another check's data. `allowPrivilegeEscalation` stays `false`.
+- **Memory-backed volumes.** The pod mounts `emptyDir` volumes with `medium: Memory` at `/tmp` (768 MiB) and
+  `/dev/shm` (1 GiB). The root file system stays read-only. Memory-backed volumes count against the container's
+  memory limit.
+- **Default resources.** If the instance sets no `resources`, the operator derives them from `slots`: a CPU request of
+  100m plus 1500m per slot, and a memory request and limit of 200 MiB plus 300 MiB per slot plus the 1.75 GiB of the
+  two volumes. It sets no CPU limit. If you set `resources`, the operator uses them as they are; leave room for the
+  volumes in the memory limit.
+
+On OpenShift (`operator.openShift.enabled=true`), the chart creates the SecurityContextConstraints
+`<prefix>-synthetics-worker`. It is `restricted-v2` plus exactly the three capabilities above, and the chart grants it
+to the shared ServiceAccount only. The operator pins pods with browser checks to it with the
+`openshift.io/required-scc` annotation. HTTP-only instances keep using `restricted-v2`.
+
+Browser checks are not supported on GKE Autopilot. The Helm installation fails if
+`operator.syntheticsWorker.browserChecks.enabled` and `operator.gke.autopilot.enabled` are both `true`.
 
 ## Opting Out
 
@@ -106,6 +155,7 @@ per `locationId`.
 
 ## Limitations
 
+- **No browser checks on GKE Autopilot**, see [Browser Checks](#browser-checks).
 - **Fixed image repository on GKE Autopilot.** The GKE Autopilot workload allowlist only accepts the default image
   repository `ghcr.io/dash0hq/dash0-synthetics-worker`, so only the tag or digest of `operator.syntheticsWorkerImage`
   can be changed there.

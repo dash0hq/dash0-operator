@@ -385,6 +385,7 @@ The following Helm values have no equivalent under OLM:
 * `operator.managerPriorityClassName`: The `Subscription` cannot set a priority class for the operator manager.
 * `operator.imagePullSecrets`: The `Subscription` cannot set image pull secrets for the operator manager.
 * `global.image.registry`: OLM installations always pull from the image references baked into the operator bundle.
+* `operator.syntheticsWorker.browserChecks.enabled`: Synthetics workers run HTTP checks only under OLM.
 
 ## Notes on OpenShift
 

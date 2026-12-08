@@ -1715,9 +1715,113 @@ var _ = Describe("The validation webhook for the operator configuration resource
 
 				Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(Succeed())
 			})
+
+			Describe("browser checks", func() {
+				AfterEach(func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+				})
+
+				It("should reject an instance with browser checks when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "test-location"))))
+				})
+
+				It("should allow an instance with browser checks disabled when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", false))
+					Expect(err).ToNot(HaveOccurred())
+				})
+
+				It("should allow an instance with browser checks when they are enabled via Helm", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).ToNot(HaveOccurred())
+				})
+
+				It("should reject enabling browser checks for an existing instance when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", false))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.SyntheticsWorker.Instances[0].BrowserChecks.Enabled = new(true)
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "test-location"))))
+				})
+
+				It("should allow an unrelated update when browser checks have been disabled via Helm after the fact", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.ClusterName = "cluster-name-set-after-the-fact"
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(Succeed())
+				})
+
+				It("should reject adding a second instance with browser checks when they are disabled via Helm", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("location-a", true))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.SyntheticsWorker.Instances = append(
+						operatorConfigurationResource.Spec.SyntheticsWorker.Instances,
+						dash0v1alpha1.SyntheticsWorkerInstance{
+							LocationID:    "location-b",
+							BrowserChecks: &dash0v1alpha1.SyntheticsWorkerBrowserChecks{Enabled: new(true)},
+						},
+					)
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "location-b"))))
+				})
+
+				DescribeTable("should only accept 1 to 64 slots", func(slots int32, expectedMessage string) {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					resource := operatorConfigurationWithBrowserInstance("test-location", true)
+					resource.Spec.SyntheticsWorker.Instances[0].BrowserChecks.Slots = new(slots)
+					err := k8sClient.Create(ctx, resource, client.DryRunAll)
+					if expectedMessage == "" {
+						Expect(err).ToNot(HaveOccurred())
+					} else {
+						Expect(err).To(MatchError(ContainSubstring(expectedMessage)))
+					}
+				},
+					Entry("0", int32(0), "slots in body should be greater than or equal to 1"),
+					Entry("1", int32(1), ""),
+					Entry("64", int32(64), ""),
+					Entry("65", int32(65), "slots in body should be less than or equal to 64"),
+				)
+			})
 		})
 	})
 })
+
+func operatorConfigurationWithBrowserInstance(locationID string, browserChecks bool) *dash0v1alpha1.Dash0OperatorConfiguration {
+	return &dash0v1alpha1.Dash0OperatorConfiguration{
+		ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+		Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+			SyntheticsWorker: dash0v1alpha1.SyntheticsWorker{
+				Enabled: new(true),
+				Instances: []dash0v1alpha1.SyntheticsWorkerInstance{{
+					LocationID:    locationID,
+					BrowserChecks: &dash0v1alpha1.SyntheticsWorkerBrowserChecks{Enabled: new(browserChecks)},
+				}},
+			},
+		},
+	}
+}
 
 func operatorConfigurationAdmissionRequest(spec dash0v1alpha1.Dash0OperatorConfigurationSpec) admission.Request {
 	rawJson, err := json.Marshal(dash0v1alpha1.Dash0OperatorConfiguration{Spec: spec})
