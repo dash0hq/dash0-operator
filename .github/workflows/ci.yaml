@@ -69,7 +69,7 @@ jobs:
         run: |
           go version
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           mise_toml: |
             [tools]
@@ -353,7 +353,7 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           mise_toml: |
             [tools]
