@@ -49,7 +49,7 @@ func TestProfilerRoutesSamplesAndDebuginfoSeparately(t *testing.T) {
 		ProbabilisticSampling: &dash0v1alpha1.ProbabilisticSampling{
 			Threshold: ptr.To(int32(23)), Interval: metav1.Duration{Duration: 2 * time.Minute},
 		},
-		EnableErrorFrames: ptr.To(true), Tracers: []string{"python", "hotspot"},
+		EnableErrorFrames: ptr.To(true), EnableOOMProfiling: ptr.To(true), Tracers: []string{"python", "hotspot"},
 		Debuginfo: &dash0v1alpha1.EbpfProfilerDebuginfo{MaxConcurrentUploads: ptr.To(int32(3)), QueueSize: ptr.To(int32(73))},
 	}
 	reconcile(t, r, configuration)
@@ -81,6 +81,7 @@ func TestProfilerRoutesSamplesAndDebuginfoSeparately(t *testing.T) {
 	for _, flag := range []string{
 		"--remote-store-address=test-opentelemetry-collector-service.operator.svc:4317",
 		"--metadata-external-labels=parca.agent=true",
+		"--enable-oom-prof",
 		"--debuginfo-address=test-debuginfo-proxy.operator.svc:7070", "--remote-store-format=otlp", "--metadata-discovery=local",
 		"--profiling-cpu-sampling-frequency=37", "--off-cpu-threshold=0.17", "--profiling-probabilistic-threshold=23",
 		"--profiling-probabilistic-interval=2m0s", "--profiling-enable-error-frames=true", "--tracers=python,hotspot",
@@ -677,7 +678,8 @@ func TestProfilerAndProxyUseHelmSettingsUnlessOverriddenBySpecComponents(t *test
 	reconcile(t, r, configuration)
 	require.NoError(t, r.Get(ctx, key("ebpf-profiler"), profiler))
 	pod = profiler.Spec.Template.Spec
-	require.Equal(t, "512Mi", pod.Containers[0].Resources.Limits.Memory().String())
+	require.Equal(t, "640Mi", pod.Containers[0].Resources.Limits.Memory().String())
+	require.NotContains(t, pod.Containers[0].Args, "--enable-oom-prof")
 	require.Equal(t, "100m", pod.Containers[0].Resources.Requests.Cpu().String())
 	require.Equal(t, "resource", profiler.Labels["profiler"])
 	require.Equal(t, "resource-priority", pod.PriorityClassName)
@@ -690,6 +692,55 @@ func TestProfilerAndProxyUseHelmSettingsUnlessOverriddenBySpecComponents(t *test
 		"applying the resources must not modify the extra config shared with other clients")
 	require.Equal(t, map[string]string{"profiler-pod": "helm"}, extraConfig.EbpfProfilerPodAnnotations)
 	require.Equal(t, map[string]string{"proxy": "helm"}, extraConfig.DebuginfoProxyAnnotations)
+}
+
+func TestProfilerAddsOOMProfilingMemoryOverhead(t *testing.T) {
+	r, configuration := fixture(t)
+	ctx := context.Background()
+	profilerContainer := func() corev1.Container {
+		ds := &appsv1.DaemonSet{}
+		require.NoError(t, r.Get(ctx, key("ebpf-profiler"), ds))
+		return ds.Spec.Template.Spec.Containers[0]
+	}
+	goMemLimit := func(container corev1.Container) string {
+		for _, env := range container.Env {
+			if env.Name == "GOMEMLIMIT" {
+				return env.Value
+			}
+		}
+		return ""
+	}
+
+	reconcile(t, r, configuration)
+	withoutOOMProfiling := profilerContainer()
+	require.Equal(t, "256Mi", withoutOOMProfiling.Resources.Requests.Memory().String())
+	require.Equal(t, "640Mi", withoutOOMProfiling.Resources.Limits.Memory().String())
+	require.Equal(t, "384MiB", goMemLimit(withoutOOMProfiling), "60% of the configured limit")
+
+	configuration.Spec.Profiling.EbpfProfiler.EnableOOMProfiling = ptr.To(true)
+	reconcile(t, r, configuration)
+	withOOMProfiling := profilerContainer()
+	require.Contains(t, withOOMProfiling.Args, "--enable-oom-prof")
+	require.Equal(t, "352Mi", withOOMProfiling.Resources.Requests.Memory().String())
+	require.Equal(t, "736Mi", withOOMProfiling.Resources.Limits.Memory().String())
+	require.Equal(t, "100m", withOOMProfiling.Resources.Requests.Cpu().String())
+	require.NotEmpty(t, goMemLimit(withOOMProfiling))
+	require.Equal(t, goMemLimit(withoutOOMProfiling), goMemLimit(withOOMProfiling),
+		"GOMEMLIMIT must be derived from the configured limit, without the overhead")
+	require.Equal(t, "640Mi", util.ExtraConfigDefaults.EbpfProfilerContainerResources.Limits.Memory().String(),
+		"adding the overhead must not modify the shared defaults")
+
+	extraConfig := util.ExtraConfigDefaults
+	extraConfig.EbpfProfilerContainerResources = util.ResourceRequirementsWithGoMemLimit{
+		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")},
+	}
+	r.Manager.UpdateExtraConfig(ctx, extraConfig, logd.Discard())
+	reconcile(t, r, configuration)
+	customLimit := profilerContainer()
+	require.Equal(t, "1120Mi", customLimit.Resources.Limits.Memory().String())
+	require.Empty(t, customLimit.Resources.Requests, "an unset request stays unset and follows the limit")
+	require.Equal(t, "1Gi", extraConfig.EbpfProfilerContainerResources.Limits.Memory().String(),
+		"adding the overhead must not modify the extra config shared with other clients")
 }
 
 func fixture(t *testing.T) (*profiling.Reconciler, *dash0v1alpha1.Dash0OperatorConfiguration) {

@@ -83,6 +83,31 @@ changed there.
 When `global.image.registry` is set, it replaces the leading `ghcr.io` of both repositories, see
 [Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror).
 
+### Out-of-memory profiles
+
+The profiler can record the heap profile of a Go process when the kernel's out-of-memory killer is about to end it, and
+export it with the other profiles. Only Go processes are covered. This is off by default. To switch it on, set
+`operator.ebpfProfiler.enableOOMProfiling: true` in the Helm values, or set
+`spec.profiling.ebpfProfiler.enableOOMProfiling: true` if you manage the operator configuration resource yourself.
+
+With this setting, the agent runs as a supervised child of a small parent process, which reports an out-of-memory kill
+of the agent itself. The parent and the agent each load their own eBPF maps for this, which together need about 80 MiB
+of kernel memory. This memory is charged to the profiler container, but it is not part of the Go heap that `GOMEMLIMIT`
+limits. The operator therefore adds 96Mi to the memory request and the memory limit of the profiler container, where
+they are set, and derives `GOMEMLIMIT` from the configured limit without this addition. This applies to the default
+resources (a request of 256Mi and a limit of 640Mi, which become 352Mi and 736Mi) and to resources you configure via
+`operator.ebpfProfiler.containerResources` or `spec.components.ebpfProfiler.containerResources`.
+
+An out-of-memory kill of the agent itself is only reported on nodes with cgroup v1, on cgroup v2 with Kubernetes before
+1.28, or on cgroup v2 with Kubernetes 1.32 or later and the kubelet setting `singleProcessOOMKill: true`. Otherwise the
+kubelet sets `memory.oom.group` on the profiler container, and the kernel ends the parent process together with the
+agent. Profiles of other Go processes that the out-of-memory killer ends are reported either way.
+
+The profiler's eBPF maps are kernel memory outside the Go heap, also without out-of-memory profiles, so the operator
+derives `GOMEMLIMIT` for the profiler at about 60% of the memory limit, instead of the 80% it uses for most other
+containers. The size of these maps doubles with each increment of `mapScaleFactor`; when you raise it, raise the memory
+limit of the profiler as well.
+
 ### Node-local delivery
 
 The profiler sends all its OTLP signals to the shared gRPC receiver on port 4317 of the collector DaemonSet instance

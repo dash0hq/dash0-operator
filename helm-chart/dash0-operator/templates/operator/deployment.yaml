@@ -132,6 +132,9 @@ spec:
 {{- end }}
         - --operator-configuration-ebpf-profiler-pid-namespace-translation-mode={{ . }}
 {{- end }}
+{{- if .Values.operator.ebpfProfiler.enableOOMProfiling }}
+        - --operator-configuration-ebpf-profiler-enable-oom-profiling=true
+{{- end }}
 {{- end }}
 {{- if .Values.operator.clusterName }}
         - {{ printf "--operator-configuration-cluster-name=%v" .Values.operator.clusterName | quote }}

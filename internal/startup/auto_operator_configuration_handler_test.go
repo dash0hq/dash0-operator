@@ -169,6 +169,27 @@ var _ = Describe(
 			Entry("leaves the mode unset", ""),
 		)
 
+		DescribeTable("should apply the Helm eBPF profiler OOM profiling setting", func(enabled bool) {
+			handler := NewAutoOperatorConfigurationResourceHandler(k8sClient, readyCheckExecuter,
+				OperatorConfigurationValues{
+					Endpoint: EndpointDash0Test, Token: AuthorizationTokenTest,
+					TelemetryCollectionEnabled: true, ProfilingEnabled: true, EbpfProfilerEnabled: true,
+					EbpfProfilerEnableOOMProfiling: enabled,
+				}, util.ExtraConfig{})
+			handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+			_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(func(g Gomega) {
+				var configuration v1alpha1.Dash0OperatorConfiguration
+				g.Expect(k8sClient.Get(ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName}, &configuration)).To(Succeed())
+				g.Expect(configuration.Spec.Profiling.EbpfProfiler).NotTo(BeNil())
+				g.Expect(ptr.Deref(configuration.Spec.Profiling.EbpfProfiler.EnableOOMProfiling, false)).To(Equal(enabled))
+			}, 5*time.Second, 100*time.Millisecond).Should(Succeed())
+		},
+			Entry("enables OOM profiling", true),
+			Entry("leaves OOM profiling off by default", false),
+		)
+
 		It(
 			"should fail validation if the eBPF profiler is enabled with profiling disabled", func() {
 				handler := NewAutoOperatorConfigurationResourceHandler(

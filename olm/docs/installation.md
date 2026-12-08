@@ -402,6 +402,9 @@ The following features are switched off by default and are switched on via the `
   `DASH0_EBPF_PROFILER_ENABLED` instead.
   The profiler runs as a privileged container, which the namespace label from
   [Creating the Operator Namespace](#creating-the-operator-namespace) allows.
+  To also record the heap profile of Go processes that are ended by the out-of-memory killer, set
+  `spec.profiling.ebpfProfiler.enableOOMProfiling: true`, see
+  [Out-of-memory profiles](../../helm-chart/dash0-operator/docs/profiling.md#out-of-memory-profiles).
 
 Python and Ruby auto-instrumentation are enabled by default.
 To disable them, set `DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION` or `DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION` to `false`

@@ -318,6 +318,7 @@ var _ = Describe("collector memory derivation", func() {
 		Entry("target-allocator (500Mi)", "500Mi", GoMemLimitDefaultPercent, 400, true),
 		Entry("edge-proxy (512Mi)", "512Mi", GoMemLimitDefaultPercent, 409, true),
 		Entry("agent0-connector (256Mi, 60%)", "256Mi", Agent0ConnectorGoMemLimitPercent, 153, true),
+		Entry("eBPF profiler (640Mi, 60%)", "640Mi", EbpfProfilerGoMemLimitPercent, 384, true),
 		Entry("percentage dominates well above the floor", "256Mi", GoMemLimitDefaultPercent, 204, true),
 		Entry("floor leaves a sliver at a tiny limit", "10Mi", GoMemLimitDefaultPercent, 2, true),
 		Entry("limit equal to the floor -> false", "8Mi", GoMemLimitDefaultPercent, 0, false),
