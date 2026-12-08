@@ -185,9 +185,9 @@ processors in this order:
 4. `dash0transform`
 5. `dash0resource`
 6. signal-to-metrics are derived
-7. `dash0operation` and RED metrics (traces only), `dash0logparser` and `dash0loggrouping` (logs only, with log
-   enrichment on)
+7. `dash0operation` (traces only), `dash0logparser` and `dash0loggrouping` (logs only, with log enrichment on)
 8. `dash0filter`, post-filter step (with the spam filter on)
+9. RED metrics are derived (traces only)
 
 The metrics pipeline runs steps 1 to 5, then `dash0operation` and the post-filter step. This is the order Dash0 uses,
 with one difference: Dash0 runs `dash0resource` after the metrics are derived. In the cluster it runs before, because it

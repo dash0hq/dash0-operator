@@ -1131,9 +1131,10 @@ spec:
               redaction:
                 description: |-
                   Configuration for redacting sensitive data from telemetry before it leaves the cluster. Each kind of sensitive
-                  data is enabled individually. Redaction runs after every other Signal Control processor that changes telemetry
-                  content. Only telemetry destined for Dash0 passes through the Signal Control collector, telemetry sent to other
-                  exporters is not redacted. This setting is optional, all kinds of redaction are disabled by default.
+                  data is enabled individually. Redaction runs right after the pre-filter step of the spam filter, so every later
+                  processor and connector works on redacted telemetry. Only telemetry destined for Dash0 passes through the Signal
+                  Control collector, telemetry sent to other exporters is not redacted. This setting is optional, all kinds of
+                  redaction are disabled by default.
                 properties:
                   cardholderData:
                     description: |-
