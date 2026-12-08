@@ -141,6 +141,21 @@ func cmTestSingleDefaultOtlpExporter() otlpExporters {
 	}
 }
 
+func cmTestTwoDefaultDash0Exporters(firstExport *dash0common.Export, secondExport *dash0common.Export) otlpExporters {
+	exps := make([]otlpExporter, 0, 2)
+	for i, export := range []*dash0common.Export{firstExport, secondExport} {
+		auth, err := dash0ExporterAuthorizationForExport(*export, i, true, nil)
+		Expect(err).ToNot(HaveOccurred())
+		exporter, err := convertDash0ExporterToOtlpExporter(export.Dash0, fmt.Sprintf("default-%d", i), auth)
+		Expect(err).ToNot(HaveOccurred())
+		exps = append(exps, *exporter)
+	}
+	return otlpExporters{
+		Default:    exps,
+		Namespaced: make(map[string][]otlpExporter),
+	}
+}
+
 func cmTestSingleDefaultOtlpExporterWithCustomDs() otlpExporters {
 	export := Dash0ExportWithEndpointTokenAndCustomDataset()
 	auth, _ := dash0ExporterAuthorizationForExport(*export, 0, true, nil)
@@ -7104,6 +7119,35 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 
 			assertCollectorConfigStructurallyValid(collectorConfig, "signal-control/transform-default")
 			assertNoDanglingPipelineComponents(collectorConfig, "signal-control/transform-default")
+		})
+
+		It("leaves transform out of the default branch when its exports go to different datasets [SignalControl]", func() {
+			collectorConfig := assembleWith(transformSC(), cmTestTwoDefaultDash0Exporters(
+				Dash0ExportWithEndpointAndToken(),
+				Dash0ExportWithEndpointTokenAndCustomDataset(),
+			))
+			pipelines := readPipelines(collectorConfig)
+
+			Expect(collectorConfig["processors"].(map[string]interface{})).ToNot(HaveKey("dash0transform"))
+			for _, pipeline := range []string{"traces/sc/default", "metrics/sc/default", "logs/sc/default"} {
+				Expect(readPipelineProcessors(pipelines, pipeline)).ToNot(ContainElement("dash0transform"), pipeline)
+			}
+
+			assertCollectorConfigStructurallyValid(collectorConfig, "signal-control/transform-default-mixed-datasets")
+			assertNoDanglingPipelineComponents(collectorConfig, "signal-control/transform-default-mixed-datasets")
+		})
+
+		It("keeps transform in the default branch when all its exports go to the same dataset [SignalControl]", func() {
+			collectorConfig := assembleWith(transformSC(), cmTestTwoDefaultDash0Exporters(
+				Dash0ExportWithEndpointAndToken(),
+				Dash0ExportWithEndpointTokenAndExplicitDefaultDataset(),
+			))
+			pipelines := readPipelines(collectorConfig)
+
+			Expect(collectorConfig["processors"].(map[string]interface{})).To(HaveKey("dash0transform"))
+			for _, pipeline := range []string{"traces/sc/default", "metrics/sc/default", "logs/sc/default"} {
+				Expect(readPipelineProcessors(pipelines, pipeline)).To(ContainElement("dash0transform"), pipeline)
+			}
 		})
 
 		It("wires a transform instance per dataset branch that falls back to the branch's dataset [SignalControl]", func() {

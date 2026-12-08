@@ -50,6 +50,10 @@ pre-filter and post-filter.
 */}}
 {{- $scDefault := gt (len .Exporters.DefaultDash0Exporters) 0 -}}
 {{- $hasNamespacedDash0 := .Exporters.HasNamespacedDash0Exporters -}}
+{{- /* The default branch applies the transformation rules of one dataset and marks the telemetry as transformed, so
+Dash0 skips the rules of every dataset it receives that telemetry in. With default exports to several datasets, Dash0
+applies each dataset's rules itself instead. */}}
+{{- $transformDefault := and .SignalControl.TransformEnabled .Exporters.DefaultDash0ExportersShareDataset -}}
 {{- $useRouting := $hasNamespacedDash0 -}}
 {{- $samplingActive := and .SignalControl.SamplingEnabled (or $scDefault $hasNamespacedDash0) -}}
 
@@ -472,7 +476,7 @@ processors:
 resource/signal_control_attributes sets per branch; default_dataset is the fallback when it is missing. It marks each
 resource it ran the rules on, so Dash0 does not run them again. Like every Signal Control component, it only acts on
 resources a dash0metering processor marked, so metering runs before it in every pipeline. */}}
-{{- if $scDefault }}
+{{- if and $scDefault $transformDefault }}
   dash0transform:
     enable:
       default: true
@@ -593,7 +597,7 @@ service:
         {{- if .SignalControl.CardholderDataRedactionEnabled }}
         - dash0redaction
         {{- end }}
-        {{- if .SignalControl.TransformEnabled }}
+        {{- if $transformDefault }}
         - dash0transform
         {{- end }}
         - dash0resource
@@ -769,7 +773,7 @@ service:
         {{- end }}
       processors:
         - resource/signal_control_attributes
-        {{- if or .SignalControl.SpamFilterEnabled .SignalControl.TransformEnabled }}
+        {{- if or .SignalControl.SpamFilterEnabled $transformDefault }}
         - dash0metering
         {{- end }}
         {{- if .SignalControl.SpamFilterEnabled }}
@@ -778,10 +782,10 @@ service:
         {{- if .SignalControl.CardholderDataRedactionEnabled }}
         - dash0redaction
         {{- end }}
-        {{- if .SignalControl.TransformEnabled }}
+        {{- if $transformDefault }}
         - dash0transform
         {{- end }}
-        {{- if or .SignalControl.SpamFilterEnabled .SignalControl.TransformEnabled }}
+        {{- if or .SignalControl.SpamFilterEnabled $transformDefault }}
         {{- /* dash0resource stamps the edge-origin marker. Dash0 only recognizes metering's mark as settled usage when
         both travel together, so wherever metering runs, dash0resource runs as well. */}}
         - dash0resource
@@ -888,7 +892,7 @@ Dash0-Dataset header and the accountant sums what arrives, so a second delivery 
       processors:
         - resource/signal_control_attributes
         {{- if or .SignalControl.SpamFilterEnabled .SignalControl.SignalToMetricsEnabled
-          .SignalControl.TransformEnabled }}
+          $transformDefault }}
         - dash0metering
         {{- end }}
         {{- if .SignalControl.SpamFilterEnabled }}
@@ -897,7 +901,7 @@ Dash0-Dataset header and the accountant sums what arrives, so a second delivery 
         {{- if .SignalControl.CardholderDataRedactionEnabled }}
         - dash0redaction
         {{- end }}
-        {{- if .SignalControl.TransformEnabled }}
+        {{- if $transformDefault }}
         - dash0transform
         {{- end }}
         - dash0resource

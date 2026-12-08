@@ -161,6 +161,25 @@ func (e *otlpExporters) DefaultDash0Exporters() []otlpExporter {
 	return out
 }
 
+// DefaultDash0ExportersShareDataset reports whether all default-path Dash0 exporters export to the same dataset. The
+// default path applies the transformation rules of one dataset only, so it must not mark telemetry as transformed that
+// it also sends to another dataset.
+func (e *otlpExporters) DefaultDash0ExportersShareDataset() bool {
+	first := ""
+	for i, exp := range e.DefaultDash0Exporters() {
+		dataset := exp.Dataset
+		if dataset == "" {
+			dataset = util.DatasetDefault
+		}
+		if i == 0 {
+			first = dataset
+		} else if dataset != first {
+			return false
+		}
+	}
+	return true
+}
+
 // DefaultCounterExporter returns the single default-path exporter that must carry the Signal Control counters, or
 // nil when there is no default Dash0 exporter.
 func (e *otlpExporters) DefaultCounterExporter() *otlpExporter {

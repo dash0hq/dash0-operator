@@ -177,7 +177,9 @@ all other fields and their defaults in the field reference linked in the [Quicks
 The `dash0transform` processor applies the transformation rules configured in Dash0 to spans, metric data points and
 log records inside the cluster. The rules are created in Dash0, not as Kubernetes resources. The collector fetches them
 at runtime together with the other settings, so rule changes take effect without redeploying the collector. Each
-dataset branch applies the rules of the dataset it exports to.
+dataset branch applies the rules of the dataset it exports to. When the exports of the operator configuration go to
+more than one dataset, the collector does not apply transformation rules to telemetry from namespaces without their own
+export. Dash0 applies each dataset's rules to that telemetry after ingestion.
 
 Telemetry that the processor handled is marked as such, and Dash0 does not apply the rules a second time.
 
