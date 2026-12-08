@@ -181,6 +181,10 @@ Moving beyond the quickstart instructions, here are more details on the test scr
 * `test-resources/bin/test-scenario-02-operator-cr-aum.sh`: Deploys the operator to `operator-namespace`, then the
   Dash0 monitoring resource to namespace `test-namespace`, and finally an application under monitoring to the namespace
   `test-namespace`. This is a test scenario for instrumenting _new_ workloads at deploy time via the admission webhook.
+* `test-resources/bin/test-scenario-10-signal-control.sh`: Deploys the operator with Signal Control
+  (`FEATURE_SIGNAL_CONTROL_ENABLED=true`) and the Signal Control resource
+  `test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml`. Use `DEPLOY_SAMPLING_RULE` to also
+  deploy one of the example sampling rules.
 * `test-resources/bin/test-scenario-12-component-settings.sh`: Deploys the operator with Signal Control and the
   agent0-connector, then sets the component settings via `spec.components` of the operator configuration resource and
   of the Signal Control resource (see `test-resources/component-settings`). Some of them are also set to different
@@ -298,11 +302,22 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     `test-resources/customresources/dash0signaltometrics` to deploy a signal-to-metrics resource that will be
     synchronized to Dash0 via the Dash0 API. E.g. `DEPLOY_SIGNAL_TO_METRICS=spans` will deploy `spans.yaml`.
     This defaults to being empty, which means no resource will be deployed.
+    * `DEPLOY_SAMPLING_RULE`: Set to the name of one of the example files in
+      `test-resources/customresources/dash0samplingrule` to deploy a sampling rule resource. E.g.
+      `DEPLOY_SAMPLING_RULE=probabilistic` will deploy `probabilistic.yaml`. This requires
+      `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when Signal Control is
+      enabled.
+      This defaults to being empty, which means no resource will be deployed.
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
       corresponds to the Helm setting `operator.instrumentation.enablePythonAutoInstrumentation=false`. This defaults
       to "true".
     * `ENABLE_RUBY_AUTO_INSTRUMENTATION`: Set this to "false" to disable Ruby auto-instrumentation. This corresponds to
       the Helm setting `operator.instrumentation.enableRubyAutoInstrumentation=false`. This defaults to "true".
+    * `FEATURE_SIGNAL_CONTROL_ENABLED`: Set this to "true" to enable Signal Control. This corresponds to the Helm
+      setting `operator.signalControl.enabled=true`. Test scenarios that deploy a Signal Control resource only do so
+      when this is "true".
+      This defaults to "false", except in test scenario 16, where it defaults to "true". Test scenarios 10, 12 and 15
+      always set it to "true".
     * `FILELOG_OFFSETS_PVC`: Use a persistent volume claim to store filelog offsets, instead of letting the operator
       choose the storage. Possible values:
         * `FILELOG_OFFSETS_PVC=kind`: deploy a PersistentVolume and PersistentVolumeClaim suitable for kind clusters
@@ -458,6 +473,17 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_DIGEST`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_PULL_POLICY`
+* The Signal Control collector and Edge Proxy images are not built in this repository, so `IMAGE_REPOSITORY_PREFIX`,
+  `IMAGE_TAG` and `PULL_POLICY` do not apply to them. By default, the scripts use the published images that
+  `helm-chart/dash0-operator/values.yaml` pins. Use these variables to override them:
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_TAG`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_DIGEST`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_PULL_POLICY`
+    * `EDGE_PROXY_IMAGE_REPOSITORY`
+    * `EDGE_PROXY_IMAGE_TAG`
+    * `EDGE_PROXY_IMAGE_DIGEST`
+    * `EDGE_PROXY_IMAGE_PULL_POLICY`
 * Similar environment variables are available for the test applications:
     * `TEST_IMAGE_REPOSITORY_PREFIX`: container registry for all test applications (defaults to "").
     * `TEST_IMAGE_TAG`: image tag for all test applications (defaults to "latest").
@@ -632,25 +658,6 @@ new volumes etc.), we need to make sure that previously instrumented workloads a
 be accompanied by corresponding tests (for example new test cases in `workload_modifier_test.go`, see the test suite
 `"when updating instrumentation from 0.5.1 to 0.6.0"` in commit 300a765a64a42d98dcc6d9a66dccc534b610ab65 for an
 example).
-
-## Signal Control Development
-
-### Prerequisites
-
-- Signal Control images are currently not publicly available, for this reason, access to a private container registry that
-serves these images is required.
-
-### Testing
-
-- Set `IMAGE_REPOSITORY_PREFIX` to a repo containing the images or set the individual images explicitly via helm values.
-- Install the operator helm chart with `operator.signalControl.enabled=true`
-  - This will instruct helm to set the right collector image and also install the Signal Control CRDs.
-- You can now create a `Dash0SignalControl` CR and add `Dash0SamplingRule`s.
-
-A test scenario is available in [test-resources/bin/test-scenario-10-signal-control.sh](test-resources/bin/test-scenario-10-signal-control.sh)
-and example sampling rules can be found in [test-resources/customresources/dash0samplingrule](test-resources/customresources/dash0samplingrule).
-SCE-only mode can be tested with
-[test-resources/bin/test-scenario-15-signal-control-only.sh](test-resources/bin/test-scenario-15-signal-control-only.sh).
 
 ## OLM Bundle
 
