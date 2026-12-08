@@ -36,8 +36,8 @@ type Dash0SignalControl struct {
 
 // Dash0SignalControlSpec describes the cluster-wide configuration for the Signal Control tail-sampling feature.
 // When enabled, the operator modifies the collector pipeline to include tail-sampling components (dash0resource,
-// dash0operation, dash0filter, dash0sampling, dash0redaction processors, dash0redmetrics and dash0signaltometrics
-// connectors) and optionally deploys the Edge Proxy.
+// dash0operation, dash0filter, dash0sampling, dash0redaction, dash0transform processors, dash0redmetrics and
+// dash0signaltometrics connectors) and optionally deploys the Edge Proxy.
 type Dash0SignalControlSpec struct {
 	// Whether Signal Control is enabled. When disabled, no Signal Control components are added to the collector pipeline
 	// and no Signal Control resources (e.g. Edge Proxy) are deployed, regardless of other settings in this resource. This

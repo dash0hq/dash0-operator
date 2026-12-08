@@ -98,6 +98,7 @@ var (
 		"dash0signaltometrics:",
 		"dash0filter/ingress:",
 		"dash0filter/egress:",
+		"dash0transform:",
 		"dash0resource:",
 		"dash0operation:",
 		"dash0metricrecorder:",

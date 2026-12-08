@@ -55,8 +55,8 @@ spec:
             description: |-
               Dash0SignalControlSpec describes the cluster-wide configuration for the Signal Control tail-sampling feature.
               When enabled, the operator modifies the collector pipeline to include tail-sampling components (dash0resource,
-              dash0operation, dash0filter, dash0sampling, dash0redaction processors, dash0redmetrics and dash0signaltometrics
-              connectors) and optionally deploys the Edge Proxy.
+              dash0operation, dash0filter, dash0sampling, dash0redaction, dash0transform processors, dash0redmetrics and
+              dash0signaltometrics connectors) and optionally deploys the Edge Proxy.
             properties:
               components:
                 description: |-

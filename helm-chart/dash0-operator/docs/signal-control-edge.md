@@ -124,8 +124,8 @@ Two consequences are worth knowing:
   keeps the same telemetry from being billed twice.
 
 The collector checks its own metering configuration at startup and logs a warning per problem it finds, each naming a
-rule such as `capability-without-metering`. If you are using namespaced exporters, one of them is expected here
-and can be ignored: `duplicate-counting-instance`, naming the counting pipelines that share a routing connector — the
+rule such as `capability-without-metering`. If you are using namespaced exporters, two of them are expected here
+and can be ignored. The first is `duplicate-counting-instance`, naming the counting pipelines that share a routing connector — the
 default branch and the first dataset branch of each namespace. It appears once per signal whose SignalControl pipelines
 carry metering: traces always, metrics with the spam filter or transformation rules on, logs with the spam filter,
 signal-to-metrics or transformation rules on.
@@ -135,6 +135,12 @@ everything that receiver emits. The pipelines it names here sit on *different ro
 are mutually exclusive: a resource is routed by its namespace, or to the default branch when no namespace matches, never
 both. Nothing is counted twice. (Within a single route the connector does deliver to every pipeline of that route, which
 is how a namespace with several datasets gets a copy per dataset — and why only the first of those branches counts.)
+
+The second is `transform-dataset-mismatch`, which appears with tail sampling and transformation rules on, when a
+namespace exports to a different dataset than the default branch. It names a `dash0transform` processor whose dataset
+differs from the dataset of an exporter its telemetry reaches. This is a false positive for the same reason: all sampled
+traces pass one routing connector, and the rule follows each of its routes, although every trace takes only the route
+of its own branch and reaches only that branch's exporters.
 
 ### Log enrichment
 
