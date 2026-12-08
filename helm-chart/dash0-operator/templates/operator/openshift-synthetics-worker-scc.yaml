@@ -2,10 +2,10 @@
 On Red Hat OpenShift, a synthetics-worker instance with browser checks needs the capabilities SETUID, SETGID and KILL,
 so that the worker can run the browser and every concurrent check as a Linux user of its own. The built-in
 restricted-v2 SCC only allows NET_BIND_SERVICE. This SCC is restricted-v2 plus exactly these three capabilities. It is
-granted to the ServiceAccount all synthetics-worker instances share, which the operator creates. Instances without
-browser checks add no capabilities and are still admitted with restricted-v2, since admission prefers the most
-restrictive SCC. The operator pins instances with browser checks to this SCC via the openshift.io/required-scc
-annotation, see BrowserChecksSccName in internal/syntheticsworker/swresources/desired_state.go.
+granted to the ServiceAccount all synthetics-worker instances share, which the operator creates. Admission may also
+pick this SCC for instances without browser checks; they request no capabilities, so they still run with none. The
+operator pins instances with browser checks to this SCC via the openshift.io/required-scc annotation, see
+BrowserChecksSccName in internal/syntheticsworker/swresources/desired_state.go.
 */}}
 {{- if and .Values.operator.openShift.enabled .Values.operator.syntheticsWorker.enabled .Values.operator.syntheticsWorker.browserChecks.enabled }}
 apiVersion: security.openshift.io/v1
