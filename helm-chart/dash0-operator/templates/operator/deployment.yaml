@@ -5,6 +5,9 @@
 {{- if and .Values.operator.ebpfProfilerEnabled (eq (toString .Values.operator.profilingEnabled) "false") }}
 {{- fail "Error: operator.ebpfProfilerEnabled cannot be combined with operator.profilingEnabled=false. Set operator.profilingEnabled to true or leave it unset." }}
 {{- end }}
+{{- if and .Values.operator.syntheticsWorker.enabled .Values.operator.syntheticsWorker.browserChecks.enabled .Values.operator.gke.autopilot.enabled }}
+{{- fail "Error: operator.syntheticsWorker.browserChecks.enabled cannot be combined with operator.gke.autopilot.enabled=true. Browser checks are not supported on GKE Autopilot yet." }}
+{{- end }}
 {{- if and (include "dash0-operator.globalImageRegistry" .) .Values.operator.gke.autopilot.enabled }}
 {{- fail "Error: global.image.registry cannot be combined with operator.gke.autopilot.enabled=true. Remove global.image.registry when installing the operator on GKE Autopilot." }}
 {{- end }}
@@ -326,6 +329,10 @@ spec:
         - name: DASH0_SYNTHETICS_WORKER_PRIORITY_CLASS_NAME
           value: {{ .Values.operator.syntheticsWorker.priorityClassName | quote }}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.priorityClassName" */}}
+        {{- if .Values.operator.syntheticsWorker.browserChecks.enabled }}
+        - name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+          value: "true"
+        {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.browserChecks.enabled" */}}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.enabled" */}}
         {{- if .Values.operator.developmentMode }}
         - name: DASH0_DEVELOPMENT_MODE

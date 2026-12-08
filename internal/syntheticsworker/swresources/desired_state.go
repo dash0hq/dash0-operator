@@ -9,6 +9,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -56,8 +57,52 @@ const (
 
 	defaultReplicas int32 = 1
 
+	// defaultUser must stay outside the uids the synthetics-worker image runs the browser (1002) and the browser slots
+	// (20000-20063) as; the worker refuses to start browser checks otherwise.
 	defaultUser  int64 = 65532
 	defaultGroup int64 = 65532
+
+	// The worker reads every environment variable also with the DASH0_ prefix, which GKE Autopilot's workload
+	// allowlist admits; new variables are only set under that name.
+	taskKindsEnvVarName    = "DASH0_SYNTHETICS_TASKKINDS"
+	browserSlotsEnvVarName = "DASH0_SYNTHETICS_BROWSERSLOTS"
+	taskKindsWithBrowser   = "http,browser"
+
+	tmpVolumeName = "tmp"
+	tmpMountPath  = "/tmp"
+	shmVolumeName = "dshm"
+	shmMountPath  = "/dev/shm"
+
+	// openShiftRequiredSccAnnotation pins the SecurityContextConstraints a pod is admitted with (OpenShift 4.14 and
+	// later), so that admission cannot pick a different SCC the service account may also use.
+	openShiftRequiredSccAnnotation = "openshift.io/required-scc"
+	// browserChecksSccNameSuffix must match the name of the SCC in
+	// helm-chart/dash0-operator/templates/operator/openshift-synthetics-worker-scc.yaml.
+	browserChecksSccNameSuffix = "synthetics-worker"
+)
+
+// browserCheckCapabilities let the worker run the browser and every browser slot as a Linux user of its own, and kill
+// the processes of a slot user. The image grants them to the worker binary as file capabilities, which only take
+// effect when they are also in the container's bounding set.
+var browserCheckCapabilities = []corev1.Capability{"SETUID", "SETGID", "KILL"}
+
+// Both volumes are memory-backed: only a tmpfs root has the sticky bit (mode 1777), a disk-backed emptyDir is 0777
+// and would let one slot user rename or replace another slot's files. Their contents count against the memory
+// limit. /tmp also holds the browser runs directory (the image default /tmp/synthetics-runs).
+var (
+	tmpSizeLimit = resource.MustParse("768Mi")
+	// Chromium crashes with the 64 MB /dev/shm a container gets by default.
+	shmSizeLimit = resource.MustParse("1Gi")
+)
+
+// Default resources of a browser instance that sets none, per pod: a base for the worker and the browser host, plus
+// one share per browser slot, plus the memory-backed volumes when they are full. The worker's README (section Sizing)
+// measured 0.1 core and 200 MiB per worker and up to 1.5 cores and 300 MiB per browser slot.
+var (
+	browserBaseCPU    = resource.MustParse("100m")
+	browserSlotCPU    = resource.MustParse("1500m")
+	browserBaseMemory = resource.MustParse("200Mi")
+	browserSlotMemory = resource.MustParse("300Mi")
 )
 
 // This type just exists to ensure all created objects go through addCommonMetadata.
@@ -73,37 +118,21 @@ type selfMonitoringInput struct {
 	clusterName   string
 }
 
-// assembleDesiredState assembles the desired Kubernetes resources (one ServiceAccount, one Deployment) for a single
-// synthetics-worker instance. A nil authTokenEnvVar assembles the instance without an authorization token (used by
-// DeleteResources, where the token is irrelevant).
-func assembleDesiredState(
-	config *util.SyntheticsWorkerConfig,
-	instance dash0v1alpha1.SyntheticsWorkerInstance,
-	authTokenEnvVar *corev1.EnvVar,
-	selfMonitoring selfMonitoringInput,
-) ([]clientObject, error) {
-	deployment, err := assembleDeployment(config, instance, authTokenEnvVar, selfMonitoring)
-	if err != nil {
-		return nil, err
-	}
-	return []clientObject{
-		addCommonMetadata(assembleServiceAccount(config, instance.LocationID)),
-		addCommonMetadata(deployment),
-	}, nil
-}
-
-func assembleServiceAccount(c *util.SyntheticsWorkerConfig, locationID string) *corev1.ServiceAccount {
-	return &corev1.ServiceAccount{
+// assembleServiceAccount assembles the one ServiceAccount every synthetics-worker instance runs with. It has a fixed
+// name, so that the Helm chart can grant it the SecurityContextConstraints for browser checks on OpenShift. The worker
+// needs no Kubernetes API permissions, so sharing it between instances does not widen what an instance may do.
+func assembleServiceAccount(c *util.SyntheticsWorkerConfig) clientObject {
+	return addCommonMetadata(&corev1.ServiceAccount{
 		TypeMeta: metav1.TypeMeta{
 			APIVersion: util.K8sApiVersionCoreV1,
 			Kind:       "ServiceAccount",
 		},
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      ServiceAccountName(c.NamePrefix, locationID),
+			Name:      ServiceAccountName(c.NamePrefix),
 			Namespace: c.OperatorNamespace,
-			Labels:    labels(locationID),
+			Labels:    featureLabels(),
 		},
-	}
+	})
 }
 
 func assembleDeployment(
@@ -113,6 +142,7 @@ func assembleDeployment(
 	selfMonitoring selfMonitoringInput,
 ) (*appsv1.Deployment, error) {
 	deploymentName := DeploymentName(c.NamePrefix, spec.LocationID)
+	runsBrowserChecks := c.BrowserChecksEnabled && spec.RunsBrowserChecks()
 
 	replicas := ptr.Deref(spec.Replicas, defaultReplicas)
 
@@ -174,6 +204,8 @@ func assembleDeployment(
 
 	if spec.Resources != nil {
 		container.Resources = *spec.Resources
+	} else if runsBrowserChecks {
+		container.Resources = defaultBrowserResources(spec.BrowserSlots())
 	}
 
 	if authTokenEnvVar != nil {
@@ -200,8 +232,13 @@ func assembleDeployment(
 		container.ImagePullPolicy = c.Images.SyntheticsWorkerImagePullPolicy
 	}
 
+	var volumes []corev1.Volume
+	if runsBrowserChecks {
+		volumes = enableBrowserChecks(&container, spec.BrowserSlots())
+	}
+
 	podSpec := corev1.PodSpec{
-		ServiceAccountName:           ServiceAccountName(c.NamePrefix, spec.LocationID),
+		ServiceAccountName:           ServiceAccountName(c.NamePrefix),
 		AutomountServiceAccountToken: ptr.To(false),
 		Containers: []corev1.Container{
 			container,
@@ -215,6 +252,7 @@ func assembleDeployment(
 			RunAsGroup: ptr.To(defaultGroup),
 		},
 		Tolerations: spec.Tolerations,
+		Volumes:     volumes,
 	}
 
 	if spec.NodeAffinity != nil {
@@ -230,6 +268,12 @@ func assembleDeployment(
 	templateLabels := labels(spec.LocationID)
 	if c.IsGkeAutopilot {
 		templateLabels[gkeAutopilotAllowlistKey] = gkeAutopilotAllowlistValue
+	}
+	var templateAnnotations map[string]string
+	if runsBrowserChecks && c.IsOpenShift {
+		templateAnnotations = map[string]string{
+			openShiftRequiredSccAnnotation: BrowserChecksSccName(c.NamePrefix),
+		}
 	}
 
 	deployment := &appsv1.Deployment{
@@ -249,7 +293,8 @@ func assembleDeployment(
 			},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: templateLabels,
+					Labels:      templateLabels,
+					Annotations: templateAnnotations,
 				},
 				Spec: podSpec,
 			},
@@ -271,10 +316,66 @@ func assembleDeployment(
 	return deployment, nil
 }
 
+// enableBrowserChecks adds what browser checks need to the worker container, and returns the volumes the pod must
+// provide for it.
+func enableBrowserChecks(container *corev1.Container, slots int32) []corev1.Volume {
+	container.SecurityContext.Capabilities.Add = browserCheckCapabilities
+	container.Env = append(container.Env,
+		corev1.EnvVar{Name: taskKindsEnvVarName, Value: taskKindsWithBrowser},
+		corev1.EnvVar{Name: browserSlotsEnvVarName, Value: fmt.Sprintf("%d", slots)},
+	)
+	container.VolumeMounts = append(container.VolumeMounts,
+		corev1.VolumeMount{Name: tmpVolumeName, MountPath: tmpMountPath},
+		corev1.VolumeMount{Name: shmVolumeName, MountPath: shmMountPath},
+	)
+	return []corev1.Volume{
+		memoryBackedVolume(tmpVolumeName, tmpSizeLimit),
+		memoryBackedVolume(shmVolumeName, shmSizeLimit),
+	}
+}
+
+func memoryBackedVolume(name string, sizeLimit resource.Quantity) corev1.Volume {
+	return corev1.Volume{
+		Name: name,
+		VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{
+				Medium:    corev1.StorageMediumMemory,
+				SizeLimit: ptr.To(sizeLimit),
+			},
+		},
+	}
+}
+
+// defaultBrowserResources sizes a browser instance that sets no resources itself. Memory request and limit are
+// equal, so that a pod is not killed for memory it was scheduled without. CPU has no limit, since a throttled browser
+// slows down every check of the pod.
+func defaultBrowserResources(slots int32) corev1.ResourceRequirements {
+	cpu := browserBaseCPU.DeepCopy()
+	memory := browserBaseMemory.DeepCopy()
+	for range slots {
+		cpu.Add(browserSlotCPU)
+		memory.Add(browserSlotMemory)
+	}
+	memory.Add(tmpSizeLimit)
+	memory.Add(shmSizeLimit)
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: cpu, corev1.ResourceMemory: memory},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: memory},
+	}
+}
+
 // ---utils---
 
-func ServiceAccountName(namePrefix string, locationID string) string {
-	return resources.RenderName(namePrefix, syntheticsWorkerNameSuffix, locationID, "sa")
+// ServiceAccountName returns the name of the ServiceAccount all synthetics-worker instances share, which is
+// "<namePrefix>-synthetics-worker-sa".
+func ServiceAccountName(namePrefix string) string {
+	return resources.RenderName(namePrefix, syntheticsWorkerNameSuffix, "sa")
+}
+
+// BrowserChecksSccName returns the name of the SecurityContextConstraints that the Helm chart creates on OpenShift for
+// synthetics-worker instances with browser checks.
+func BrowserChecksSccName(namePrefix string) string {
+	return resources.RenderName(namePrefix, browserChecksSccNameSuffix)
 }
 
 // DeploymentName returns the name of a synthetics-worker instance's deployment, which is
@@ -296,13 +397,19 @@ func addCommonMetadata(object client.Object) clientObject {
 	}
 }
 
-func labels(locationID string) map[string]string {
+// featureLabels are the labels of every synthetics-worker resource; FeatureLabelSelector selects them.
+func featureLabels() map[string]string {
 	return map[string]string{
 		util.AppKubernetesIoNameLabel:      appKubernetesIoNameValue,
 		util.AppKubernetesIoInstanceLabel:  appKubernetesIoInstanceValue,
 		util.AppKubernetesIoManagedByLabel: appKubernetesIoManagedByValue,
-		locationIDLabel:                    locationID,
 	}
+}
+
+func labels(locationID string) map[string]string {
+	l := featureLabels()
+	l[locationIDLabel] = locationID
+	return l
 }
 
 // matchLabels returns the subset of labels() that identifies one instance's synthetics-worker pods, for use in a

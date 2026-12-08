@@ -216,7 +216,7 @@ var _ = Describe("The synthetics-worker manager", Ordered, func() {
 		// reconciliation steps.
 		Expect(err).ToNot(HaveOccurred())
 		Expect(hasBeenReconciled).To(BeTrue())
-		expectSyntheticsWorkerResourcesToNotExist(ctx)
+		expectSyntheticsWorkerDeploymentToNotExist(ctx)
 	})
 
 	It("reports a misconfiguration in the status and queues a warning event", func() {
@@ -362,7 +362,7 @@ func disableSyntheticsWorkerInOperatorConfigurationResource(ctx context.Context)
 func expectSyntheticsWorkerResourcesToExist(ctx context.Context) {
 	GinkgoHelper()
 	Expect(k8sClient.Get(ctx,
-		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.ServiceAccountName(syntheticsWorkerTestNamePrefix, syntheticsWorkerTestLocationID)},
+		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.ServiceAccountName(syntheticsWorkerTestNamePrefix)},
 		&corev1.ServiceAccount{})).To(Succeed())
 	Expect(k8sClient.Get(ctx,
 		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.DeploymentName(syntheticsWorkerTestNamePrefix, syntheticsWorkerTestLocationID)},
@@ -372,8 +372,13 @@ func expectSyntheticsWorkerResourcesToExist(ctx context.Context) {
 func expectSyntheticsWorkerResourcesToNotExist(ctx context.Context) {
 	GinkgoHelper()
 	Expect(apierrors.IsNotFound(k8sClient.Get(ctx,
-		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.ServiceAccountName(syntheticsWorkerTestNamePrefix, syntheticsWorkerTestLocationID)},
+		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.ServiceAccountName(syntheticsWorkerTestNamePrefix)},
 		&corev1.ServiceAccount{}))).To(BeTrue())
+	expectSyntheticsWorkerDeploymentToNotExist(ctx)
+}
+
+func expectSyntheticsWorkerDeploymentToNotExist(ctx context.Context) {
+	GinkgoHelper()
 	Expect(apierrors.IsNotFound(k8sClient.Get(ctx,
 		client.ObjectKey{Namespace: OperatorNamespace, Name: swresources.DeploymentName(syntheticsWorkerTestNamePrefix, syntheticsWorkerTestLocationID)},
 		&appsv1.Deployment{}))).To(BeTrue())
