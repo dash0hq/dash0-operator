@@ -130,7 +130,8 @@ An instance with browser checks differs from an HTTP-only instance in these ways
 On OpenShift (`operator.openShift.enabled=true`), the chart creates the SecurityContextConstraints
 `<prefix>-synthetics-worker`. It is `restricted-v2` plus exactly the three capabilities above, and the chart grants it
 to the shared ServiceAccount only. The operator pins pods with browser checks to it with the
-`openshift.io/required-scc` annotation. HTTP-only instances keep using `restricted-v2`.
+`openshift.io/required-scc` annotation. OpenShift may admit HTTP-only instances with this SCC as well, since they
+share the ServiceAccount; they request no capabilities and run with none.
 
 Browser checks are not supported on GKE Autopilot. The Helm installation fails if
 `operator.syntheticsWorker.browserChecks.enabled` and `operator.gke.autopilot.enabled` are both `true`.
