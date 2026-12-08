@@ -2137,10 +2137,10 @@ operator:
 
     # All other settings in operator.syntheticsWorker will be ignored if operator.syntheticsWorker.enabled is false.
     #
-    # The synthetics-worker also needs to be enabled on the Dash0OperatorConfiguration resource
-    # (spec.syntheticsWorker.enabled, defaults to true) and configured with a private location ID and an
-    # authorization token there, since those are per-cluster settings that can be changed at runtime without a Helm
-    # re-install.
+    # The synthetics-worker also needs at least one instance (a private location ID and an authorization token) in
+    # spec.syntheticsWorker.instances of the Dash0OperatorConfiguration resource. If the operator configuration resource
+    # is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty), the instances are
+    # provided via operator.syntheticsWorker.instances; otherwise they are configured directly on the resource.
     #
     # If the operator is installed with syntheticsWorker.enabled=true, and the flag is later flipped to false via
     # helm upgrade, the operator will not remove the synthetics-worker deployment, nor its service account, from the
@@ -2161,3 +2161,27 @@ operator:
     # be scheduled with the specified priority class. See
     # https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/.
     # priorityClassName:
+
+    # The synthetics-worker instances, one per Dash0 private location. They are written to
+    # spec.syntheticsWorker.instances of the operator configuration resource that the operator manager creates and
+    # updates from the Helm values. This requires the operator configuration resource to be managed via Helm
+    # (operator.dash0Export.enabled is true or operator.exports is not empty); the Helm installation fails if
+    # instances are provided otherwise, and also if operator.syntheticsWorker.enabled is true, the operator
+    # configuration resource is managed via Helm and no instance is provided. Changes are applied via helm upgrade
+    # without restarting the operator manager.
+    #
+    # Each instance has the same fields as an entry of spec.syntheticsWorker.instances:
+    # - locationId (required): the ID of the Dash0 private location this instance executes checks for. It must be
+    #   unique within the list and match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ (at most 40 characters).
+    # - authorization (required): the Dash0 authorization token for this instance. Use secretRef, which references a
+    #   Kubernetes secret in the operator's namespace. A literal token is also accepted, but it ends up in plain text in
+    #   a ConfigMap and in the operator configuration resource.
+    # - replicas (optional, defaults to 1), resources, nodeAffinity and tolerations (optional).
+    #
+    # instances:
+    #   - locationId: my-cluster-location
+    #     authorization:
+    #       secretRef:
+    #         name: dash0-synthetics-worker-token
+    #         key: token
+    #     replicas: 1

@@ -2545,3 +2545,95 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "Error: operator.collectors.filelogOffsetHostPath must be an absolute path without \"..\" segments, but was /var/lib/../offsets."
+
+  - it: should render the synthetics-worker instances if the operator configuration resource is managed via Helm
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          secretRef:
+            name: dash0-authorization-secret
+            key: token
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          instances:
+            - locationId: install-local
+              authorization:
+                secretRef:
+                  name: dash0-synthetics-worker-token
+                  key: token
+              replicas: 2
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: |-
+            .*
+            syntheticsWorkerInstances:
+              - authorization:
+                  secretRef:
+                    key: token
+                    name: dash0-synthetics-worker-token
+                locationId: install-local
+                replicas: 2
+
+  - it: should not render the synthetics-worker instances if the synthetics-worker is disabled
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          token: token
+        syntheticsWorker:
+          enabled: false
+          instances:
+            - locationId: install-local
+              authorization:
+                token: token
+    asserts:
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: syntheticsWorkerInstances
+
+  - it: should fail if the synthetics-worker is enabled without instances and the operator configuration resource is managed via Helm
+    set:
+      operator:
+        exports:
+          - http:
+              endpoint: https://otlp.example.com
+              encoding: proto
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.enabled is set to true and the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty), but operator.syntheticsWorker.instances is empty. Please configure at least one instance (locationId and authorization) in operator.syntheticsWorker.instances."
+
+  - it: should allow the synthetics-worker without instances if the operator configuration resource is not managed via Helm
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+    asserts:
+      - notFailedTemplate: {}
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: syntheticsWorkerInstances
+
+  - it: should fail if synthetics-worker instances are provided but the operator configuration resource is not managed via Helm
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          instances:
+            - locationId: install-local
+              authorization:
+                secretRef:
+                  name: dash0-synthetics-worker-token
+                  key: token
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.instances is only used when the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty). Please configure the instances in spec.syntheticsWorker.instances of your Dash0OperatorConfiguration resource instead, and remove operator.syntheticsWorker.instances."
