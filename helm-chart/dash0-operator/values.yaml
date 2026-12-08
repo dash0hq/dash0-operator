@@ -15,6 +15,9 @@ global:
     # operator.*Image.repository overrides the global registry. Setting a repository explicitly to its default
     # "ghcr.io/..." value cannot be told apart from leaving it unset, so it cannot be used to keep a single image on
     # ghcr.io when the global registry is set.
+    # This setting cannot be used on GKE Autopilot: the workload allowlists for the Dash0 workloads only accept the
+    # default ghcr.io image repositories, so the chart fails to render if both global.image.registry and
+    # operator.gke.autopilot.enabled are set.
     # Leaving this unset keeps the repositories as configured.
     registry:
 
