@@ -10,7 +10,9 @@ name: Push the community catalog submission branch
 # * operatorhub: the catalog of operatorhub.io, fork dash0hq/community-operators-operatorhub of
 #   k8s-operatorhub/community-operators.
 # The commit adds operators/dash0-operator/<version>, prepared by "make olm-community-bundle" from the release bundle
-# image. A person opens the pull request against the upstream repository from the compare link in the job summary.
+# image. A person opens the pull request against the upstream repository from the link that the workflow posts to the
+# Slack channel given by SLACK_CHANNEL_ID. The job summary has the link as well. If the submission fails before the
+# branch has been pushed, the workflow posts a failure message to that channel instead.
 #
 # ci.yaml invokes this workflow (workflow_call) once per catalog for every release tag after the bundle image has been
 # pushed. Release candidates are skipped, and so are all releases until the first submission (which adds
@@ -62,6 +64,12 @@ on:
       COMMUNITY_OPERATORS_SYNC_APP_PRIVATE_KEY:
         description: Private key of the GitHub App that pushes to the forks dash0hq/community-operators-prod and dash0hq/community-operators-operatorhub.
         required: true
+      SLACK_BOT_TOKEN:
+        description: Token of the Slack bot that posts the link for opening the pull request or the failure message.
+        required: true
+      SLACK_CHANNEL_ID:
+        description: Id of the Slack channel that receives the link for opening the pull request or the failure message.
+        required: true
 
 jobs:
   push-community-operator-branch:
@@ -79,6 +87,11 @@ jobs:
       FORK_DIR: community-operators-fork
 
     steps:
+      # Unconditional and first: the Slack notification on failure is a local action.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
       - name: determine the version
         id: version
         env:
@@ -147,11 +160,6 @@ jobs:
             echo "branch=$branch"
             echo "submit=true"
           } >> "$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: ${{ steps.submit.outputs.submit == 'true' }}
-        with:
-          persist-credentials: false
 
       - name: determine the signer
         id: signer
@@ -258,6 +266,7 @@ jobs:
             "HEAD:refs/heads/$BRANCH"
 
       - name: write the job summary
+        id: summary
         if: ${{ steps.push.outcome == 'success' }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -270,3 +279,26 @@ jobs:
             echo "The branch \`$BRANCH\` has been pushed to [$FORK_REPOSITORY](https://github.com/$FORK_REPOSITORY)."
             echo "[Open the pull request]($compare_url) against \`$UPSTREAM_REPOSITORY\` and follow its pipeline."
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "compare_url=$compare_url" >> "$GITHUB_OUTPUT"
+
+      - name: send the pull request link to Slack
+        if: ${{ steps.push.outcome == 'success' }}
+        uses: ./.github/actions/slack-notification
+        with:
+          status: success
+          subject: Community catalog submission branch ${{ inputs.version || github.ref_name }} (${{ inputs.catalog }})
+          botToken: ${{ secrets.SLACK_BOT_TOKEN }}
+          channelId: ${{ secrets.SLACK_CHANNEL_ID }}
+          extraContext: |
+            :point_right: <${{ steps.summary.outputs.compare_url }}|Open the pull request against ${{ env.UPSTREAM_REPOSITORY }}>
+
+      # cancelled() covers a job that exceeds timeout-minutes, for which failure() is false. A failure after the push is
+      # not reported: the branch has been pushed, and the job summary has the link for opening the pull request.
+      - name: send Slack notification on failure
+        if: ${{ (failure() || cancelled()) && steps.push.outcome != 'success' }}
+        uses: ./.github/actions/slack-notification
+        with:
+          status: failure
+          subject: Community catalog submission branch ${{ inputs.version || github.ref_name }} (${{ inputs.catalog }})
+          botToken: ${{ secrets.SLACK_BOT_TOKEN }}
+          channelId: ${{ secrets.SLACK_CHANNEL_ID }}

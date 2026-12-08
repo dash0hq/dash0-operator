@@ -780,8 +780,10 @@ and [Troubleshooting](https://k8s-operatorhub.github.io/community-operators/trou
 
 For every release tag, CI pushes a branch with the submission to the forks `dash0hq/community-operators-prod` and
 `dash0hq/community-operators-operatorhub` (workflow `.github/workflows/push-community-operator-branch.yaml`), as soon
-as the first submission to the catalog has been merged. A person opens the pull requests from the compare links in the
-job summaries.
+as the first submission to the catalog has been merged. The workflow posts the links for opening the pull requests to
+the Slack channel that also receives the results of the end-to-end tests (secret `SLACK_CHANNEL_ID`), and the job
+summaries have them as well. If a submission fails before its branch has been pushed, the workflow posts a failure
+message to that channel instead.
 
 ## Testing with Kyverno
 

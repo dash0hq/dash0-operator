@@ -517,8 +517,8 @@ jobs:
 
   # After the bundle image of a release has been pushed, pushes the branch that submits the release to the community
   # catalog to its fork in dash0hq, for the OpenShift community catalog (dash0hq/community-operators-prod) and for
-  # operatorhub.io (dash0hq/community-operators-operatorhub). A person opens the pull requests from the compare links in
-  # the job summaries.
+  # operatorhub.io (dash0hq/community-operators-operatorhub). A person opens the pull requests from the links that the
+  # workflow posts to Slack, which are in the job summaries as well.
   push_community_operator_branch:
     name: Push Community Catalog Submission Branch (${{ matrix.catalog }})
     needs:
@@ -535,6 +535,8 @@ jobs:
       catalog: ${{ matrix.catalog }}
     secrets:
       COMMUNITY_OPERATORS_SYNC_APP_PRIVATE_KEY: ${{ secrets.COMMUNITY_OPERATORS_SYNC_APP_PRIVATE_KEY }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
 
   e2e_tests:
     name: End-to-end Tests
