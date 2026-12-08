@@ -196,6 +196,8 @@ Here is a list of configuration options for this resource:
   The structure is identical to the
   [transform configuration of a monitoring resource](#monitoringresource.spec.transform), see there for the list of
   available settings.
+  For how this setting differs from the transformation rules configured in Dash0, see
+  [`spec.transform` of the monitoring resource](#monitoringresource.spec.transform).
   In contrast to the transformations of a monitoring resource, which only apply to the telemetry collected in the
   namespace of that monitoring resource, these transformations apply to all telemetry collected in the cluster.
   That includes telemetry which is not associated with a namespace, like node metrics or cluster-level metrics.
@@ -686,6 +688,19 @@ The Dash0 monitoring resource supports additional configuration settings:
 * <a href="#monitoringresource.spec.transform"><span id="monitoringresource.spec.transform">**`spec.transform`**</span></a>:
   An optional custom transformation configuration that will be applied to the collected telemetry before sending it to
   the configured telemetry backend.
+  This setting is separate from the
+  [transformation rules](https://www.dash0.com/docs/dash0/telemetry/signal-control/transform/about-signal-transformation)
+  that you configure in Dash0:
+    * `spec.transform` runs the OpenTelemetry transform processor in the operator's collectors. It applies only to
+      telemetry from this cluster.
+    * Transformation rules apply to all telemetry of a dataset, whatever its source. You create them in the Dash0 UI,
+      through the API, or with a
+      [`Dash0TelemetryTransformationRule` resource](managing-dash0-resources.md#managing-telemetry-transformation-rules).
+      Dash0 applies them after ingestion. With [SignalControl Edge](signal-control-edge.md#transformation-rules), the
+      cluster applies them before telemetry leaves it.
+
+  When you use both, `spec.transform` runs first, so the transformation rules see its result.
+
   Transformations for a specific telemetry signal (e.g. traces, metrics, logs, profiles) are lists of
   [OTTL](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/ottl/README.md) statements.
   All telemetry for the respective signal will be routed through all transformation statements.
