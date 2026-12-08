@@ -1143,9 +1143,9 @@ Status:
 
 The CRD and reconciler do not require an in-cluster SignalControl deployment.
 
-Create a rule in a namespace that already has a `Dash0Monitoring` resource. The operator uses the Dash0 API connections
-in that monitoring resource's `spec.dash0Api`, or falls back to those in the operator configuration's
-[`spec.dash0Api`](configuration.md#operatorconfigurationresource.spec.dash0Api[]).
+Create a rule in a namespace that already has a `Dash0Monitoring` resource. The operator creates the rule in the dataset
+of the Dash0 API connection that applies to that namespace, see
+[Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 The namespace selects the API configuration. It does not restrict which telemetry the rule transforms in the target
 dataset. Use `spec.conditions` to restrict matching telemetry when needed.
 
