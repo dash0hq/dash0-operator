@@ -88,7 +88,6 @@ var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalTo
 	})
 })
 
-// roundTripSignalToMetrics converts the resource to the API client's definition and serializes that to a map.
 func roundTripSignalToMetrics(resource *dash0v1alpha1.Dash0SignalToMetrics) map[string]any {
 	unstructuredResource, err := structToMap(resource)
 	Expect(err).ToNot(HaveOccurred())

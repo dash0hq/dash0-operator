@@ -99,7 +99,6 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 	})
 })
 
-// roundTripTimeSeriesAggregation converts the resource to the API client's definition and serializes that to a map.
 func roundTripTimeSeriesAggregation(resource *dash0v1alpha1.Dash0TimeSeriesAggregation) map[string]any {
 	unstructuredResource, err := structToMap(resource)
 	Expect(err).ToNot(HaveOccurred())
