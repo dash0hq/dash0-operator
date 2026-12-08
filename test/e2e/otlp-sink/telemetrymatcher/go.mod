@@ -7,7 +7,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	go.opentelemetry.io/collector/pdata v1.72.0
 	go.opentelemetry.io/collector/pdata/pprofile v0.166.0
-	go.opentelemetry.io/otel v1.47.0
+	go.opentelemetry.io/otel v1.48.0
 )
 
 require (
