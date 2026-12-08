@@ -625,6 +625,28 @@ E2E_KUBECTX=$kubectx_for_your_test_cluster \
   make all-auxiliary-images push-all-auxiliary-images test-e2e
 ```
 
+## Triggering CI Checks via Pull Request Comments
+
+The end-to-end tests and the GKE Autopilot WorkloadAllowlist check do not run automatically for pull requests.
+A comment on a pull request that starts with one of the following commands triggers them:
+
+* `/run-e2e`: Runs the end-to-end tests on a kind cluster.
+* `/run-e2e-then-review`: Runs the end-to-end tests, and marks the pull request as ready for review if they pass.
+* `/run-e2e-then-merge`: Runs the end-to-end tests, and enables auto-merge if they pass.
+  This is refused for draft pull requests, and when the head of the pull request has moved since the tests started.
+* `/run-allowlist-check`: Deploys the Helm chart and the images built from the branch to a GKE Autopilot cluster, to
+  check whether the change requires updating the GKE Autopilot WorkloadAllowlists.
+
+`/run-e2e`, `/run-e2e-then-review` and `/run-e2e-then-merge` accept a Ginkgo focus on the same line to run a subset
+of the tests, for example `/run-e2e operator upgrade`.
+The focus is a case-insensitive regular expression, and a focus that matches no test fails the run.
+
+Only users with write access to the repository can trigger the checks.
+The commands only work for pull requests from branches of this repository, not for pull requests from forks.
+Every comment starts a separate run of the end-to-end tests, a newer comment does not cancel a running one.
+The GKE Autopilot WorkloadAllowlist check uses a shared cluster, so only one check runs at a time.
+A check that is triggered while another one is already waiting replaces the waiting one, which then posts no result.
+
 ## Migration Strategy When Updating Instrumentation Values
 
 When a new release of the operator changes the instrumentation values (new or changed environment variables, new labels,
