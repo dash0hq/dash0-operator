@@ -386,14 +386,15 @@ The following Helm values control the resource settings, all nested under the to
 | `collectors.signalControlCollectorConfigurationReloaderContainerResources` | SignalControl collector configuration reloader | `memory: 12Mi` | `memory: 26Mi` |
 | `targetAllocator.containerResources` | target-allocator container | `cpu: 200m`, `memory: 128Mi` | `cpu: 200m`, `memory: 500Mi` |
 | `agent0Connector.containerResources` | agent0-connector container | `memory: 64Mi` | `memory: 256Mi` |
-| `ebpfProfiler.containerResources` | eBPF profiler container | `cpu: 100m`, `memory: 128Mi` | `memory: 512Mi` |
+| `ebpfProfiler.containerResources` | eBPF profiler container | `cpu: 100m`, `memory: 256Mi`; 96Mi more with [OOM profiling](profiling.md#out-of-memory-profiles) | `memory: 640Mi`; 96Mi more with OOM profiling |
 | `debuginfoProxy.containerResources` | debuginfo proxy container | `cpu: 10m`, `memory: 32Mi` | `memory: 128Mi` |
 
 For every container above except the operator manager, `gomemlimit` is left empty by default and the operator derives it
 from the container's memory limit (about 80%, or about 60% for the agent0-connector, which also runs `kubectl` as a
-child process). For the three collector containers it additionally derives the internal `memory_limiter` thresholds,
-keeping `GOMEMLIMIT < memory_limiter soft limit < memory_limiter hard limit < memory limit`; keep their memory limit at
-or above the `500Mi` default to leave enough off-heap headroom. Set `gomemlimit` explicitly only to override the derived
+child process, and for the eBPF profiler, whose eBPF maps take kernel memory outside the Go heap). For the three
+collector containers it additionally derives the internal `memory_limiter` thresholds, keeping
+`GOMEMLIMIT < memory_limiter soft limit < memory_limiter hard limit < memory limit`; keep their memory limit at or above
+the `500Mi` default to leave enough off-heap headroom. Set `gomemlimit` explicitly only to override the derived
 value; for a collector it must stay below the derived soft limit, or the operator logs a warning.
 
 The SignalControl collector only exists when SignalControl Edge is enabled. Unlike the other two collectors it

@@ -148,7 +148,7 @@ func (c Config) profiler(
 		args = append(args, "--debuginfo-upload-disable")
 	}
 	resources := settings.EbpfProfilerContainerResources
-	goMemLimit := resources.EffectiveGoMemLimitPercent(util.GoMemLimitDefaultPercent)
+	goMemLimit := resources.EffectiveGoMemLimitPercent(util.EbpfProfilerGoMemLimitPercent)
 	if oomProfiling {
 		resources = withOOMProfilingOverhead(resources)
 	}

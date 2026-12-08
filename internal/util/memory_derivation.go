@@ -35,6 +35,10 @@ const (
 	// Agent0ConnectorGoMemLimitPercent is lower than the default because the agent0-connector also runs kubectl as a
 	// child process, whose memory counts towards the container limit but is not governed by GOMEMLIMIT.
 	Agent0ConnectorGoMemLimitPercent = 60
+	// EbpfProfilerGoMemLimitPercent is lower than the default because the eBPF maps of the profiler are kernel memory
+	// that counts towards the container limit but is not governed by GOMEMLIMIT, about 150 MiB at the default map
+	// size.
+	EbpfProfilerGoMemLimitPercent = 60
 	// goMemLimitMinHeadroomMiB is the minimum absolute memory left below the limit (limit - GOMEMLIMIT); it covers the
 	// parts of RSS that GOMEMLIMIT does not account for (the binary's own mappings, delayed return-to-OS).
 	goMemLimitMinHeadroomMiB = 8

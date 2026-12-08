@@ -2017,9 +2017,10 @@ operator:
       limits:
         memory: 640Mi
       # The GOMEMLIMIT environment variable value for the profiler container. Leaving this empty is recommended; the
-      # operator then derives it from containerResources.limits.memory (about 80%). Set a value only to override it.
-      # Valid units differ from Kubernetes resource settings, use MiB or GiB (see
-      # https://pkg.go.dev/runtime#hdr-Environment_Variables).
+      # operator then derives it from containerResources.limits.memory. It is derived at about 60%, lower than the ~80%
+      # for other containers, because the profiler's eBPF maps are kernel memory that counts towards the container's
+      # memory limit but is not governed by GOMEMLIMIT. Set a value only to override it. Valid units differ from
+      # Kubernetes resource settings, use MiB or GiB (see https://pkg.go.dev/runtime#hdr-Environment_Variables).
       gomemlimit: ""
       requests:
         cpu: 100m

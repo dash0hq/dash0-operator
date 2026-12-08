@@ -98,6 +98,16 @@ they are set, and derives `GOMEMLIMIT` from the configured limit without this ad
 resources (a request of 256Mi and a limit of 640Mi, which become 352Mi and 736Mi) and to resources you configure via
 `operator.ebpfProfiler.containerResources` or `spec.components.ebpfProfiler.containerResources`.
 
+An out-of-memory kill of the agent itself is only reported on nodes with cgroup v1, on cgroup v2 with Kubernetes before
+1.28, or on cgroup v2 with Kubernetes 1.32 or later and the kubelet setting `singleProcessOOMKill: true`. Otherwise the
+kubelet sets `memory.oom.group` on the profiler container, and the kernel ends the parent process together with the
+agent. Profiles of other Go processes that the out-of-memory killer ends are reported either way.
+
+The profiler's eBPF maps are kernel memory outside the Go heap, also without out-of-memory profiles, so the operator
+derives `GOMEMLIMIT` for the profiler at about 60% of the memory limit, instead of the 80% it uses for most other
+containers. The size of these maps doubles with each increment of `mapScaleFactor`; when you raise it, raise the memory
+limit of the profiler as well.
+
 ### Node-local delivery
 
 The profiler sends all its OTLP signals to the shared gRPC receiver on port 4317 of the collector DaemonSet instance

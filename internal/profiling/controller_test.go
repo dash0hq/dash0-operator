@@ -715,6 +715,7 @@ func TestProfilerAddsOOMProfilingMemoryOverhead(t *testing.T) {
 	withoutOOMProfiling := profilerContainer()
 	require.Equal(t, "256Mi", withoutOOMProfiling.Resources.Requests.Memory().String())
 	require.Equal(t, "640Mi", withoutOOMProfiling.Resources.Limits.Memory().String())
+	require.Equal(t, "384MiB", goMemLimit(withoutOOMProfiling), "60% of the configured limit")
 
 	configuration.Spec.Profiling.EbpfProfiler.EnableOOMProfiling = ptr.To(true)
 	reconcile(t, r, configuration)
