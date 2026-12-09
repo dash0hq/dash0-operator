@@ -15,12 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 )
 
-const (
-	collectedLogsBaseDir = "test-resources/e2e/logs"
-)
-
 var (
-	collectionIssueLog = "_collection-issues.log"
+	// collectedLogsBaseDir is relative to the root of the repository, E2E_LOGS_DIR overrides it.
+	collectedLogsBaseDir = "test-resources/e2e/logs"
+	collectionIssueLog   = "_collection-issues.log"
 )
 
 func createDirAndDeleteOldCollectedLogs() {

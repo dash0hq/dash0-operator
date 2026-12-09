@@ -528,6 +528,13 @@ In general, the end-to-end tests can be run via `make test-e2e`.
 The make target `test-e2e` assumes that all required images have been built beforehand and are available in the target
 Kubernetes cluster (the one associated with the kubectl context determined by `E2E_KUBECTX`).
 
+In CI, the end-to-end tests run in three shards in parallel, each shard against its own kind cluster, all clusters on the same runner (see `test-resources/bin/e2e-shards.sh`).
+A run with a focus (for example `/run-e2e operator upgrade`) uses a single cluster instead.
+The shards are defined by the Ginkgo labels `e2e-shard-1`, `e2e-shard-2` and `e2e-shard-3` on the containers in `test/e2e/e2e_test.go`.
+Tests without a shard label on any of their containers run in the third shard.
+`GINKGO_LABEL_FILTER` runs only the tests that match a Ginkgo label filter, for example `make test-e2e GINKGO_LABEL_FILTER=e2e-shard-1` runs the tests of the first shard.
+The label filters of the other shards are defined in `test-resources/bin/e2e-shards.sh`.
+
 The tests can also be run with images from any registry, like this:
 ```
 IMAGE_REPOSITORY_PREFIX=ghcr.io/dash0hq/ \
@@ -556,6 +563,9 @@ When an end-to-end test case fails, the test suite automatically collects pod de
 from the Kubernetes cluster at the time of the failure.
 The collected data can be found in `test-resources/e2e/logs`.
 It is often helpful to understand why the test case has failed.
+`E2E_LOGS_DIR` sets a different directory for the collected data, relative to the root of the repository.
+The test suite deletes this directory when it starts.
+In CI, each shard writes its collected data to `test-resources/e2e/logs/shard-<n>`, and its complete output to `test-resources/e2e/logs/shard-output`.
 In addition, the data that the OpenTelemetry collectors emitted during the test suite can be reviewed in a couple of
 places:
 - While the test suite is running: Via the logs of the `otlp-sink` pod's `otelcol` container (the collector

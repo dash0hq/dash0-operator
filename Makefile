@@ -124,6 +124,12 @@ TELEMETRY_MATCHER_IMAGE_TAG ?= $(TEST_IMAGE_TAG)
 ENVTEST_K8S_VERSION = 1.34.1
 
 GINKGO_FOCUS ?=
+# Only used by test-e2e: a Ginkgo label filter, the path of a JSON report to write, and the suite to run, which is either
+# a directory or a suite that has been compiled beforehand with `ginkgo build` (e.g. e2e.test). Both paths are relative
+# to test/e2e.
+GINKGO_LABEL_FILTER ?=
+GINKGO_JSON_REPORT ?=
+GINKGO_SUITE ?= .
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -253,15 +259,15 @@ build-all-push-all-test-e2e: all-images push-all-images test-e2e ## Builds and p
 # would be used when simply running `ginkgo -v test/e2e`. An alternative would be to invoke ginkgo via go test, that
 # is, `go test ./test/e2e/ -v -ginkgo.v`, but that would require us to manage go test's timeout (via the -timeout
 # flag), and ginkgo's own timeout.
-# --fail-on-empty makes a GINKGO_FOCUS that matches no spec fail the run instead of passing silently, (?i) makes the
-# focus case-insensitive.
+# --fail-on-empty makes a GINKGO_FOCUS or GINKGO_LABEL_FILTER that matches no spec fail the run instead of passing
+# silently, (?i) makes the focus case-insensitive.
 .PHONY: test-e2e
 test-e2e: ## Run the end-to-end tests. When testing local code, container images should be built beforehand (or use target build-all-test-e2e).
-ifdef GINKGO_FOCUS
-	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty -focus="(?i)$(GINKGO_FOCUS)" .
-else
-	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty .
-endif
+	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty \
+		$(if $(GINKGO_FOCUS),-focus="(?i)$(GINKGO_FOCUS)") \
+		$(if $(GINKGO_LABEL_FILTER),--label-filter="$(GINKGO_LABEL_FILTER)") \
+		$(if $(GINKGO_JSON_REPORT),--json-report="$(GINKGO_JSON_REPORT)") \
+		$(GINKGO_SUITE)
 
 # Validates every collector configuration the operator can render against the collector binary, which rejects settings
 # the OpenTelemetry collector project has removed or renamed. Requires the operator's custom collector image, build it
