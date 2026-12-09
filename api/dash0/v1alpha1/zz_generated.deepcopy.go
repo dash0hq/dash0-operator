@@ -96,6 +96,11 @@ func (in *Dash0DatasetGenAiRedaction) DeepCopyInto(out *Dash0DatasetGenAiRedacti
 		*out = new(string)
 		**out = **in
 	}
+	if in.ConversationName != nil {
+		in, out := &in.ConversationName, &out.ConversationName
+		*out = new(string)
+		**out = **in
+	}
 	if in.Errors != nil {
 		in, out := &in.Errors, &out.Errors
 		*out = new(string)

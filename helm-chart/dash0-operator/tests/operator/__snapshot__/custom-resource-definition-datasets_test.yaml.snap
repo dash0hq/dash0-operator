@@ -158,6 +158,12 @@ custom resource definition for datasets should match snapshot:
                                     - disabled
                                     - redact
                                   type: string
+                                conversationName:
+                                  description: Redaction of gen_ai.conversation.name. The conversation ID is kept. Dash0 uses disabled when this is omitted.
+                                  enum:
+                                    - disabled
+                                    - redact
+                                  type: string
                                 errors:
                                   description: Redaction of tool-call error messages.
                                   enum:
@@ -209,8 +215,9 @@ custom resource definition for datasets should match snapshot:
                             - 390d
                           type: string
                         metrics:
-                          description: Metrics retention is not selectable and is always 30 days.
+                          description: Metrics retention is not selectable and is always 13 months. Dash0 stores the legacy value 30d as 13M.
                           enum:
+                            - 13M
                             - 30d
                           type: string
                         profiles:
@@ -251,6 +258,13 @@ custom resource definition for datasets should match snapshot:
                 status:
                   description: Dash0DatasetStatus defines the observed state of Dash0Dataset
                   properties:
+                    observedGeneration:
+                      description: |-
+                        ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+                        attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+                        resource.
+                      format: int64
+                      type: integer
                     synchronizationResults:
                       items:
                         description: Dash0DatasetSynchronizationResultPerEndpoint defines the synchronization result per endpoint.

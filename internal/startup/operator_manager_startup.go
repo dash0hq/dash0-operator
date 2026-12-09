@@ -1452,6 +1452,7 @@ func setupDatasetReconciler(
 ) (*controller.DatasetReconciler, error) {
 	datasetReconciler := controller.NewDatasetReconciler(
 		k8sClient,
+		mgr.GetAPIReader(),
 		clusterUid,
 		leaderElectionAwareRunnable,
 		apiClientPool,

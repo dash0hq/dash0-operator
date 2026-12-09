@@ -472,7 +472,7 @@ metadata:
     capabilities: Seamless Upgrades
     categories: Monitoring,Logging & Tracing
     containerImage: ghcr.io/dash0hq/operator-controller:0.0.0
-    createdAt: "2026-12-09T14:16:37Z"
+    createdAt: "2026-12-10T16:04:43Z"
     description: Collect traces, metrics, logs and profiles from your Kubernetes workloads
       and infrastructure with OpenTelemetry and send them to Dash0.
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
@@ -488,6 +488,9 @@ spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
     owned:
+    - kind: Dash0Dataset
+      name: dash0datasets.dash0.com
+      version: v1alpha1
     - description: An eval, an LLM judge that scores a sample of the generative AI
         spans that match its filters.
       displayName: Dash0 Generative AI Evaluation
@@ -1055,6 +1058,30 @@ spec:
           - patch
           - update
         - apiGroups:
+          - dash0.com
+          resources:
+          - dash0datasets
+          verbs:
+          - get
+          - list
+          - patch
+          - update
+          - watch
+        - apiGroups:
+          - dash0.com
+          resources:
+          - dash0datasets/finalizers
+          verbs:
+          - update
+        - apiGroups:
+          - dash0.com
+          resources:
+          - dash0datasets/status
+          verbs:
+          - get
+          - patch
+          - update
+        - apiGroups:
           - operator.dash0.com
           resources:
           - dash0spamfilters
@@ -1573,6 +1600,7 @@ spec:
         - apiGroups:
           - dash0.com
           resources:
+          - dash0datasets
           - dash0generativeaievaluations
           - dash0teams
           verbs:

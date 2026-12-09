@@ -18,7 +18,6 @@ import (
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -40,6 +39,7 @@ type DatasetReconciler struct {
 	pseudoClusterUid      types.UID
 	leaderElectionAware   util.LeaderElectionAware
 	apiClientPool         *ApiClientPool
+	apiReader             client.Reader
 	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
 	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
 	initialSyncMutex      sync.Mutex
@@ -73,6 +73,7 @@ var (
 // responses, which the Dash0 API returns when concurrent writes to one dataset race.
 func NewDatasetReconciler(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	pseudoClusterUid types.UID,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
@@ -82,6 +83,7 @@ func NewDatasetReconciler(
 		pseudoClusterUid:     pseudoClusterUid,
 		leaderElectionAware:  leaderElectionAware,
 		apiClientPool:        apiClientPool,
+		apiReader:            apiReader,
 		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
 		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
 		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
@@ -132,6 +134,14 @@ func (r *DatasetReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConf
 
 func (r *DatasetReconciler) ControllerName() string {
 	return "dash0_dataset_controller"
+}
+
+func (r *DatasetReconciler) Kind() string {
+	return "Dash0Dataset"
+}
+
+func (r *DatasetReconciler) ApiReader() client.Reader {
+	return r.apiReader
 }
 
 func (r *DatasetReconciler) K8sClient() client.Client {
@@ -345,8 +355,9 @@ func (r *DatasetReconciler) Reconcile(
 	unstructuredResource, err := structToMap(datasetResource)
 	if err != nil {
 		logger.Error(err, "cannot serialize the dataset resource")
-		r.WriteSynchronizationResultToSynchronizedResource(
+		writeOwnedResourceStatus(
 			ctx,
+			r,
 			datasetResource,
 			synchronizationResults{},
 			logger,
@@ -528,7 +539,7 @@ func (r *DatasetReconciler) MapResourceToApiCalls(
 			logger.Error(err, "error converting dataset")
 			return NewResourceToRequestsResultSingleItemConversionError(apiConfig, itemName, err.Error())
 		}
-		slug := datasetDefinition.Spec.Slug
+		slug := dash0apiclient.StringValue(datasetDefinition.Spec.Slug)
 		apiClientCall = &ApiClientCall{
 			Method: http.MethodPut,
 			Url:    renderDatasetUrl(apiConfig.Endpoint, slug),
@@ -664,18 +675,22 @@ func renderDatasetUrl(endpoint string, originOrSlug string) string {
 	return fmt.Sprintf("%sapi/datasets/%s", endpoint, url.PathEscape(originOrSlug))
 }
 
-func (r *DatasetReconciler) WriteSynchronizationResultToSynchronizedResource(
-	ctx context.Context,
+func (r *DatasetReconciler) ApplySynchronizationResultToStatus(
 	synchronizedResource client.Object,
+	generation int64,
 	syncResults synchronizationResults,
-	logger logd.Logger,
 ) {
 	dataset := synchronizedResource.(*dash0dashv1alpha1.Dash0Dataset)
 
-	// common result
-	dataset.Status.SynchronizationStatus = syncResults.resourceSyncStatus()
-	dataset.Status.SynchronizedAt = metav1.Time{Time: time.Now()}
-	dataset.Status.ValidationIssues = nil // we do not validate anything for datasets operator-side
+	syncResults.writeCommonStatus(
+		generation,
+		ownedResourceCommonStatus{
+			synchronizationStatus: &dataset.Status.SynchronizationStatus,
+			synchronizedAt:        &dataset.Status.SynchronizedAt,
+			observedGeneration:    &dataset.Status.ObservedGeneration,
+			validationIssues:      &dataset.Status.ValidationIssues,
+		},
+	)
 
 	// result(s) per apiConfig
 	datasetSyncResults := make(
@@ -710,10 +725,6 @@ func (r *DatasetReconciler) WriteSynchronizationResultToSynchronizedResource(
 		datasetSyncResults = append(datasetSyncResults, syncResultPerEndpoint)
 	}
 	dataset.Status.SynchronizationResults = datasetSyncResults
-
-	if err := r.Status().Update(ctx, dataset); err != nil {
-		logger.Error(err, "Failed to update Dash0 dataset status.")
-	}
 }
 
 func (r *DatasetReconciler) CreateReconcileRequestsForRetryableSyncErrors(

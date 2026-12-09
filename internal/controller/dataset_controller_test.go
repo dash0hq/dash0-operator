@@ -94,6 +94,7 @@ var _ = Describe(
 				testStartedAt = time.Now()
 				datasetReconciler = NewDatasetReconciler(
 					k8sClient,
+					k8sClient,
 					types.UID(clusterId),
 					datasetLeaderElectionAware,
 					NewApiClientPool(
@@ -552,7 +553,7 @@ func datasetRequestBodyMatcher(expectedOrigin string) gock.MatchFunc {
 			return false, err
 		}
 		labels := definition.Metadata.Labels
-		return definition.Spec.Slug == datasetSlug &&
+		return dash0apiclient.StringValue(definition.Spec.Slug) == datasetSlug &&
 			definition.Metadata.Name == datasetDisplayName &&
 			labels != nil && labels.Dash0Comorigin != nil && *labels.Dash0Comorigin == expectedOrigin, nil
 	}
@@ -661,6 +662,7 @@ func verifyDatasetSynchronizationStatus(
 				ctx, types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName}, dataset,
 			)).To(Succeed())
 			g.Expect(dataset.Status.SynchronizationStatus).To(Equal(expectedStatus))
+			g.Expect(dataset.Status.ObservedGeneration).To(Equal(dataset.Generation))
 			g.Expect(dataset.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(dataset.Status.SynchronizationResults).To(HaveLen(1))
 			result := dataset.Status.SynchronizationResults[0]

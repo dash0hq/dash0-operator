@@ -161,13 +161,18 @@ type Dash0DatasetCardholderDataRedaction struct {
 	Enabled bool `json:"enabled"`
 }
 
-// Dash0DatasetGenAiRedaction defines the redaction policies for GenAI attributes. Conversation content, tool-call
-// input/output and tool-call error messages are controlled independently.
+// Dash0DatasetGenAiRedaction defines the redaction policies for GenAI attributes. Conversation names, conversation
+// content, tool-call input/output and tool-call error messages are controlled independently.
 type Dash0DatasetGenAiRedaction struct {
 	// Redaction of gen_ai.input.messages, gen_ai.output.messages and gen_ai.system_instructions.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Enum=disabled;redact
 	Conversation *string `json:"conversation,omitempty"`
+
+	// Redaction of gen_ai.conversation.name. The conversation ID is kept. Dash0 uses disabled when this is omitted.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Enum=disabled;redact
+	ConversationName *string `json:"conversationName,omitempty"`
 
 	// Redaction of tool-call error messages.
 	// +kubebuilder:validation:Optional
@@ -218,9 +223,9 @@ type Dash0DatasetRetention struct {
 	// +kubebuilder:validation:Enum="30d";"60d";"90d";"120d";"210d";"390d"
 	WebEvents *string `json:"webEvents,omitempty"`
 
-	// Metrics retention is not selectable and is always 30 days.
+	// Metrics retention is not selectable and is always 13 months. Dash0 stores the legacy value 30d as 13M.
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Enum="30d"
+	// +kubebuilder:validation:Enum="13M";"30d"
 	Metrics *string `json:"metrics,omitempty"`
 
 	// Profile retention is not selectable and is always 30 days.
@@ -231,10 +236,15 @@ type Dash0DatasetRetention struct {
 
 // Dash0DatasetStatus defines the observed state of Dash0Dataset
 type Dash0DatasetStatus struct {
-	SynchronizationStatus  dash0common.Dash0ApiResourceSynchronizationStatus `json:"synchronizationStatus"`
-	SynchronizedAt         metav1.Time                                       `json:"synchronizedAt"`
-	ValidationIssues       []string                                          `json:"validationIssues,omitempty"`
-	SynchronizationResults []Dash0DatasetSynchronizationResultPerEndpoint    `json:"synchronizationResults"`
+	SynchronizationStatus dash0common.Dash0ApiResourceSynchronizationStatus `json:"synchronizationStatus"`
+	SynchronizedAt        metav1.Time                                       `json:"synchronizedAt"`
+	// ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
+	// attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
+	// resource.
+	// +kubebuilder:validation:Optional
+	ObservedGeneration     int64                                          `json:"observedGeneration,omitempty"`
+	ValidationIssues       []string                                       `json:"validationIssues,omitempty"`
+	SynchronizationResults []Dash0DatasetSynchronizationResultPerEndpoint `json:"synchronizationResults"`
 }
 
 // Dash0DatasetSynchronizationResultPerEndpoint defines the synchronization result per endpoint.
