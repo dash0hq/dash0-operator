@@ -15,6 +15,9 @@ global:
     # operator.*Image.repository overrides the global registry. Setting a repository explicitly to its default
     # "ghcr.io/..." value cannot be told apart from leaving it unset, so it cannot be used to keep a single image on
     # ghcr.io when the global registry is set.
+    # This setting cannot be used on GKE Autopilot: the workload allowlists for the Dash0 workloads only accept the
+    # default ghcr.io image repositories, so the chart fails to render if both global.image.registry and
+    # operator.gke.autopilot.enabled are set.
     # Leaving this unset keeps the repositories as configured.
     registry:
 
@@ -2005,18 +2008,26 @@ operator:
     # operator.exports). See docs/profiling.md for details on the modes.
     pidNamespaceTranslationMode:
 
+    # Record the heap profile of a Go process on the node when the kernel's out-of-memory killer ends it. The agent
+    # then runs under a supervising parent process, and both load eBPF maps for this, which need about 80 MiB of
+    # additional memory. The operator adds 96Mi to the memory request and limit in containerResources for this. This
+    # setting only has an effect if the operator configuration resource is created via Helm (operator.dash0Export or
+    # operator.exports). See docs/profiling.md.
+    enableOOMProfiling: false
+
     # Resource settings for the profiler container of the eBPF profiler DaemonSet managed by the operator.
     containerResources:
       limits:
-        memory: 512Mi
+        memory: 640Mi
       # The GOMEMLIMIT environment variable value for the profiler container. Leaving this empty is recommended; the
-      # operator then derives it from containerResources.limits.memory (about 80%). Set a value only to override it.
-      # Valid units differ from Kubernetes resource settings, use MiB or GiB (see
-      # https://pkg.go.dev/runtime#hdr-Environment_Variables).
+      # operator then derives it from containerResources.limits.memory. It is derived at about 60%, lower than the ~80%
+      # for other containers, because the profiler's eBPF maps are kernel memory that counts towards the container's
+      # memory limit but is not governed by GOMEMLIMIT. Set a value only to override it. Valid units differ from
+      # Kubernetes resource settings, use MiB or GiB (see https://pkg.go.dev/runtime#hdr-Environment_Variables).
       gomemlimit: ""
       requests:
         cpu: 100m
-        memory: 128Mi
+        memory: 256Mi
 
     # Additional labels to be set on the eBPF profiler DaemonSet managed by the operator.
     labels: {}

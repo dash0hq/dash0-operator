@@ -333,11 +333,11 @@ var (
 		Agent0ConnectorNodeAffinity: defaultNodeAffinity(),
 		EbpfProfilerContainerResources: ResourceRequirementsWithGoMemLimit{
 			Limits: corev1.ResourceList{
-				corev1.ResourceMemory: resource.MustParse("512Mi"),
+				corev1.ResourceMemory: resource.MustParse("640Mi"),
 			},
 			Requests: corev1.ResourceList{
 				corev1.ResourceCPU:    resource.MustParse("100m"),
-				corev1.ResourceMemory: resource.MustParse("128Mi"),
+				corev1.ResourceMemory: resource.MustParse("256Mi"),
 			},
 		},
 		EbpfProfilerNodeAffinity: defaultNodeAffinity(),

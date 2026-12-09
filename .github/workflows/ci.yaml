@@ -43,7 +43,7 @@ jobs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
     steps:
       - id: skip_check
-        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578
+        uses: fkirc/skip-duplicate-actions@68d9818f695f5790eaca026a4c1531c4985ccc4b
 
   verify:
     name: Build & Test
@@ -69,7 +69,7 @@ jobs:
         run: |
           go version
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           mise_toml: |
             [tools]
@@ -80,7 +80,7 @@ jobs:
         run: |
           shellcheck --version
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: images/instrumentation/test/.nvmrc
           cache: 'npm'
@@ -353,7 +353,7 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           mise_toml: |
             [tools]
@@ -540,8 +540,8 @@ jobs:
 
   # After the bundle image of a release has been pushed, pushes the branch that submits the release to the community
   # catalog to its fork in dash0hq, for the OpenShift community catalog (dash0hq/community-operators-prod) and for
-  # operatorhub.io (dash0hq/community-operators-operatorhub). A person opens the pull requests from the compare links in
-  # the job summaries.
+  # operatorhub.io (dash0hq/community-operators-operatorhub). A person opens the pull requests from the links that the
+  # workflow posts to Slack, which are in the job summaries as well.
   push_community_operator_branch:
     name: Push Community Catalog Submission Branch (${{ matrix.catalog }})
     needs:
@@ -558,6 +558,8 @@ jobs:
       catalog: ${{ matrix.catalog }}
     secrets:
       COMMUNITY_OPERATORS_SYNC_APP_PRIVATE_KEY: ${{ secrets.COMMUNITY_OPERATORS_SYNC_APP_PRIVATE_KEY }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
 
   e2e_tests:
     name: End-to-end Tests

@@ -55,12 +55,11 @@ func installNginxIngressController(cleanupSteps *neccessaryCleanupSteps) {
 	By("waiting for ingress-nginx")
 	Expect(runAndIgnoreOutput(exec.Command(
 		"kubectl",
-		"wait",
+		"rollout",
+		"status",
 		"--namespace",
 		ingressNginxNamespace,
-		"--for=condition=ready",
-		"pod",
-		"--selector=app.kubernetes.io/component=controller",
+		"deployment/ingress-nginx-controller",
 		"--timeout=90s",
 	))).To(Succeed())
 

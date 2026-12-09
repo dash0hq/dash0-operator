@@ -142,6 +142,35 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --operator-configuration-ebpf-profiler-pid-namespace-translation-mode=auto
 
+  - it: should pass the OOM profiling setting for a Helm-managed operator configuration
+    set:
+      operator.ebpfProfilerEnabled: true
+      operator.ebpfProfiler.enableOOMProfiling: true
+      operator.exports:
+        - grpc:
+            endpoint: collector.example.com:4317
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --operator-configuration-ebpf-profiler-enable-oom-profiling=true
+
+  - it: should not enable OOM profiling by default
+    set:
+      operator.ebpfProfilerEnabled: true
+      operator.exports:
+        - grpc:
+            endpoint: collector.example.com:4317
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --operator-configuration-ebpf-profiler-enable-oom-profiling=true
+
   - it: should reject an invalid PID namespace translation mode
     set:
       operator.ebpfProfilerEnabled: true

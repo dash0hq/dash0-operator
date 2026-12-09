@@ -5,6 +5,9 @@
 {{- if and .Values.operator.ebpfProfilerEnabled (eq (toString .Values.operator.profilingEnabled) "false") }}
 {{- fail "Error: operator.ebpfProfilerEnabled cannot be combined with operator.profilingEnabled=false. Set operator.profilingEnabled to true or leave it unset." }}
 {{- end }}
+{{- if and (include "dash0-operator.globalImageRegistry" .) .Values.operator.gke.autopilot.enabled }}
+{{- fail "Error: global.image.registry cannot be combined with operator.gke.autopilot.enabled=true. Remove global.image.registry when installing the operator on GKE Autopilot." }}
+{{- end }}
 
 ---
 apiVersion: apps/v1
@@ -128,6 +131,9 @@ spec:
 {{- fail (printf "Error: operator.ebpfProfiler.pidNamespaceTranslationMode must be one of \"none\", \"auto\", \"exact\" or \"recursive\", but was %q." .) -}}
 {{- end }}
         - --operator-configuration-ebpf-profiler-pid-namespace-translation-mode={{ . }}
+{{- end }}
+{{- if .Values.operator.ebpfProfiler.enableOOMProfiling }}
+        - --operator-configuration-ebpf-profiler-enable-oom-profiling=true
 {{- end }}
 {{- end }}
 {{- if .Values.operator.clusterName }}

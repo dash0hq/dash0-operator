@@ -13,8 +13,7 @@ This guide covers the installation of the Dash0 operator Helm chart in detail.
 ## Prerequisites
 
 * [Kubernetes](https://kubernetes.io/) 1.25.16 or later.
-* [Helm](https://helm.sh) 3.14 or later, please refer to [Helm's documentation](https://helm.sh/docs/) for more information
-  on installing Helm.
+* [Helm](https://helm.sh) 3.14 or later, please refer to [Helm's documentation](https://helm.sh/docs/) for more information on installing Helm.
 
 To use the operator, you will need provide two configuration values:
 
@@ -24,8 +23,7 @@ To use the operator, you will need provide two configuration values:
   The correct gRPC endpoint can be copied from https://app.dash0.com/goto/settings/endpoints?endpoint_type=otlp_grpc.
   Note that the correct endpoint value will always start with `ingress.` and end in `dash0.com:4317`.
   Including a protocol prefix (e.g. `https://`) is optional.
-* Either **`token`** or **`secretRef`**: Exactly one of these two properties needs to be provided when installing the
-  operator.
+* Either **`token`** or **`secretRef`**: Exactly one of these two properties needs to be provided when installing the operator.
     * **`token`**: This is the Dash0 authorization token of your organization.
       The authorization token for your Dash0 organization can be copied from https://app.dash0.com/settings/auth-tokens.
       The prefix `Bearer ` must not be included in the value.
@@ -61,25 +59,20 @@ helm install \
   dash0-operator/dash0-operator
 ```
 
-You can consult the chart's
-[values.yaml](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/values.yaml) file for a
-complete list of available configuration settings.
+You can consult the chart's [values.yaml](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/values.yaml) file for a complete list of available configuration settings.
 
-See [Recommended Settings for Production Use](#recommended-settings-for-production-use) for settings you might want to
-double-check after the initial installation.
+See [Recommended Settings for Production Use](#recommended-settings-for-production-use) for settings you might want to double-check after the initial installation.
 
 ## Recommended Settings for Production Use
 
 The basic installation shown in the previous section provides a quick start to get the Dash0 operator up and running.
 
 For **production use**, we strongly recommend tweaking a couple of settings:
-* Use a Kubernetes secret for the Dash0 auth token, see
-  [Installation with Secret Reference](#installation-with-secret-reference).
+* Use a Kubernetes secret for the Dash0 auth token, see [Installation with Secret Reference](#installation-with-secret-reference).
 * Provide a [filelog offset volume](advanced-configuration.md#providing-a-filelog-offset-volume).
   By default, file offsets for log collection are stored in a config map in the operator's namespace.
   For production use, it is highly recommended to provide a persistent volume instead.
-* Review the resource requests and limits for the operator's workloads and adjust them to your cluster, see
-  [Tuning Resource Requests and Limits](advanced-configuration.md#tuning-resource-requests-and-limits).
+* Review the resource requests and limits for the operator's workloads and adjust them to your cluster, see [Tuning Resource Requests and Limits](advanced-configuration.md#tuning-resource-requests-and-limits).
   The defaults are a reasonable baseline, but may not be optimal for every cluster.
 
 ## Installation with Secret Reference
@@ -101,8 +94,7 @@ helm install \
   dash0-operator/dash0-operator
 ```
 
-See [Using a Kubernetes Secret](configuration.md#using-a-kubernetes-secret-for-the-dash0-authorization-token)
-for more information on using a Kubernetes secrets with the Dash0 operator.
+See [Using a Kubernetes Secret](configuration.md#using-a-kubernetes-secret-for-the-dash0-authorization-token) for more information on using a Kubernetes secrets with the Dash0 operator.
 
 ## Installation without Backend Configuration
 
@@ -117,18 +109,14 @@ helm install \
   dash0-operator/dash0-operator
 ```
 
-However, you will need to create a Dash0 operator configuration resource later that provides the backend connection
-settings.
-That is, providing `--set operator.dash0Export.enabled=true` and the other backend-related settings when running
-`helm install` is simply a shortcut to deploy the Dash0 operator configuration resource automatically at startup.
+However, you will need to create a Dash0 operator configuration resource later that provides the backend connection settings.
+That is, providing `--set operator.dash0Export.enabled=true` and the other backend-related settings when running `helm install` is simply a shortcut to deploy the Dash0 operator configuration resource automatically at startup.
 
 On its own, the operator will only collect Kubernetes metrics.
 To actually have the operator properly monitor your workloads, two more things need to be set up:
 
-1. A [Dash0 backend connection](configuration.md#configuring-the-dash0-backend-connection) has to be configured (unless you did that
-   already with the Helm values `operator.dash0Export.*` or `operator.exports`), and
-2. Monitoring namespaces and their workloads to collect logs, traces and metrics has to be
-   [enabled per namespace](configuration.md#enable-dash0-monitoring-for-a-namespace), or configure namespace auto-monitoring.
+1. A [Dash0 backend connection](configuration.md#configuring-the-dash0-backend-connection) has to be configured (unless you did that already with the Helm values `operator.dash0Export.*` or `operator.exports`), and
+2. Monitoring namespaces and their workloads to collect logs, traces and metrics has to be [enabled per namespace](configuration.md#enable-dash0-monitoring-for-a-namespace), or configure namespace auto-monitoring.
 
 Both steps are described in [Configuration](configuration.md).
 

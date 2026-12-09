@@ -25,6 +25,15 @@ thereby catching simple syntax, formatting or unit test issues before pushing ch
 Using this facility is optional, all checks will be run in CI anyway, the intent of the pre-push hooks is simply to
 reduce the turnaround time.
 
+## Markdown Formatting
+
+Markdown files in this repository have one sentence per line: every sentence starts on a new line, and a sentence is never broken across lines.
+This keeps diffs of documentation changes readable.
+`make markdown-lint` (part of `make lint`) checks the formatting with [rumdl](https://github.com/rvben/rumdl), configured in `.rumdl.toml`.
+To reflow markdown files, run `test-resources/bin/markdown-reflow.sh <file>...`, or `make markdown-reflow` for all files.
+Both download the pinned rumdl version to `bin/` automatically.
+Files in the `exclude` list of `.rumdl.toml` have not been converted yet and are neither checked nor reflowed.
+
 ## Setting Up a Kind Cluster for Local Testing
 
 Note: When using Docker Desktop with its integrated Kubernetes support via `kubeadm`, you can skip this section.
@@ -780,8 +789,10 @@ and [Troubleshooting](https://k8s-operatorhub.github.io/community-operators/trou
 
 For every release tag, CI pushes a branch with the submission to the forks `dash0hq/community-operators-prod` and
 `dash0hq/community-operators-operatorhub` (workflow `.github/workflows/push-community-operator-branch.yaml`), as soon
-as the first submission to the catalog has been merged. A person opens the pull requests from the compare links in the
-job summaries.
+as the first submission to the catalog has been merged. The workflow posts the links for opening the pull requests to
+the Slack channel that also receives the results of the end-to-end tests (secret `SLACK_CHANNEL_ID`), and the job
+summaries have them as well. If a submission fails before its branch has been pushed, the workflow posts a failure
+message to that channel instead.
 
 ## Testing with Kyverno
 

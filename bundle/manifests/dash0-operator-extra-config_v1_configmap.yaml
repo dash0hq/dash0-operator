@@ -225,10 +225,10 @@ data:
     ebpfProfilerContainerResources:
       gomemlimit: ""
       limits:
-        memory: 512Mi
+        memory: 640Mi
       requests:
         cpu: 100m
-        memory: 128Mi
+        memory: 256Mi
     ebpfProfilerTolerations:
       []
     ebpfProfilerNodeAffinity:

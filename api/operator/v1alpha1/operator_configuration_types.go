@@ -498,6 +498,12 @@ type EbpfProfiler struct {
 	// +kubebuilder:default=false
 	EnableErrorFrames *bool `json:"enableErrorFrames,omitempty"`
 
+	// Records heap profiles of Go processes ended by the OOM killer.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=false
+	EnableOOMProfiling *bool `json:"enableOOMProfiling,omitempty"`
+
 	// Scaling factor for eBPF map sizes. Each increment doubles the map size. Defaults to 0.
 	//
 	// +kubebuilder:validation:Optional

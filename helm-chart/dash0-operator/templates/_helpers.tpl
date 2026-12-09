@@ -312,6 +312,15 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 {{- end }}
 
 {{/*
+Returns global.image.registry with trailing slashes removed, or an empty string if it is not set.
+*/}}
+{{- define "dash0-operator.globalImageRegistry" -}}
+{{- with ((.Values.global).image).registry -}}
+{{- regexReplaceAll "/+$" (toString .) "" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 Renders a container image reference from the repository and the tag or digest.
 When global.image.registry is set, a repository that starts with the default registry "ghcr.io" has that prefix
 replaced by the global registry. Trailing slashes of the global registry are ignored, so "mirror.example.com/ghcr" and
@@ -319,10 +328,7 @@ replaced by the global registry. Trailing slashes of the global registry are ign
 */}}
 {{- define "dash0-operator.imageRef" -}}
 {{- $repository := .image.repository -}}
-{{- $globalRegistry := "" -}}
-{{- with .context.Values.global -}}{{- with .image -}}{{- with .registry -}}
-{{- $globalRegistry = regexReplaceAll "/+$" (toString .) "" -}}
-{{- end -}}{{- end -}}{{- end -}}
+{{- $globalRegistry := include "dash0-operator.globalImageRegistry" .context -}}
 {{- if and $globalRegistry (or (eq $repository "ghcr.io") (hasPrefix "ghcr.io/" $repository)) -}}
 {{- $repository = printf "%s%s" $globalRegistry (trimPrefix "ghcr.io" $repository) -}}
 {{- end -}}

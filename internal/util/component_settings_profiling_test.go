@@ -128,7 +128,7 @@ var _ = Describe("profiling component settings", func() {
 			}
 			Expect(check().Conflicts).To(BeEmpty())
 		},
-		Entry("eBPF profiler", true, "ebpfProfiler", "512Mi", "128Mi", "100m"),
+		Entry("eBPF profiler", true, "ebpfProfiler", "640Mi", "256Mi", "100m"),
 		Entry("debug information proxy", false, "debuginfoProxy", "128Mi", "32Mi", "10m"),
 	)
 

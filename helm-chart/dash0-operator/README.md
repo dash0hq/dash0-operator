@@ -1,19 +1,16 @@
 # Dash0 Operator Helm Chart
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/dash0-operator)](https://artifacthub.io/packages/search?repo=dash0-operator)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/dash0-operator)](https://artifacthub.io/packages/search?repo=dash0-operator)
 
 This repository contains the [Helm](https://helm.sh/) chart for the Dash0 operator.
 
-There is no faster or easier way to monitor your Kubernetes cluster and workloads than using the Dash0 operator for
-Kubernetes.
+There is no faster or easier way to monitor your Kubernetes cluster and workloads than using the Dash0 operator for Kubernetes.
 It is built on open standards and tailored for the optimal user experience.
 Simply install the operator into your cluster to get OpenTelemetry data flowing from your Kubernetes workloads to Dash0.
 
 ## Description
 
-The Dash0 operator for Kubernetes installs an OpenTelemetry collector into your cluster that sends data to your Dash0
-ingress endpoint, with authentication already configured out of the box.
+The Dash0 operator for Kubernetes installs an OpenTelemetry collector into your cluster that sends data to your Dash0 ingress endpoint, with authentication already configured out of the box.
 It also gathers OpenTelemetry data from applications deployed to the cluster, including traces, logs and metrics.
 
 ## Supported Runtimes
@@ -33,12 +30,10 @@ Metrics and log collection are independent of the runtime of workloads.
 ### Prerequisites
 
 * [Kubernetes](https://kubernetes.io/) 1.25.16 or later.
-* [Helm](https://helm.sh) 3.14 or later, please refer to [Helm's documentation](https://helm.sh/docs/) for more information
-  on installing Helm.
+* [Helm](https://helm.sh) 3.14 or later, please refer to [Helm's documentation](https://helm.sh/docs/) for more information on installing Helm.
 
 You will need:
-* **`endpoint`**: The OTLP/gRPC endpoint of your Dash0 organization (from
-  https://app.dash0.com/goto/settings/endpoints?endpoint_type=otlp_grpc)
+* **`endpoint`**: The OTLP/gRPC endpoint of your Dash0 organization (from https://app.dash0.com/goto/settings/endpoints?endpoint_type=otlp_grpc)
 * **`token`** or **`secretRef`**: Your Dash0 authorization token (from https://app.dash0.com/settings/auth-tokens)
 
 ### Installation
@@ -74,11 +69,13 @@ After installation:
 1. **Configure the Dash0 backend connection** (if not done via Helm) - see [Configuration](docs/configuration.md)
 2. **Enable monitoring for namespaces** - see [Enable Dash0 Monitoring for a Namespace](docs/configuration.md#enable-dash0-monitoring-for-a-namespace)
 
-The operator will automatically instrument workloads in monitored namespaces. Learn more in **[Auto-Instrumentation](docs/auto-instrumentation.md)**.
+The operator will automatically instrument workloads in monitored namespaces.
+Learn more in **[Auto-Instrumentation](docs/auto-instrumentation.md)**.
 
 ## Documentation
 
-This README provides a quick overview. Detailed documentation is organized by topic:
+This README provides a quick overview.
+Detailed documentation is organized by topic:
 
 ### Core Documentation
 
@@ -93,7 +90,7 @@ This README provides a quick overview. Detailed documentation is organized by to
 * **[Managing Dash0 Resources](docs/managing-dash0-resources.md)** - Managing dashboards, check rules, synthetic checks, views, notification channels, spam filters, evals, signal-to-metrics, and teams via infrastructure-as-code
 * **[Advanced Configuration](docs/advanced-configuration.md)** - webhook certificates, cert-manager, node affinity, tolerations, sysctls, SELinux options, and filelog offset volumes
 * **[Platform Specific](docs/platform-specific.md)** - Notes for AWS EKS, GKE Autopilot, OpenShift, SELinux-enforcing clusters, Azure AKS, Docker Desktop, Minikube, Apple Silicon, and compatibility with OPA and Kyverno
-* **[SignalControl Edge](docs/signal-control-edge.md)** - How to configure Signal Control, which offers in-cluster tail-sampling, RED metrics, signal-to-metrics, and spam filters to reduce egress costs, as well as log enrichment and cardholder data redaction.
+* **[SignalControl Edge](docs/signal-control-edge.md)** - How to configure Signal Control, which offers in-cluster tail-sampling, RED metrics, signal-to-metrics, and spam filters to reduce egress costs, as well as transformation rules, log enrichment and cardholder data redaction.
 * **[Synthetics Worker](docs/synthetics-worker.md)** - How to run Dash0 synthetic checks against private locations from inside your own cluster.
 * **[Agent0 Kubernetes Integration](docs/agent0-integration.md)** - Letting Agent0, Dash0's observability and SRE assistant, run read-only `kubectl` commands in your cluster, and the security mechanisms around it
 

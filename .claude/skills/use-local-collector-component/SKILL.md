@@ -11,11 +11,13 @@ Invoke with:
 /use-local-collector-component --cleanup kubeletstatsreceiver
 ```
 
-If $ARGUMENTS starts with `--cleanup`, extract the component name (the part after `--cleanup `) and perform the cleanup steps below. Otherwise perform the setup steps below.
+If $ARGUMENTS starts with `--cleanup`, extract the component name (the part after `--cleanup `) and perform the cleanup steps below.
+Otherwise perform the setup steps below.
 
 ## Setup
 
-* Find out which repository contains the component $ARGUMENTS. It is either from https://github.com/open-telemetry/opentelemetry-collector-contrib or https://github.com/open-telemetry/opentelemetry-collector.
+* Find out which repository contains the component $ARGUMENTS.
+  It is either from https://github.com/open-telemetry/opentelemetry-collector-contrib or https://github.com/open-telemetry/opentelemetry-collector.
   The components are found in one of the following directories in one of these two repositories:
     - `connector`
     - `exporter`
@@ -32,8 +34,7 @@ If $ARGUMENTS starts with `--cleanup`, extract the component name (the part afte
   ```
   COPY opentelemetry-collector-contrib/receiver/kubeletstatsreceiver opentelemetry-collector-contrib/receiver/kubeletstatsreceiver
   ```
-* Add a "replaces" section to the end of images/collector/src/builder/config.yaml, with one directive to replace the
-  published component with the locally built component.
+* Add a "replaces" section to the end of images/collector/src/builder/config.yaml, with one directive to replace the published component with the locally built component.
   Example:
   ```
   replaces:
@@ -44,7 +45,8 @@ If $ARGUMENTS starts with `--cleanup`, extract the component name (the part afte
 
 * Find out which repository contains the component (same logic as in setup).
 * Delete the cloned repository directory from images/collector (e.g. images/collector/opentelemetry-collector-contrib or images/collector/opentelemetry-collector).
-  Only delete it if it exists. If it does not exist, skip this step without error.
+  Only delete it if it exists.
+  If it does not exist, skip this step without error.
 * Remove the COPY instruction for the component from the "builder" stage of images/collector/Dockerfile.
   Only remove the specific COPY line for this component, leaving all other COPY instructions intact.
   If no such COPY instruction exists, skip this step without error.

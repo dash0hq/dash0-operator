@@ -116,11 +116,9 @@ install_nginx_ingress() {
     kubectl apply -k test-resources/nginx
     echo
     echo "waiting for ingress-nginx..."
-    kubectl wait \
+    kubectl rollout status \
       --namespace ingress-nginx \
-      --for=condition=ready \
-      pod \
-      --selector=app.kubernetes.io/component=controller \
+      deployment/ingress-nginx-controller \
       --timeout=90s
   else
     echo ingress-nginx is already running
