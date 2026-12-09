@@ -9,10 +9,14 @@ enable = ["MD013"]
 # The check takes a few milliseconds for the whole repository, a cache directory in the working tree is not worth it.
 cache = false
 
-# Files that have not been converted to one sentence per line yet. They are neither checked nor reflowed, not even when
-# they are passed to rumdl explicitly. Remove a file from this list when reformatting it.
+# Files that are neither checked nor reflowed, not even when they are passed to rumdl explicitly.
 # The patterns need the ./ prefix, without it a pattern like README.md would match files of that name in every directory.
 exclude = [
+  # The issue templates stay excluded permanently: GitHub renders every line break in an issue body, so a reflow would
+  # join each label with the placeholder text below it.
+  "./.github/ISSUE_TEMPLATE/bug_report.md",
+  "./.github/ISSUE_TEMPLATE/feature_request.md",
+  # Files that have not been converted to one sentence per line yet. Remove a file from this list when reformatting it.
   "./.claude/skills/dependency-update-impact-check/SKILL.md",
   "./.claude/skills/dependency-update-impact-check/base-images-and-toolchain.md",
   "./.claude/skills/dependency-update-impact-check/collector.md",
@@ -20,8 +24,6 @@ exclude = [
   "./.claude/skills/dependency-update-impact-check/instrumentation.md",
   "./.claude/skills/kubectl-parsing-drift-check/SKILL.md",
   "./.claude/skills/use-local-collector-component/SKILL.md",
-  "./.github/ISSUE_TEMPLATE/bug_report.md",
-  "./.github/ISSUE_TEMPLATE/feature_request.md",
   "./CLAUDE.md",
   "./CONTRIBUTING.md",
   "./README.md",
@@ -48,6 +50,8 @@ exclude = [
   "./images/target-allocator/README.md",
   "./images/volumeownership/README.md",
   "./olm/docs/installation.md",
+  "./olm/docs/openshift-community-catalog.md",
+  "./olm/docs/operatorhub-io-catalog.md",
   "./test-resources/many-k8s-entities/README.md",
   "./test/e2e/decision-maker-mock/README.md",
 ]
