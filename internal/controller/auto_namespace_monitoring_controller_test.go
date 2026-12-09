@@ -47,7 +47,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 			autoNamespaceMonitoringReconciler = &AutoNamespaceMonitoringReconciler{
 				Client:           k8sClient,
 				manager:          mgr,
-				namespaceWatcher: NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true),
+				namespaceWatcher: NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true, true),
 			}
 		})
 
@@ -180,7 +180,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 		})
 
 		BeforeEach(func() {
-			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true)
+			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true, true)
 		})
 
 		AfterEach(func() {
@@ -385,7 +385,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 		})
 
 		It("ignores a pre-delete hook job that has been created before the operator", func() {
-			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Now().Add(time.Hour), true)
+			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Now().Add(time.Hour), true, true)
 			createOperatorConfigurationResourceWithAutoMonitorNamespaces(ctx, new(true), "", nil)
 			preDeleteHookJob := createPreDeleteHookJob(ctx)
 			defer deletePreDeleteHookJob(ctx, preDeleteHookJob)
@@ -415,6 +415,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				OperatorNamespace,
 				time.Time{},
 				true,
+				true,
 			)
 
 			triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
@@ -433,6 +434,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				OperatorNamespace,
 				time.Time{},
 				true,
+				true,
 			)
 
 			triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
@@ -450,6 +452,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithObjects(unavailableOperatorConfiguration).Build(),
 				OperatorNamespace,
 				time.Time{},
+				true,
 				true,
 			)
 
@@ -594,6 +597,99 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 			Expect(*monitoringResource.Spec.PrometheusScraping.Enabled).To(BeFalse())
 		})
 
+		Describe("when telemetry collection is disabled", func() {
+			templateWithTelemetryRelatedSettings := func() *dash0v1alpha1.MonitoringTemplate {
+				return &dash0v1alpha1.MonitoringTemplate{
+					Spec: dash0v1beta1.Dash0MonitoringSpec{
+						InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+							Mode: dash0common.InstrumentWorkloadsModeAll,
+						},
+						LogCollection:              dash0common.LogCollection{Enabled: new(true)},
+						EventCollection:            dash0common.EventCollection{Enabled: new(true)},
+						KubernetesObjectCollection: dash0common.KubernetesObjectCollection{Enabled: new(true)},
+						PrometheusScraping:         dash0common.PrometheusScraping{Enabled: new(true)},
+						Filter: &dash0common.Filter{
+							Traces: &dash0common.TraceFilter{
+								SpanFilter: []string{"span filter"},
+							},
+						},
+						Transform: &dash0common.Transform{
+							Traces: []json.RawMessage{
+								[]byte(`"truncate_all(span.attributes, 1024)"`),
+							},
+						},
+					},
+				}
+			}
+
+			disableTelemetryCollection := func(operatorConfiguration *dash0v1alpha1.Dash0OperatorConfiguration) {
+				operatorConfiguration.Spec.TelemetryCollection.Enabled = new(false)
+				Expect(k8sClient.Update(ctx, operatorConfiguration)).To(Succeed())
+			}
+
+			verifyTelemetryRelatedSettingsAreTurnedOff := func() {
+				monitoringResources := listMonitoringResources(ctx, Default, testAutoNamespace1)
+				Expect(monitoringResources).To(HaveLen(1))
+				spec := monitoringResources[0].Spec
+				Expect(spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeNone))
+				Expect(*spec.LogCollection.Enabled).To(BeFalse())
+				Expect(*spec.EventCollection.Enabled).To(BeFalse())
+				Expect(*spec.KubernetesObjectCollection.Enabled).To(BeFalse())
+				Expect(*spec.PrometheusScraping.Enabled).To(BeFalse())
+				Expect(spec.Filter).To(BeNil())
+				Expect(spec.Transform).To(BeNil())
+			}
+
+			It("creates the auto-monitoring resource with telemetry-related settings turned off when telemetry "+
+				"collection is disabled in the operator configuration resource", func() {
+				operatorConfiguration := createOperatorConfigurationResourceWithAutoMonitorNamespaces(
+					ctx,
+					new(true),
+					"",
+					templateWithTelemetryRelatedSettings(),
+				)
+				disableTelemetryCollection(operatorConfiguration)
+
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+
+				verifyTelemetryRelatedSettingsAreTurnedOff()
+			})
+
+			It("creates the auto-monitoring resource with telemetry-related settings turned off when telemetry "+
+				"collection is disabled via Helm", func() {
+				createOperatorConfigurationResourceWithAutoMonitorNamespaces(
+					ctx,
+					new(true),
+					"",
+					templateWithTelemetryRelatedSettings(),
+				)
+				namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, false, false)
+
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+
+				verifyTelemetryRelatedSettingsAreTurnedOff()
+			})
+
+			It("turns off the telemetry-related settings of an existing auto-monitoring resource", func() {
+				operatorConfiguration := createOperatorConfigurationResourceWithAutoMonitorNamespaces(
+					ctx,
+					new(true),
+					"",
+					templateWithTelemetryRelatedSettings(),
+				)
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+				monitoringResources := listMonitoringResources(ctx, Default, testAutoNamespace1)
+				Expect(monitoringResources).To(HaveLen(1))
+				Expect(*monitoringResources[0].Spec.LogCollection.Enabled).To(BeTrue())
+				Expect(monitoringResources[0].Spec.Filter).ToNot(BeNil())
+
+				disableTelemetryCollection(operatorConfiguration)
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+
+				verifyTelemetryRelatedSettingsAreTurnedOff()
+			})
+		})
+
 		Describe("when workload instrumentation is disabled", func() {
 			templateWithModeAll := func() *dash0v1alpha1.MonitoringTemplate {
 				return &dash0v1alpha1.MonitoringTemplate{
@@ -607,7 +703,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 
 			It("creates the auto-monitoring resource with instrumentWorkloads.mode=none", func() {
 				createOperatorConfigurationResourceWithAutoMonitorNamespaces(ctx, new(true), "", templateWithModeAll())
-				namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, false)
+				namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true, false)
 				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
 
 				monitoringResources := listMonitoringResources(ctx, Default, testAutoNamespace1)
@@ -624,7 +720,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				Expect(monitoringResources[0].Spec.InstrumentWorkloads.Mode).To(
 					Equal(dash0common.InstrumentWorkloadsModeAll))
 
-				namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, false)
+				namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true, false)
 				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
 
 				monitoringResources = listMonitoringResources(ctx, Default, testAutoNamespace1)
@@ -687,6 +783,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 						k8sClient,
 						OperatorNamespace,
 						time.Time{},
+						true,
 						false,
 					),
 				}
@@ -752,7 +849,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 		})
 
 		BeforeEach(func() {
-			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true)
+			namespaceWatcher = NewNamespaceWatcher(k8sClient, k8sClient, OperatorNamespace, time.Time{}, true, true)
 			autoNamespaceMonitoringReconciler = &AutoNamespaceMonitoringReconciler{
 				Client:           k8sClient,
 				manager:          mgr,

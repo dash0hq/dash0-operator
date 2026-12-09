@@ -684,10 +684,11 @@ func convertValuesToResource(
 		filter = nil
 		transform = nil
 		if monitoringTemplate != nil {
-			// Workloads are never instrumented while telemetry collection is disabled, and the operator configuration
-			// validation webhook rejects a monitoring template with a mode other than none.
+			// The operator configuration validation webhook rejects a monitoring template with settings that collect
+			// telemetry while telemetry collection is disabled. The Helm chart rejects them as well, this is only a
+			// safeguard.
 			monitoringTemplate = monitoringTemplate.DeepCopy()
-			monitoringTemplate.Spec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone
+			util.DisableTelemetryRelatedMonitoringSettings(&monitoringTemplate.Spec)
 		}
 		operatorConfigurationValues.KubernetesInfrastructureMetricsCollectionEnabled = false
 		operatorConfigurationValues.KubernetesObjectCollectionEnabled = false
@@ -697,7 +698,6 @@ func convertValuesToResource(
 		operatorConfigurationValues.PrometheusCrdSupportEnabled = false
 		operatorConfigurationValues.ProfilingEnabled = false
 		operatorConfigurationValues.EbpfProfilerEnabled = false
-		operatorConfigurationValues.AutoMonitorNamespacesEnabled = false
 	}
 
 	spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{

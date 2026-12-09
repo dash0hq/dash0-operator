@@ -3750,6 +3750,85 @@ spec:
 			})
 		})
 
+		Describe("with operator.telemetryCollectionEnabled=false and automatic namespace monitoring via Helm values", func() {
+			const autoMonitoredNamespace = "e2e-test-ns-iac-auto-monitoring"
+
+			BeforeAll(func() {
+				installDash0ApiMock()
+			})
+
+			AfterAll(func() {
+				removePersesDashboardResource(autoMonitoredNamespace, persesDashboardV1Alpha2)
+				undeployOperator(operatorNamespace)
+				uninstallDash0ApiMock()
+				By("removing the test namespace")
+				_ = runAndIgnoreOutput(
+					exec.Command("kubectl", "delete", "ns", autoMonitoredNamespace, "--ignore-not-found"))
+			})
+
+			It("should create monitoring resources without telemetry collection and synchronize Dash0 resources", func() {
+				recreateNamespaceWithLabel(
+					autoMonitoredNamespace,
+					map[string]string{"dash0.com/e2e-iac-auto-opt-in": "\"true\""},
+				)
+
+				By("deploying the Dash0 operator with telemetryCollectionEnabled=false and automatic namespace monitoring")
+				Expect(deployOperator(
+					operatorNamespace,
+					operatorHelmChart,
+					operatorHelmChartUrl,
+					"",
+					&images,
+					&startup.OperatorConfigurationValues{
+						Endpoint:                   defaultEndpoint,
+						ApiEndpoint:                dash0ApiMockServiceBaseUrl,
+						Token:                      defaultToken,
+						TelemetryCollectionEnabled: false,
+					},
+					map[string]string{
+						"operator.autoMonitorNamespaces.enabled":       "true",
+						"operator.autoMonitorNamespaces.labelSelector": "dash0.com/e2e-iac-auto-opt-in==true",
+					},
+				)).To(Succeed())
+
+				waitForAutoOperatorConfigurationResourceToBecomeAvailable()
+				waitForMonitoringResourceToBecomeAvailable(autoMonitoredNamespace, util.MonitoringAutoResourceDefaultName)
+
+				By("verifying that the automatically created monitoring resource has telemetry collection turned off")
+				output, err := run(exec.Command(
+					"kubectl",
+					"get",
+					"--namespace",
+					autoMonitoredNamespace,
+					fmt.Sprintf("dash0monitorings.operator.dash0.com/%s", util.MonitoringAutoResourceDefaultName),
+					"-o",
+					"jsonpath={.spec.instrumentWorkloads.mode} {.spec.logCollection.enabled} "+
+						"{.spec.eventCollection.enabled} {.spec.prometheusScraping.enabled}",
+				))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(output).To(Equal("none false false false"))
+
+				deployPersesDashboardResource(autoMonitoredNamespace, persesDashboardV1Alpha2)
+				routeRegex := fmt.Sprintf(
+					"/api/dashboards/dash0-operator_.*_default_%s_%s\\?dataset=default",
+					autoMonitoredNamespace,
+					persesDashboardName(persesDashboardV1Alpha2),
+				)
+				By("verifying the dashboard has been synchronized to the Dash0 API via PUT")
+				req := fetchCapturedApiRequest(routeRegex, 0)
+				Expect(req.Method).To(Equal("PUT"))
+				Expect(req.Body).ToNot(BeNil())
+				Expect(*req.Body).To(ContainSubstring("This is a test dashboard."))
+				verifyApiSyncRequest(req)
+
+				By("validating that the OpenTelemetry collectors do not exist")
+				Consistently(func(g Gomega) {
+					verifyCollectorDaemonSetIsNotPresent(g)
+					verifyCollectorDeploymentIsNotPresent(g)
+				}, 10*time.Second, pollingInterval).Should(Succeed())
+			})
+		})
+
 		Describe("with operator.instrumentation.enabled=false via Helm values", func() {
 
 			BeforeAll(func() {

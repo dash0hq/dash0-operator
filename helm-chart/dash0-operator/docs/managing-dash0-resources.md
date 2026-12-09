@@ -1585,3 +1585,12 @@ The recommended resolution is to uninstall the operator from the cluster entirel
 
 If `operator.signalControl.enabled=true` is set as well, the operator runs in
 [SCE-only mode](signal-control-edge.md#sce-only-mode) and deploys the SignalControl collector and the Edge Proxy.
+
+Dash0 resources are only synchronized in namespaces that have a Dash0Monitoring resource.
+Instead of deploying a Dash0Monitoring resource to each namespace, you can let the operator create them with
+[automatic namespace monitoring](configuration.md#automatic-namespace-monitoring), by setting
+`operator.autoMonitorNamespaces.enabled=true`.
+With telemetry collection disabled, the automatically created Dash0Monitoring resources have workload instrumentation,
+log collection, event collection and Prometheus scraping turned off.
+For automatic namespace monitoring, the operator needs permissions to list and watch namespaces cluster-wide, and to
+list jobs in its own namespace; the Helm chart grants them regardless of `operator.telemetryCollectionEnabled`.

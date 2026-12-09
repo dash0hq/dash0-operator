@@ -2578,21 +2578,21 @@ func startDash0Controllers(
 	}
 	setupLog.Info("The monitoring resource reconciler has been started.")
 
-	var autoNamespaceMonitoringReconciler *controller.AutoNamespaceMonitoringReconciler
-	if cliArgs.telemetryCollectionEnabled {
-		setupLog.Info("Creating the auto-namespace-monitoring reconciler.")
-		autoNamespaceMonitoringReconciler = controller.NewAutoNamespaceMonitoringReconciler(
-			k8sClient,
-			envVars.operatorNamespace,
-			operatorDeploymentSelfReference.CreationTimestamp.Time,
-			cliArgs.instrumentationEnabled,
-		)
-		setupLog.Info("Starting the auto-namespace-monitoring reconciler.")
-		if err := autoNamespaceMonitoringReconciler.SetupWithManager(mgr); err != nil {
-			return fmt.Errorf("unable to set up the auto-namespace-monitoring reconciler: %w", err)
-		}
-		setupLog.Info("The auto-namespace-monitoring reconciler has been started.")
+	setupLog.Info("Creating the auto-namespace-monitoring reconciler.")
+	autoNamespaceMonitoringReconciler := controller.NewAutoNamespaceMonitoringReconciler(
+		k8sClient,
+		envVars.operatorNamespace,
+		operatorDeploymentSelfReference.CreationTimestamp.Time,
+		cliArgs.telemetryCollectionEnabled,
+		cliArgs.instrumentationEnabled,
+	)
+	setupLog.Info("Starting the auto-namespace-monitoring reconciler.")
+	if err := autoNamespaceMonitoringReconciler.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to set up the auto-namespace-monitoring reconciler: %w", err)
+	}
+	setupLog.Info("The auto-namespace-monitoring reconciler has been started.")
 
+	if cliArgs.telemetryCollectionEnabled {
 		if err := setupInstrumentationWebhook(
 			mgr,
 			k8sClient,
@@ -2635,9 +2635,7 @@ func startDash0Controllers(
 		persesDashboardCrdReconciler,
 		prometheusRuleCrdReconciler,
 		&controller.ApiSyncMetrics{},
-	}
-	if autoNamespaceMonitoringReconciler != nil {
-		selfMonitoringClients = append(selfMonitoringClients, autoNamespaceMonitoringReconciler)
+		autoNamespaceMonitoringReconciler,
 	}
 	if samplingRuleReconciler != nil {
 		selfMonitoringClients = append(selfMonitoringClients, samplingRuleReconciler)

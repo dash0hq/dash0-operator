@@ -21,6 +21,7 @@ import (
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
+	"github.com/dash0hq/dash0-operator/internal/util/pointers"
 )
 
 var (
@@ -268,9 +269,12 @@ func (h *OperatorConfigurationMutatingWebhookHandler) setMonitoringTemplateDefau
 		spec.MonitoringTemplate = new(dash0v1alpha1.MonitoringTemplate{})
 		patchRequired = true
 	}
+	// Settings that collect telemetry default to off while telemetry collection is disabled; the monitoring validation
+	// webhook would reject the monitoring resources created from the template otherwise.
+	telemetryCollectionEnabled := pointers.ReadBoolPointerWithDefault(spec.TelemetryCollection.Enabled, true)
 	monitoringTemplateSpec := &spec.MonitoringTemplate.Spec
 	if monitoringTemplateSpec.InstrumentWorkloads.Mode == "" {
-		if h.instrumentationEnabledViaHelm {
+		if h.instrumentationEnabledViaHelm && telemetryCollectionEnabled {
 			monitoringTemplateSpec.InstrumentWorkloads.Mode = monitoringTemplateDefaults.InstrumentWorkloads.Mode
 		} else {
 			monitoringTemplateSpec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone
@@ -282,15 +286,18 @@ func (h *OperatorConfigurationMutatingWebhookHandler) setMonitoringTemplateDefau
 		patchRequired = true
 	}
 	if monitoringTemplateSpec.LogCollection.Enabled == nil {
-		monitoringTemplateSpec.LogCollection.Enabled = monitoringTemplateDefaults.LogCollection.Enabled
+		monitoringTemplateSpec.LogCollection.Enabled =
+			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.LogCollection.Enabled)
 		patchRequired = true
 	}
 	if monitoringTemplateSpec.EventCollection.Enabled == nil {
-		monitoringTemplateSpec.EventCollection.Enabled = monitoringTemplateDefaults.EventCollection.Enabled
+		monitoringTemplateSpec.EventCollection.Enabled =
+			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.EventCollection.Enabled)
 		patchRequired = true
 	}
 	if monitoringTemplateSpec.PrometheusScraping.Enabled == nil {
-		monitoringTemplateSpec.PrometheusScraping.Enabled = monitoringTemplateDefaults.PrometheusScraping.Enabled
+		monitoringTemplateSpec.PrometheusScraping.Enabled =
+			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.PrometheusScraping.Enabled)
 		patchRequired = true
 	}
 	return patchRequired

@@ -42,11 +42,12 @@ import (
 // namespaces.
 type AutoNamespaceMonitoringReconciler struct {
 	client.Client
-	manager                       ctrl.Manager
-	operatorNamespace             string
-	operatorCreatedAt             time.Time
-	instrumentationEnabledViaHelm bool
-	namespaceWatcher              *NamespaceWatcher
+	manager                           ctrl.Manager
+	operatorNamespace                 string
+	operatorCreatedAt                 time.Time
+	telemetryCollectionEnabledViaHelm bool
+	instrumentationEnabledViaHelm     bool
+	namespaceWatcher                  *NamespaceWatcher
 }
 
 var (
@@ -55,19 +56,22 @@ var (
 )
 
 // NewAutoNamespaceMonitoringReconciler creates an AutoNamespaceMonitoringReconciler. operatorCreatedAt is the creation
-// timestamp of the operator manager deployment, and instrumentationEnabledViaHelm reflects the Helm value
+// timestamp of the operator manager deployment, telemetryCollectionEnabledViaHelm reflects the Helm value
+// operator.telemetryCollectionEnabled, and instrumentationEnabledViaHelm reflects the Helm value
 // operator.instrumentation.enabled, see NewNamespaceWatcher.
 func NewAutoNamespaceMonitoringReconciler(
 	k8sClient client.Client,
 	operatorNamespace string,
 	operatorCreatedAt time.Time,
+	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
 ) *AutoNamespaceMonitoringReconciler {
 	return &AutoNamespaceMonitoringReconciler{
-		Client:                        k8sClient,
-		operatorNamespace:             operatorNamespace,
-		operatorCreatedAt:             operatorCreatedAt,
-		instrumentationEnabledViaHelm: instrumentationEnabledViaHelm,
+		Client:                            k8sClient,
+		operatorNamespace:                 operatorNamespace,
+		operatorCreatedAt:                 operatorCreatedAt,
+		telemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
+		instrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
 	}
 }
 
@@ -78,6 +82,7 @@ func (r *AutoNamespaceMonitoringReconciler) SetupWithManager(mgr ctrl.Manager) e
 		mgr.GetAPIReader(),
 		r.operatorNamespace,
 		r.operatorCreatedAt,
+		r.telemetryCollectionEnabledViaHelm,
 		r.instrumentationEnabledViaHelm,
 	)
 	return ctrl.NewControllerManagedBy(mgr).
@@ -199,7 +204,7 @@ func (r *AutoNamespaceMonitoringReconciler) ensureNamespaceWatchIsActiveWithCorr
 	if monitoringTemplateHasChanged && operatorConfigurationResource.Spec.MonitoringTemplate != nil {
 		r.updateAllAutoMonitoringResourcesWithNewTemplate(
 			ctx,
-			*operatorConfigurationResource.Spec.MonitoringTemplate,
+			r.namespaceWatcher.effectiveMonitoringTemplate(&operatorConfigurationResource.Spec),
 			currentLabelSelector,
 			logger,
 		)
@@ -546,32 +551,36 @@ func (r *AutoNamespaceMonitoringReconciler) updateOperatorConfigurationStatus(
 
 type NamespaceWatcher struct {
 	client.Client
-	apiReader                     client.Reader
-	operatorNamespace             string
-	operatorCreatedAt             time.Time
-	instrumentationEnabledViaHelm bool
-	controllerStopFunctionLock    sync.Mutex
-	controllerStopFunction        *context.CancelFunc
+	apiReader                         client.Reader
+	operatorNamespace                 string
+	operatorCreatedAt                 time.Time
+	telemetryCollectionEnabledViaHelm bool
+	instrumentationEnabledViaHelm     bool
+	controllerStopFunctionLock        sync.Mutex
+	controllerStopFunction            *context.CancelFunc
 }
 
 // NewNamespaceWatcher creates a NamespaceWatcher. The apiReader must read from the API server, not from the informer
 // cache, so that a just-created pre-delete hook job and the deletion of the operator configuration resource are seen.
 // Hook jobs created before operatorCreatedAt are ignored. See isOperatorBeingUninstalled. If
-// instrumentationEnabledViaHelm is false, automatically created monitoring resources get
-// instrumentWorkloads.mode=none, regardless of the mode in the monitoring template.
+// telemetryCollectionEnabledViaHelm is false, or the operator configuration resource has telemetry collection disabled,
+// automatically created monitoring resources have all settings that collect telemetry turned off, regardless of the
+// monitoring template. If instrumentationEnabledViaHelm is false, they get instrumentWorkloads.mode=none.
 func NewNamespaceWatcher(
 	k8sClient client.Client,
 	apiReader client.Reader,
 	operatorNamespace string,
 	operatorCreatedAt time.Time,
+	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
 ) *NamespaceWatcher {
 	return &NamespaceWatcher{
-		Client:                        k8sClient,
-		apiReader:                     apiReader,
-		operatorNamespace:             operatorNamespace,
-		operatorCreatedAt:             operatorCreatedAt,
-		instrumentationEnabledViaHelm: instrumentationEnabledViaHelm,
+		Client:                            k8sClient,
+		apiReader:                         apiReader,
+		operatorNamespace:                 operatorNamespace,
+		operatorCreatedAt:                 operatorCreatedAt,
+		telemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
+		instrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
 	}
 }
 
@@ -669,7 +678,7 @@ func (w *NamespaceWatcher) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		}
 		if namespaceMatchesLabelSelector(ns, autoMonitor.LabelSelector) {
 			shouldMonitor = true
-			monitoringTemplate = *availableOperatorConfiguration.Spec.MonitoringTemplate
+			monitoringTemplate = w.effectiveMonitoringTemplate(&availableOperatorConfiguration.Spec)
 		}
 	}
 
@@ -759,7 +768,6 @@ func (w *NamespaceWatcher) createMonitoringResource(
 	template dash0v1alpha1.MonitoringTemplate,
 	logger logd.Logger,
 ) error {
-	template = w.applyInstrumentationEnabled(template)
 	name := template.Name
 	if name == "" {
 		name = util.MonitoringAutoResourceDefaultName
@@ -887,14 +895,19 @@ func indicatesUninstallation(preDeleteHookJob *batchv1.Job, operatorCreatedAt ti
 	return true
 }
 
-// applyInstrumentationEnabled returns the monitoring template with instrumentWorkloads.mode=none if workload
-// instrumentation is disabled. A manually managed operator configuration resource can still have a monitoring template
-// with a different mode, stored while instrumentation was enabled; the monitoring validation webhook would reject
-// monitoring resources created from it.
-func (w *NamespaceWatcher) applyInstrumentationEnabled(
-	monitoringTemplate dash0v1alpha1.MonitoringTemplate,
+// effectiveMonitoringTemplate returns a copy of the monitoring template of the given operator configuration resource
+// spec, which must not be nil, with all settings that collect telemetry turned off if telemetry collection is disabled,
+// and with instrumentWorkloads.mode=none if workload instrumentation is disabled. A manually managed operator
+// configuration resource can still have a monitoring template with such settings, stored while telemetry collection or
+// instrumentation was enabled; the monitoring validation webhook would reject monitoring resources created from it.
+func (w *NamespaceWatcher) effectiveMonitoringTemplate(
+	operatorConfigurationSpec *dash0v1alpha1.Dash0OperatorConfigurationSpec,
 ) dash0v1alpha1.MonitoringTemplate {
-	if !w.instrumentationEnabledViaHelm {
+	monitoringTemplate := *operatorConfigurationSpec.MonitoringTemplate.DeepCopy()
+	if !w.telemetryCollectionEnabledViaHelm ||
+		!pointers.ReadBoolPointerWithDefault(operatorConfigurationSpec.TelemetryCollection.Enabled, true) {
+		util.DisableTelemetryRelatedMonitoringSettings(&monitoringTemplate.Spec)
+	} else if !w.instrumentationEnabledViaHelm {
 		monitoringTemplate.Spec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone
 	}
 	return monitoringTemplate
@@ -907,8 +920,6 @@ func (w *NamespaceWatcher) reconcileResourceWithMonitoringTemplate(
 	monitoringTemplate dash0v1alpha1.MonitoringTemplate,
 	logger logd.Logger,
 ) error {
-	monitoringTemplate = w.applyInstrumentationEnabled(monitoringTemplate)
-
 	// TODO: The current approach is to compare all relevant spec fields in the monitoring resource spec with the
 	// monitoring template, and update the monitoring resource spec if needed. This is probably not a good long term
 	// solution. If we add more fields to the Dash0MonitoringSpec type, we might easily forget to update this particular

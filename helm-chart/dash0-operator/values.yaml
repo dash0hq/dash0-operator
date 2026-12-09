@@ -1546,6 +1546,10 @@ operator:
     #
     # Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of
     # operator.monitoringTemplate.
+    #
+    # Automatic namespace monitoring also works with operator.telemetryCollectionEnabled=false. The Dash0Monitoring
+    # resources it creates then only serve to synchronize Dash0 resources (dashboards, check rules etc.) in their
+    # namespaces, and have all settings that collect telemetry turned off.
     enabled: false
 
     # An optional configurable label selector for controlling which namespaces are automatically monitored. Namespaces

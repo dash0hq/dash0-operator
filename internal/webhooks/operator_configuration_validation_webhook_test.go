@@ -1509,6 +1509,232 @@ var _ = Describe("The validation webhook for the operator configuration resource
 		})
 	})
 
+	Describe("when telemetry collection is disabled in the operator configuration resource", func() {
+		// A spec as the mutating webhook leaves it for telemetryCollection.enabled=false and automatic namespace
+		// monitoring.
+		specWithTelemetryCollectionDisabled := func() dash0v1alpha1.Dash0OperatorConfigurationSpec {
+			return dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				SelfMonitoring: dash0v1alpha1.SelfMonitoring{Enabled: new(false)},
+				TelemetryCollection: dash0v1alpha1.TelemetryCollection{
+					Enabled: new(false),
+				},
+				KubernetesInfrastructureMetricsCollection: dash0v1alpha1.KubernetesInfrastructureMetricsCollection{
+					Enabled: new(false),
+				},
+				KubernetesInfrastructureMetricsCollectionEnabled: new(false),
+				CollectPodLabelsAndAnnotations: dash0v1alpha1.CollectPodLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				CollectNamespaceLabelsAndAnnotations: dash0v1alpha1.CollectNamespaceLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				CollectNodeLabelsAndAnnotations: dash0v1alpha1.CollectNodeLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				PrometheusCrdSupport: dash0v1alpha1.PrometheusCrdSupport{
+					Enabled: new(false),
+				},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{
+					Spec: dash0v1beta1.Dash0MonitoringSpec{
+						InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+							Mode:          dash0common.InstrumentWorkloadsModeNone,
+							LabelSelector: "dash0.com/enable!=false",
+						},
+						LogCollection:      dash0common.LogCollection{Enabled: new(false)},
+						EventCollection:    dash0common.EventCollection{Enabled: new(false)},
+						PrometheusScraping: dash0common.PrometheusScraping{Enabled: new(false)},
+					},
+				},
+			}
+		}
+
+		type templateSettingTestConfig struct {
+			apply      func(*dash0v1beta1.Dash0MonitoringSpec)
+			setting    string
+			resolution string
+		}
+
+		templateSettingEntries := []TableEntry{
+			Entry("instrumentWorkloads.mode", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeAll
+				},
+				setting:    "instrumentWorkloads.mode=all",
+				resolution: "set instrumentWorkloads.mode=none in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("logCollection.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.LogCollection.Enabled = new(true) },
+				setting:    "logCollection.enabled=true",
+				resolution: "set logCollection.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("eventCollection.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.EventCollection.Enabled = new(true) },
+				setting:    "eventCollection.enabled=true",
+				resolution: "set eventCollection.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("kubernetesObjectCollection.enabled", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.KubernetesObjectCollection.Enabled = new(true)
+				},
+				setting: "kubernetesObjectCollection.enabled=true",
+				resolution: "set kubernetesObjectCollection.enabled=false in the monitoring template (or leave it " +
+					"unspecified)",
+			}),
+			Entry("prometheusScraping.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.PrometheusScraping.Enabled = new(true) },
+				setting:    "prometheusScraping.enabled=true",
+				resolution: "set prometheusScraping.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("filter", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.Filter = &dash0common.Filter{
+						Traces: &dash0common.TraceFilter{SpanFilter: []string{"span filter"}},
+					}
+				},
+				setting:    "filter",
+				resolution: "remove the filter setting in the monitoring template",
+			}),
+			Entry("transform", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.Transform = &dash0common.Transform{
+						Traces: []json.RawMessage{[]byte(`"truncate_all(span.attributes, 1024)"`)},
+					}
+				},
+				setting:    "transform",
+				resolution: "remove the transform setting in the monitoring template",
+			}),
+		}
+
+		newHandler := func() *OperatorConfigurationValidationWebhookHandler {
+			return NewOperatorConfigurationValidationWebhookHandler(
+				k8sClient, true, true, false, false, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
+		}
+
+		updateRequest := func(
+			oldSpec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+			spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+		) admission.Request {
+			request := operatorConfigurationAdmissionRequest(spec)
+			request.Operation = admissionv1.Update
+			request.OldObject = operatorConfigurationAdmissionRequest(oldSpec).Object
+			return request
+		}
+
+		It("should allow a monitoring template with all telemetry-related settings turned off", func() {
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(specWithTelemetryCollectionDisabled()))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		DescribeTable("should reject a monitoring template with a telemetry-related setting",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+				Expect(response.Allowed).To(BeFalse())
+				Expect(response.Result.Message).To(Equal(fmt.Sprintf(
+					ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)))
+			},
+			templateSettingEntries,
+		)
+
+		DescribeTable("should reject an update that sets a telemetry-related setting in the monitoring template",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, updateRequest(specWithTelemetryCollectionDisabled(), spec))
+				Expect(response.Allowed).To(BeFalse())
+				Expect(response.Result.Message).To(Equal(fmt.Sprintf(
+					ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)))
+			},
+			templateSettingEntries,
+		)
+
+		DescribeTable("should allow an update that keeps a stored telemetry-related setting, with a warning",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, updateRequest(spec, spec))
+				Expect(response.Allowed).To(BeTrue())
+				Expect(response.Warnings).To(Equal([]string{fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)}))
+			},
+			templateSettingEntries,
+		)
+
+		It("should allow disabling telemetry collection while the monitoring template keeps the stored defaults, "+
+			"with warnings", func() {
+			oldSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{
+					Spec: dash0v1beta1.Dash0MonitoringSpec{
+						InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+							Mode:          dash0common.InstrumentWorkloadsModeCreatedAndUpdated,
+							LabelSelector: "dash0.com/enable!=false",
+						},
+						LogCollection:      dash0common.LogCollection{Enabled: new(true)},
+						EventCollection:    dash0common.EventCollection{Enabled: new(true)},
+						PrometheusScraping: dash0common.PrometheusScraping{Enabled: new(true)},
+					},
+				},
+			}
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = oldSpec.MonitoringTemplate.DeepCopy()
+
+			response := newHandler().Handle(ctx, updateRequest(oldSpec, spec))
+
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(ConsistOf(
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"instrumentWorkloads.mode=created-and-updated",
+					"set instrumentWorkloads.mode=none in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"logCollection.enabled=true",
+					"set logCollection.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"eventCollection.enabled=true",
+					"set eventCollection.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"prometheusScraping.enabled=true",
+					"set prometheusScraping.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+			))
+		})
+
+		It("should allow telemetry-related settings in the monitoring template if telemetry collection is enabled", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.TelemetryCollection.Enabled = new(true)
+			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
+			spec.MonitoringTemplate.Spec.LogCollection.Enabled = new(true)
+			spec.MonitoringTemplate.Spec.PrometheusScraping.Enabled = new(true)
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+	})
+
 	Describe("synthetics-worker", func() {
 		It("should reject enabling the synthetics-worker when it is disabled via Helm", func() {
 			_, err := CreateOperatorConfigurationResource(

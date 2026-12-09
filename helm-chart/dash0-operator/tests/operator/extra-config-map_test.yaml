@@ -2169,6 +2169,135 @@ tests:
     asserts:
       - notFailedTemplate: {}
 
+  - it: should disallow an instrumentWorkloads.mode other than none in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            instrumentWorkloads:
+              mode: all
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.instrumentWorkloads.mode is \"all\", but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.instrumentWorkloads.mode to \"none\" or remove it."
+
+  - it: should disallow logCollection.enabled=true in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            logCollection:
+              enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.logCollection.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.logCollection.enabled to false or remove it."
+
+  - it: should disallow eventCollection.enabled=true in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            eventCollection:
+              enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.eventCollection.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.eventCollection.enabled to false or remove it."
+
+  - it: should disallow kubernetesObjectCollection.enabled=true in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            kubernetesObjectCollection:
+              enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.kubernetesObjectCollection.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.kubernetesObjectCollection.enabled to false or remove it."
+
+  - it: should disallow prometheusScraping.enabled=true in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            prometheusScraping:
+              enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.prometheusScraping.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.prometheusScraping.enabled to false or remove it."
+
+  - it: should disallow a filter in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            filter:
+              traces:
+                span:
+                  - attributes["http.route"] == "/ready"
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.filter is set, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please remove operator.monitoringTemplate.spec.filter."
+
+  - it: should disallow a transform in the monitoring template if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          spec:
+            transform:
+              trace_statements:
+                - truncate_all(span.attributes, 128)
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.monitoringTemplate.spec.transform is set, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please remove operator.monitoringTemplate.spec.transform."
+
+  - it: should allow a monitoring template with telemetry-related settings turned off if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+        monitoringTemplate:
+          metadata:
+            labels:
+              team: payments
+          spec:
+            instrumentWorkloads:
+              mode: none
+            logCollection:
+              enabled: false
+            eventCollection:
+              enabled: false
+            kubernetesObjectCollection:
+              enabled: false
+            prometheusScraping:
+              enabled: false
+            synchronizePersesDashboards: true
+    asserts:
+      - notFailedTemplate: {}
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: "team: payments"
+
+  - it: should allow telemetry-related settings in the monitoring template if telemetry collection is enabled
+    set:
+      operator:
+        monitoringTemplate:
+          spec:
+            logCollection:
+              enabled: true
+            prometheusScraping:
+              enabled: true
+            filter:
+              traces:
+                span:
+                  - attributes["http.route"] == "/ready"
+    asserts:
+      - notFailedTemplate: {}
+
   - it: should allow instrumentWorkloads.mode other than none in the monitoring template if operator.instrumentation.enabled is missing
     set:
       operator:

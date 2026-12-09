@@ -85,6 +85,13 @@ cluster roles should match snapshot:
       - apiGroups:
           - ""
         resources:
+          - namespaces
+        verbs:
+          - list
+          - watch
+      - apiGroups:
+          - ""
+        resources:
           - events
         verbs:
           - list
@@ -758,6 +765,13 @@ cluster roles should match snapshot with agent0-connector enabled:
           - namespaces
         verbs:
           - get
+      - apiGroups:
+          - ""
+        resources:
+          - namespaces
+        verbs:
+          - list
+          - watch
       - apiGroups:
           - ""
         resources:

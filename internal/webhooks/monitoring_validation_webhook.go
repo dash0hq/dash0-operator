@@ -514,64 +514,13 @@ func (h *MonitoringValidationWebhookHandler) validateTelemetryRelatedSettingsIfT
 		)), true
 	}
 
-	telemetryRelatedSettings := []struct {
-		setting    string
-		resolution string
-		isSet      func(*dash0v1beta1.Dash0Monitoring) bool
-	}{
-		{
-			setting:    fmt.Sprintf("instrumentWorkloads.mode=%s", monitoringResource.Spec.InstrumentWorkloads.Mode),
-			resolution: "set instrumentWorkloads.mode=none in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return m.Spec.InstrumentWorkloads.Mode != dash0common.InstrumentWorkloadsModeNone
-			},
-		},
-		{
-			setting:    "logCollection.enabled=true",
-			resolution: "set logCollection.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.LogCollection.Enabled, true)
-			},
-		},
-		{
-			setting:    "eventCollection.enabled=true",
-			resolution: "set eventCollection.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.EventCollection.Enabled, true)
-			},
-		},
-		{
-			setting: "kubernetesObjectCollection.enabled=true",
-			resolution: "set kubernetesObjectCollection.enabled=false in the monitoring resource (or leave it " +
-				"unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				// Kubernetes object collection is opt-in, so unlike the other settings an unspecified value never
-				// conflicts; the mutating webhook does not derive it from telemetryCollection.enabled either.
-				return pointers.ReadBoolPointerWithDefault(m.Spec.KubernetesObjectCollection.Enabled, false)
-			},
-		},
-		{
-			setting:    "prometheusScraping.enabled=true",
-			resolution: "set prometheusScraping.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.PrometheusScraping.Enabled, true)
-			},
-		},
-		{
-			setting:    "filter",
-			resolution: "remove the filter setting in the monitoring resource",
-			isSet:      func(m *dash0v1beta1.Dash0Monitoring) bool { return m.Spec.Filter != nil },
-		},
-		{
-			setting:    "transform",
-			resolution: "remove the transform setting in the monitoring resource",
-			isSet:      func(m *dash0v1beta1.Dash0Monitoring) bool { return m.Spec.Transform != nil },
-		},
-	}
-	for _, telemetryRelatedSetting := range telemetryRelatedSettings {
-		if telemetryRelatedSetting.isSet(monitoringResource) &&
-			(oldMonitoringResource == nil || !telemetryRelatedSetting.isSet(oldMonitoringResource)) {
-			return conflictingSetting(telemetryRelatedSetting.setting, telemetryRelatedSetting.resolution)
+	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(&monitoringResource.Spec) {
+		if telemetryRelatedSetting.IsSet(&monitoringResource.Spec) &&
+			(oldMonitoringResource == nil || !telemetryRelatedSetting.IsSet(&oldMonitoringResource.Spec)) {
+			return conflictingSetting(
+				telemetryRelatedSetting.Setting,
+				fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring resource"),
+			)
 		}
 	}
 	return admission.Response{}, false
