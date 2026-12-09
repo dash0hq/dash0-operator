@@ -375,18 +375,41 @@ jobs:
             BUNDLE_VERSION="$bundle_version" \
             BUNDLE_OPERATOR_IMAGE_TAG="$image_tag"
 
-      - name: check that all images of the OLM bundle exist
+      - name: check that all images of the OLM bundle exist for the platforms that the CSV labels declare
         if: ${{ github.ref == 'refs/heads/main' || contains(github.ref, 'refs/tags/') }}
         run: |
-          related_images="$(yq -r '.spec.relatedImages[].image' olm/build/release-bundle/manifests/dash0-operator.clusterserviceversion.yaml)"
+          csv=olm/build/release-bundle/manifests/dash0-operator.clusterserviceversion.yaml
+          related_images="$(yq -r '.spec.relatedImages[].image' "$csv")"
           mapfile -t images <<< "$related_images"
           if [[ -z "$related_images" ]]; then
             echo "error: the OLM bundle has no related images"
             exit 1
           fi
+          mapfile -t labels < <(yq -r '.metadata.labels | to_entries[] | select(.value == "supported") | .key' "$csv")
+          archs=()
+          operating_systems=()
+          for label in "${labels[@]}"; do
+            case "$label" in
+              operatorframework.io/arch.*) archs+=("${label#operatorframework.io/arch.}") ;;
+              operatorframework.io/os.*) operating_systems+=("${label#operatorframework.io/os.}") ;;
+            esac
+          done
+          if [[ ${#archs[@]} -eq 0 || ${#operating_systems[@]} -eq 0 ]]; then
+            echo "error: the ClusterServiceVersion has no operatorframework.io/arch.* or operatorframework.io/os.* labels"
+            exit 1
+          fi
           for image in "${images[@]}"; do
             echo "checking $image"
-            docker buildx imagetools inspect "$image" > /dev/null
+            manifest="$(docker buildx imagetools inspect --raw "$image")"
+            platforms=" $(jq -r '[.manifests[]?.platform | "\(.os)/\(.architecture)"] | join(" ")' <<< "$manifest") "
+            for os in "${operating_systems[@]}"; do
+              for arch in "${archs[@]}"; do
+                if [[ "$platforms" != *" $os/$arch "* ]]; then
+                  echo "error: $image is not available for $os/$arch, which the labels of the ClusterServiceVersion declare"
+                  exit 1
+                fi
+              done
+            done
           done
 
       - name: build OLM bundle image
