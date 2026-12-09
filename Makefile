@@ -189,7 +189,7 @@ go-fix: ## Run go fix against code.
 test: go-unit-tests helm-unit-tests ## Run all unit tests (Go, Helm chart unit tests).
 
 .PHONY: go-unit-tests
-go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
+go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-file-provider-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
 
 .PHONY: operator-manager-unit-tests
 operator-manager-unit-tests: manifests generate fmt vet envtest ## Run the Go unit tests for the operator code.
@@ -214,6 +214,10 @@ agent0-connector-unit-tests: ## Run the Go unit tests for the agent0-connector i
 .PHONY: collector-telemetry-unit-tests
 collector-telemetry-unit-tests: ## Run the Go unit tests for the collector image's custom internal-telemetry factory.
 	cd images/collector/src/telemetry && go test -race ./...
+
+.PHONY: collector-file-provider-unit-tests
+collector-file-provider-unit-tests: ## Run the Go unit tests for the collector image's file provider.
+	cd images/collector/src/fileprovider && go test -race ./...
 
 .PHONY: collector-k8sinventory-patched
 collector-k8sinventory-patched: ## Generate the patched copy of the contrib module internal/k8sinventory, see images/collector/src/k8sinventory-patch/README.md.
@@ -453,6 +457,7 @@ GO_VERSION_CHECK_GOMOD_GOMOD_PAIRS := \
   gomod:go.mod:images/pkg/common/go.mod \
   gomod:go.mod:images/pkg/nodeuid/go.mod \
   gomod:images/collector/src/telemetry/go.mod:images/collector/src/watchstalltest/go.mod \
+  gomod:images/collector/src/telemetry/go.mod:images/collector/src/fileprovider/go.mod \
   gomod:go.mod:test/e2e/go.mod \
   gomod:test/e2e/go.mod:test/e2e/pkg/shared/go.mod \
   gomod:test/e2e/pkg/shared/go.mod:test/e2e/otlp-sink/telemetrymatcher/go.mod

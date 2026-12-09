@@ -2038,6 +2038,57 @@ trace_statements:
 					}, verifyTelemetryTimeout, pollingInterval).Should(Succeed())
 				})
 
+				It("resolves a file reference in a transform to an empty string", func() {
+					// The file provider of the collector image resolves every file other than the collector configuration
+					// file to an empty string. With a provider that reads any file, the attributes would end with the token.
+					fileReference := "${file:/var/run/secrets/kubernetes.io/serviceaccount/token}"
+					transform := "\ntrace_statements:\n"
+					for _, attribute := range []string{"http.target", "url.query"} {
+						transform += fmt.Sprintf(
+							`- 'set(span.attributes[%[1]q], Concat([span.attributes[%[1]q], "&file=", %[2]q], ""))`+
+								` where span.attributes[%[1]q] != nil'`+"\n",
+							attribute,
+							fileReference,
+						)
+					}
+					minTimestampCollectorConfigReload := time.Now()
+					deployDash0MonitoringResourceWithRetry(
+						applicationUnderTestNamespace,
+						dash0MonitoringValues{
+							InstrumentWorkloadsMode: dash0common.InstrumentWorkloadsModeAll,
+							Endpoint:                defaultEndpoint,
+							Token:                   defaultToken,
+							Transform:               transform,
+						},
+						operatorNamespace,
+					)
+					verifyDaemonSetCollectorConfigMapContainsString(operatorNamespace, fmt.Sprintf("%q", fileReference))
+					verifyCollectorHasReloadedItsConfiguration(collectorDaemonSetNameQualified, minTimestampCollectorConfigReload)
+
+					testId := uuid.New().String()
+					timestampLowerBound := time.Now()
+					By("verifying that the file reference has been resolved to an empty string")
+					Eventually(func(g Gomega) {
+						route := testEndpoint
+						query := fmt.Sprintf("id=%s", testId)
+
+						sendRequest(g, runtimeTypeNodeJs, workloadTypeDeployment, route, query)
+
+						askTelemetryMatcherForMatchingSpans(
+							g,
+							shared.ExpectAtLeastOne,
+							runtimeTypeNodeJs,
+							workloadTypeDeployment,
+							false,
+							false,
+							timestampLowerBound,
+							route,
+							query+"&file=",
+							"",
+						)
+					}, verifyTelemetryTimeout, pollingInterval).Should(Succeed())
+				})
+
 				It("rejects a monitoring resource with an invalid transform in the basic configuration style", func() {
 					transform :=
 						`
