@@ -398,6 +398,29 @@ else
 	$(JACTIONLINT) $(JACTIONLINT_FILES)
 endif
 
+RUMDL = $(shell pwd)/bin/rumdl
+RUMDL_VERSION ?= 0.3.4
+.PHONY: rumdl-install
+rumdl-install:
+	@if test -x $(RUMDL) && [ "$$($(RUMDL) --version)" != "rumdl $(RUMDL_VERSION)" ]; then \
+		echo "$(RUMDL) version is not expected $(RUMDL_VERSION). Removing it before installing."; \
+		rm -f $(RUMDL); \
+	fi
+	@[ -f $(RUMDL) ] || ./test-resources/bin/rumdl-install.sh $(RUMDL_VERSION) $(RUMDL)
+
+.PHONY: markdown-lint
+markdown-lint: rumdl-install ## Check that all markdown files have one sentence per line (see .rumdl.toml).
+	@echo "-------------------------------- (linting markdown files)"
+ifeq ("${CI}","true")
+	$(RUMDL) check --output-format github . || { echo "::error::Markdown files need to be reflowed, run make markdown-reflow."; exit 1; }
+else
+	$(RUMDL) check . || { echo "Run make markdown-reflow or test-resources/bin/markdown-reflow.sh <file> to fix these issues."; exit 1; }
+endif
+
+.PHONY: markdown-reflow
+markdown-reflow: rumdl-install ## Reflow all markdown files to one sentence per line (see .rumdl.toml).
+	$(RUMDL) check --fix .
+
 .PHONY: npm-installed
 npm-installed:
 	@set +x
@@ -452,10 +475,10 @@ perses-crd-version-check: ## Check whether all references to the PersesDashboard
 	./test-resources/bin/perses-crd-version-check.sh
 
 .PHONY: lint
-lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint jactionlint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, OLM bundle, etc.).
+lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint jactionlint markdown-lint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown, OLM bundle, etc.).
 
 .PHONY: lint-fix
-lint-fix: golangci-lint-fix
+lint-fix: golangci-lint-fix markdown-reflow
 
 ##@ Building/Pushing Test App and Auxiliary Images
 

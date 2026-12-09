@@ -25,6 +25,15 @@ thereby catching simple syntax, formatting or unit test issues before pushing ch
 Using this facility is optional, all checks will be run in CI anyway, the intent of the pre-push hooks is simply to
 reduce the turnaround time.
 
+## Markdown Formatting
+
+Markdown files in this repository have one sentence per line: every sentence starts on a new line, and a sentence is never broken across lines.
+This keeps diffs of documentation changes readable.
+`make markdown-lint` (part of `make lint`) checks the formatting with [rumdl](https://github.com/rvben/rumdl), configured in `.rumdl.toml`.
+To reflow markdown files, run `test-resources/bin/markdown-reflow.sh <file>...`, or `make markdown-reflow` for all files.
+Both download the pinned rumdl version to `bin/` automatically.
+Files in the `exclude` list of `.rumdl.toml` have not been converted yet and are neither checked nor reflowed.
+
 ## Setting Up a Kind Cluster for Local Testing
 
 Note: When using Docker Desktop with its integrated Kubernetes support via `kubeadm`, you can skip this section.
