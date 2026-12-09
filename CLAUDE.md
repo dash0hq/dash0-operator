@@ -15,7 +15,8 @@ The `api` directory contains the Go code from which the custom resource definiti
 The `config` directory contains the Kustomize sources, which are generated from the Go code in `api`. The Kustomize
 sources are not used, except as an intermediate stage for the Helm chart.
 The `helm-chart/dash0-operator` directory contains the operator's Helm chart. Its `docs` directory holds the user docs,
-which are synced to the Dash0 website (see `.github/workflows/sync-docs/transformations.yaml`).
+which are synced to the Dash0 website (see `.github/workflows/sync-docs/transformations.yaml`). Images for the user
+docs go into `helm-chart/dash0-operator/docs/images` and are synced via the `assets` block of that file.
 The `olm` directory contains the tooling that generates the OLM bundle from the Helm chart (`olm/bin`,
 `olm/values-olm.yaml`, `olm/manifest-transformer`), the tests for the bundle, and the user docs for OLM installations in
 `olm/docs`, which are synced to the Dash0 website as well. The generated bundle is committed in `bundle/`.
