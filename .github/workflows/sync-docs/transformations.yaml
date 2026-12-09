@@ -199,7 +199,7 @@ files:
   - source: docs/profiling.md
     target: dash0-operator/profiling.md
     title: Profiling
-    description: Support for profiling telemetry & collecting profiles with the OpenTelemetry eBPF Profiler.
+    description: Support for profiling telemetry & collecting profiles with the operator-managed eBPF profiler.
     tags:
       - continuous-profiling
       - ebpf
