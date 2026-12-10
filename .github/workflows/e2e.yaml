@@ -183,24 +183,24 @@ jobs:
           if-no-files-found: ignore
 
       # ci.yaml cancels the run on main with its job "Cancel Run on Failed Image Build" when Build Images has not
-      # succeeded, the outcome of the tests does not matter then. The jobs are listed without a token, so this job needs
-      # no actions permission, and a failed request lets the failure notification through.
+      # succeeded, the outcome of the tests does not matter then. That job uploads this marker before the cancel. A
+      # download by name would fail for every other cancel, a pattern without a match downloads nothing.
+      - name: Download the marker of a cancel because Build Images has not succeeded
+        if: cancelled() && inputs.notify_slack
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: cancelled-by-failed-image-build-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failed-image-build-marker
+
       - name: Check whether the run has been cancelled because Build Images has not succeeded
         id: failed-image-build-check
         if: cancelled() && inputs.notify_slack
         run: |
-          run_url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          jobs_url="$run_url/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
-          if ! jobs_json="$(curl --fail --silent --show-error --max-time 30 "$jobs_url")"; then
-            echo "::warning::The jobs of this run could not be listed, sending the failure notification."
-            exit 0
-          fi
-          # A skipped job has no runner. A job that a re-run has copied from an earlier attempt keeps its runner, but
-          # started before it was created.
-          cancel_job_runner="$(jq -r --arg name "Cancel Run on Failed Image Build" \
-            '.jobs[] | select(.name == $name and .started_at >= .created_at) | .runner_name // empty' <<< "$jobs_json")"
-          if [[ -n "$cancel_job_runner" ]]; then
-            echo "the run has been cancelled since Build Images has not succeeded, skipping the failure notification"
+          marker="$RUNNER_TEMP/failed-image-build-marker/build-images-result"
+          if [[ -f "$marker" ]]; then
+            echo "the run has been cancelled since Build Images has not succeeded (result: $(< "$marker")), skipping" \
+              "the failure notification"
             echo "cancelled_by_failed_image_build=true" >> "$GITHUB_OUTPUT"
           fi
 

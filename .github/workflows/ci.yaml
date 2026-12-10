@@ -593,7 +593,6 @@ jobs:
 
   # Stops e2e_tests on main when build_and_push_images has not succeeded, the result of the tests would not matter
   # anymore. !cancelled() instead of always(), since a run that has already been cancelled needs no second cancel.
-  # e2e.yaml looks this job up by its name, to skip its failure notification after the cancel.
   # TMP: the condition also allows this branch, for testing, remove before merging.
   cancel_run_on_failed_image_build:
     name: Cancel Run on Failed Image Build
@@ -609,6 +608,24 @@ jobs:
       needs.build_and_push_images.result != 'success'
 
     steps:
+      # e2e.yaml skips its failure notification after the cancel when it finds this marker, hence the upload before the
+      # cancel. The attempt in the name keeps a re-run from finding the marker of an earlier attempt. A failed or stalled
+      # upload only lets the notification through, it must not prevent the cancel.
+      - name: write the marker for e2e.yaml
+        env:
+          BUILD_IMAGES_RESULT: ${{ needs.build_and_push_images.result }}
+        run: echo "$BUILD_IMAGES_RESULT" > "$RUNNER_TEMP/build-images-result"
+
+      - name: upload the marker for e2e.yaml
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cancelled-by-failed-image-build-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/build-images-result
+          if-no-files-found: error
+          retention-days: 1
+
       - name: cancel the run
         env:
           GH_TOKEN: ${{ github.token }}
