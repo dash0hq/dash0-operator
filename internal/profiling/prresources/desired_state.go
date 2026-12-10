@@ -32,8 +32,8 @@ const (
 	instanceLabel     = "app.kubernetes.io/instance"
 
 	gkeAutopilotAllowlistKey           = "cloud.google.com/matching-allowlist"
-	gkeAutopilotAllowlistProfilerValue = "dash0-ebpf-profiler-v1.0.5"
-	gkeAutopilotAllowlistProxyValue    = "dash0-debuginfo-proxy-v1.0.5"
+	gkeAutopilotAllowlistProfilerValue = "dash0-ebpf-profiler-v1.0.6"
+	gkeAutopilotAllowlistProxyValue    = "dash0-debuginfo-proxy-v1.0.6"
 
 	// OlmEbpfProfilerServiceAccountName is the external service account of the profiler in the OLM bundle. OLM creates it
 	// from the CSV and grants it the use of the privileged SecurityContextConstraints on OpenShift.
