@@ -192,7 +192,7 @@ Each supporting file names:
 
 The supporting files are:
 
-* `collector.md`: collector components, the collector telemetry module, collector modules in the root `go.mod`, the target-allocator
+* `collector.md`: collector components, the collector telemetry and file provider modules, collector modules in the root `go.mod`, the target-allocator
 * `go-modules.md`: Go modules of the operator manager and of the images in `images/`, and kubectl
 * `instrumentation.md`: injector, Java agent, Node.js, .NET, Python and Ruby distributions
 * `base-images-and-toolchain.md`: base images, build images, the Go toolchain

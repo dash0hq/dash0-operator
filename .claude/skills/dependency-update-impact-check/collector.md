@@ -4,6 +4,7 @@ This file applies when the update changes one of:
 
 * `images/collector/src/builder/config.yaml`: the collector components, `dist.version`, and the version of the builder (`images/collector/Dockerfile` installs the builder in the version of the first connector's `gomod`).
 * `images/collector/src/telemetry/go.mod`: the custom internal-telemetry factory that is built into the collector.
+* `images/collector/src/fileprovider/go.mod`: the file provider that replaces the upstream `fileprovider` in the collector.
 * Collector modules in the root `go.mod` (`go.opentelemetry.io/collector/...`, `github.com/open-telemetry/opentelemetry-collector-contrib/...`).
   These are compiled into the operator manager, which uses them to validate the filters and transforms that customers configure.
 * `images/target-allocator/Dockerfile`: a re-tag of `ghcr.io/open-telemetry/opentelemetry-operator/target-allocator`.
@@ -36,10 +37,10 @@ Determine the full list like this, once for the old and once for the new state o
 
 1. Recreate the layout of the `builder` stage of `images/collector/Dockerfile` in `<scratchpad>/<old|new>/src`.
    * Put the builder config at `src/builder/config.yaml`.
-   * Copy `images/collector/src/telemetry` to `src/telemetry` and `images/pkg/nodeuid` to `src/pkg/nodeuid`, if they exist in that state.
+   * Copy `images/collector/src/telemetry` to `src/telemetry`, `images/collector/src/fileprovider` to `src/fileprovider` and `images/pkg/nodeuid` to `src/pkg/nodeuid`, if they exist in that state.
    * If `images/collector/src/k8sinventory-patch` exists in that state, copy it to `src/k8sinventory-patch` and run `src/k8sinventory-patch/prepare-patched-k8sinventory.sh src/builder/config.yaml src/k8sinventory` to generate the patched module the builder config replaces `internal/k8sinventory` with.
      If the script fails, the patch has to be updated or removed for the new contrib version (see `images/collector/src/k8sinventory-patch/README.md`); mention this in the report and continue with the unpatched module it leaves in `src/k8sinventory`.
-   * The relative paths in the builder config (`replaces`, the telemetry `path`) only resolve in this layout.
+   * The relative paths in the builder config (`replaces`, the `path` of the telemetry module and of the file provider) only resolve in this layout.
    * Take the files of the old state from the merge base, and those of the new state from the head copy (both in step 1 of SKILL.md).
 2. Install the builder version of that state into a separate directory: `GOBIN=<scratchpad>/bin-<old|new> go install go.opentelemetry.io/collector/cmd/builder@v<version>`.
 3. Run the builder with `src` as the working directory, in one command: `cd <scratchpad>/<old|new>/src && <scratchpad>/bin-<old|new>/builder --config=builder/config.yaml --skip-compilation`.
@@ -106,7 +107,7 @@ What to look for in the diff set:
 ## Lookups
 
 For part 2 of step 5 of SKILL.md, look up the definition of every item of the usage inventory in the code of both versions.
-This includes the Go API that the webhooks and `images/collector/src/telemetry` call, the OTTL context inference that the mutating webhook relies on, and the SIGHUP reload that `images/configreloader` relies on.
+This includes the Go API that the webhooks, `images/collector/src/telemetry` and `images/collector/src/fileprovider` call, the OTTL context inference that the mutating webhook relies on, and the SIGHUP reload that `images/configreloader` relies on.
 Changes outside of the diff set and of these lookups are checked only through the release notes.
 In particular:
 
@@ -174,6 +175,8 @@ Read these in the head copy:
   * `api/operator/common/common_monitoring_types.go` mirrors processor config fields and error modes.
 * The OTTL examples in `helm-chart/dash0-operator/docs/configuration.md` and `auto-instrumentation.md`, which customers copy into their filters and transforms.
 * `images/collector/src/telemetry`, if present: wraps `otelconftelemetry` and uses the factory options of `service/telemetry`.
+* `images/collector/src/fileprovider`, if present: a `confmap.Provider` for the scheme `file` that serves only the collector configuration file.
+  It relies on the resolver calling `Retrieve` with the `--config` URI and with every `${file:...}` reference, and on how `confmap` turns the `Retrieved` value into the configuration.
 * Expectations elsewhere:
   * `test/e2e/otlp-sink/telemetrymatcher/*_receiver_metrics.txt` lists the expected metric names.
     They were copied from the upstream `metadata.yaml` files, so a renamed or newly enabled metric has to be reflected there.
@@ -195,8 +198,8 @@ The pairs:
 * Collector modules in the root `go.mod` vs. the builder config.
   The webhooks validate customer configs with the root `go.mod` versions, while the collector runs the builder versions.
   If the range between them contains OTTL grammar or function changes, the webhook can accept configs that the collector rejects, or reject configs that it would accept.
-* `images/collector/src/telemetry/go.mod`, if present, vs. the builder config.
-  The collector components update workflow aligns them, but Dependabot does not cover that module.
+* `images/collector/src/telemetry/go.mod` and `images/collector/src/fileprovider/go.mod`, if present, vs. the builder config.
+  The collector components update workflow aligns them, but Dependabot does not cover these modules.
 * The target-allocator vs. the target-allocator client in the prometheus receiver.
 
 ## Target-allocator
@@ -235,7 +238,9 @@ The pairs:
 * **Primary check**: the config acceptance test (see "Scratch tests") for every component of every rendered config, in both states.
   It checks each component on its own, so that the error of one component does not hide the others.
   `otelcol validate` below checks the pipelines and the feature gates in addition, but it stops at the first error.
-* **Whole configs**: run `<scratchpad>/otelcol-<old|new> validate --config=<file> --feature-gates=<gates>` with the binaries of "Determine the changed modules", for every rendered config except `*__signalcontrol.yaml` (they use components of a different image), with the feature gates of that config.
+* **Whole configs**: run `DASH0_COLLECTOR_CONFIG="$(cat <file>)" <scratchpad>/otelcol-<old|new> validate --config=env:DASH0_COLLECTOR_CONFIG --feature-gates=<gates>` with the binaries of "Determine the changed modules", for every rendered config except `*__signalcontrol.yaml` (they use components of a different image), with the feature gates of that config.
+  * The config is passed via the env provider because the file provider of the collector image (`images/collector/src/fileprovider`) only reads `/etc/otelcol/conf/config.yaml`, it rejects `--config=<file>` with "retrieved value (type=string) cannot be used as a Conf".
+    A single environment variable is limited to 128 KiB; for a larger config, run the binary in a container with the config at `/etc/otelcol/conf/config.yaml`, as `collector_configs_validation_test.go` does.
   * Set the environment as `collectorConfigurationEnvironment` in `collector_configs_validation_test.go` does: a placeholder for every variable that the config references (`${env:...}`) or names (`*_from_env_var` keys), `K8S_POD_IP=127.0.0.1`, and the variables of `clusterEnvironment`.
     If the head copy predates that function, take the variable names from the rendered configs.
   * Outside a cluster, the validation also fails on environment issues: directories that are volume mounts in the pod (for example `/hostfs` and the `file_storage` directory), and the service account files that the resourcedetection processor and the kubeletstats receiver read.

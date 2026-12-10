@@ -10,7 +10,7 @@ This file applies when the update changes the `require` lines of one of these mo
 | `images/filelogoffsetsync/src/go.mod` | filelogoffsetsync | `images/filelogoffsetsync/Dockerfile` |
 | `images/agent0-connector/src/go.mod` | agent0-connector | `images/agent0-connector/Dockerfile` |
 
-Collector modules, including the collector modules in the root `go.mod` and `images/collector/src/telemetry/go.mod`, are covered by `collector.md`.
+Collector modules, including the collector modules in the root `go.mod`, `images/collector/src/telemetry/go.mod` and `images/collector/src/fileprovider/go.mod`, are covered by `collector.md`.
 The `go` directive and the golang images are covered by `base-images-and-toolchain.md`.
 The modules under `test/` are tier C.
 So are the root `go.mod` requirements that only tests use (ginkgo, gomega, gock): check this with the `go list -deps` output below rather than assuming it.
