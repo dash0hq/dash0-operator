@@ -49,9 +49,12 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SyntheticCheckSpec](),
 		allowedDifferences: map[string]string{
-			"only in client: annotations":                        notSupportedByDash0SyntheticCheckYet,
-			"only in client: notifications.onlyCriticalChannels": notSupportedByDash0SyntheticCheckYet,
-			"only in client: permissions":                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: annotations":                              notSupportedByDash0SyntheticCheckYet,
+			"only in client: notifications.onlyCriticalChannels":       notSupportedByDash0SyntheticCheckYet,
+			"only in client: permissions":                              notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.bearerAuthentication": notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.clientCertificate":    notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.oauth2Authentication": notSupportedByDash0SyntheticCheckYet,
 			"required only in CRD: display": "stricter in the custom resource, every synthetic check managed by the " +
 				"operator has a name",
 			"enum only in some union variants: plugin.spec.assertions.criticalAssertions.spec.value": errorAssertionValueReason,
@@ -147,6 +150,9 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.GenerativeAiEvaluationSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: judge.output.spec.levels": "not supported by Dash0GenerativeAiEvaluation yet",
+		},
 	}},
 	{"Dash0Team", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0teams.yaml",

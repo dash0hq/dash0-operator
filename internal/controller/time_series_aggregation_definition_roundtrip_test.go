@@ -16,16 +16,7 @@ import (
 
 var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's TimeSeriesAggregationDefinition", func() {
 	It("loses no field of the time series aggregation spec", func() {
-		unstructuredTimeSeriesAggregation, err := structToMap(fullyPopulatedTimeSeriesAggregation())
-		Expect(err).ToNot(HaveOccurred())
-
-		timeSeriesAggregationDefinition, err :=
-			mapToTimeSeriesAggregationDefinition(unstructuredTimeSeriesAggregation.Object)
-		Expect(err).ToNot(HaveOccurred())
-		serialized, err := json.Marshal(timeSeriesAggregationDefinition)
-		Expect(err).ToNot(HaveOccurred())
-		roundTripped := map[string]any{}
-		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+		roundTripped := roundTripTimeSeriesAggregation(fullyPopulatedTimeSeriesAggregation())
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0TimeSeriesAggregation"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
@@ -78,7 +69,20 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 						},
 					},
 				},
+				map[string]any{
+					"kind": "keep_entity",
+					"spec": map[string]any{
+						"entities": []any{"k8s.deployment", "k8s.namespace"},
+					},
+				},
+				map[string]any{
+					"kind": "drop_entity",
+					"spec": map[string]any{
+						"entities": []any{"k8s.pod"},
+					},
+				},
 			},
+			"gaugeAggregation": "avg",
 		}))
 		Expect(roundTripped["metadata"]).To(Equal(map[string]any{
 			"name":        "full-time-series-aggregation",
@@ -87,7 +91,25 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 		}))
 		Expect(roundTripped).ToNot(HaveKey("status"))
 	})
+
+	It("does not add a gauge aggregation that is not set", func() {
+		timeSeriesAggregation := fullyPopulatedTimeSeriesAggregation()
+		timeSeriesAggregation.Spec.GaugeAggregation = nil
+		Expect(roundTripTimeSeriesAggregation(timeSeriesAggregation)["spec"]).ToNot(HaveKey("gaugeAggregation"))
+	})
 })
+
+func roundTripTimeSeriesAggregation(resource *dash0v1alpha1.Dash0TimeSeriesAggregation) map[string]any {
+	unstructuredResource, err := structToMap(resource)
+	Expect(err).ToNot(HaveOccurred())
+	timeSeriesAggregationDefinition, err := mapToTimeSeriesAggregationDefinition(unstructuredResource.Object)
+	Expect(err).ToNot(HaveOccurred())
+	serialized, err := json.Marshal(timeSeriesAggregationDefinition)
+	Expect(err).ToNot(HaveOccurred())
+	roundTripped := map[string]any{}
+	Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+	return roundTripped
+}
 
 func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggregation {
 	return &dash0v1alpha1.Dash0TimeSeriesAggregation{
@@ -139,7 +161,7 @@ func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggrega
 					Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropAttributes,
 					Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
 						Context: "datapoint",
-						KeyMatcher: dash0v1alpha1.Dash0TimeSeriesAggregationMatcher{
+						KeyMatcher: &dash0v1alpha1.Dash0TimeSeriesAggregationMatcher{
 							Operator: "is",
 							Value:    ptr.To("http.route"),
 						},
@@ -149,13 +171,26 @@ func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggrega
 					Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepAttributes,
 					Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
 						Context: "resource",
-						KeyMatcher: dash0v1alpha1.Dash0TimeSeriesAggregationMatcher{
+						KeyMatcher: &dash0v1alpha1.Dash0TimeSeriesAggregationMatcher{
 							Operator: "is_one_of",
 							Values:   []string{"service.name", "k8s.namespace.name"},
 						},
 					},
 				},
+				{
+					Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepEntity,
+					Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+						Entities: []string{"k8s.deployment", "k8s.namespace"},
+					},
+				},
+				{
+					Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+					Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+						Entities: []string{"k8s.pod"},
+					},
+				},
 			},
+			GaugeAggregation: ptr.To(dash0v1alpha1.Dash0GaugeAggregationAvg),
 		},
 		Status: dash0v1alpha1.Dash0TimeSeriesAggregationStatus{
 			SynchronizationStatus: "successful",
