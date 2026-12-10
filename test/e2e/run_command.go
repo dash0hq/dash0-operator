@@ -49,7 +49,7 @@ func run(cmd *exec.Cmd, logCommandArgs ...bool) (string, error) {
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if logOutputOnError {
-			e2ePrint(fmt.Sprintf("%s failed with error: (%v) %s", command, err, string(output)))
+			e2ePrint("%s failed with error: (%v) %s\n", command, err, strings.TrimSuffix(string(output), "\n"))
 		}
 		return string(output), fmt.Errorf("%s failed with error: (%v) %s", command, err, string(output))
 	} else if logOutputOnSuccess {
@@ -104,9 +104,15 @@ func runAndReturnStdoutStderr(cmd *exec.Cmd, logCommandArgs ...bool) (string, st
 
 	if err != nil {
 		if logOutputOnError {
-			e2ePrint(fmt.Sprintf("%s failed with error: (%v), stdout: %s, stderr: %s", command, err, stdout, stderr))
+			e2ePrint(
+				"%s failed with error: (%v), stdout: %s, stderr: %s\n",
+				command,
+				err,
+				stdout,
+				strings.TrimSuffix(stderr, "\n"),
+			)
 		}
-		return stdout, stderr, fmt.Errorf("%s failed with error: (%v)stdout: %s, stderr: %s\"", command, err, stdout, stderr)
+		return stdout, stderr, fmt.Errorf("%s failed with error: (%v), stdout: %s, stderr: %s", command, err, stdout, stderr)
 	} else if logOutputOnSuccess {
 		e2ePrint("stdout: %s; stderr: %s\n", stdout, stderr)
 	}

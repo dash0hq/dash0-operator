@@ -576,7 +576,7 @@ places:
   `docker run -it --rm --privileged --pid=host justincormack/nsenter1` or a similar mechanism to get access.)
   The volume contains three files, `logs.jsonl`, `metrics.jsonl`, and `traces.jsonl`, which are newline delimited JSON
   files of the collected telemetry.
-- After a failed test: In `test-resources/e2e/logs/kubectl_-n_otlp-sink_logs_otlp-sink-.*_--all-containers=true`.
+- After a failed test: In `test-resources/e2e/logs/<test name>/kubectl_-n_otlp-sink_logs_otlp-sink-.*_--all-containers=true.txt`.
 
 ### Installing Basic Infrastructure for End-to-End Tests
 
