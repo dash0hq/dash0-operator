@@ -293,7 +293,6 @@ As with `operator.telemetryCollectionEnabled=false` without Signal Control, most
 The others have no effect.
 
 The Edge Proxy sends its self-monitoring telemetry directly to the export of the operator configuration, unless that export is not a Dash0 export.
-On GKE Autopilot, the Edge Proxy does not send self-monitoring telemetry until its GKE Autopilot allowlist has been updated.
 
 ### Namespaced exports
 
