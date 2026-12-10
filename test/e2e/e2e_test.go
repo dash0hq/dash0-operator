@@ -3125,9 +3125,8 @@ spec:
 				},
 			)
 
-			// Instances have no Helm-level configuration, so they require a manually managed operator configuration
-			// resource; the synthetics-worker is also independent of telemetry collection, so this suite does not
-			// deploy collectors.
+			// This suite configures the instances directly on a manually managed operator configuration resource; the
+			// synthetics-worker is also independent of telemetry collection, so this suite does not deploy collectors.
 			By("deploying the Dash0 operator configuration resource manually")
 			deployDash0OperatorConfigurationResource(dash0OperatorConfigurationValues{
 				SelfMonitoringEnabled:      false,
