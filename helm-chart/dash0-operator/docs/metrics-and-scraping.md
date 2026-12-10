@@ -213,6 +213,6 @@ operator:
 
 ## Related Documentation
 
-- [Profiling](profiling.md) - Profiling support and OpenTelemetry eBPF profiler setup
+- [Profiling](profiling.md) - Profiling support and the operator-managed eBPF profiler
 - [Configuration](configuration.md) - Configuration options
 - [Advanced Configuration](advanced-configuration.md) - Advanced topics including exporting to other backends
