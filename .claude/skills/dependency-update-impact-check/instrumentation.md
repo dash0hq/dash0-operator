@@ -8,10 +8,10 @@ This file applies when the update changes one of these pins:
 | OpenTelemetry Java agent | `images/instrumentation/jvm/pom.xml` | Dependabot (maven) | `open-telemetry/opentelemetry-java-instrumentation` |
 | Dash0 Node.js distribution | `images/instrumentation/node.js/package.json` and `package-lock.json` | Dependabot (npm) | npm `@dash0/opentelemetry` (`@dash0hq/opentelemetry` before July 2025), `dash0hq/opentelemetry-js-distribution`; transitive `@opentelemetry/*` packages from `open-telemetry/opentelemetry-js` and `opentelemetry-js-contrib` |
 | Dash0 .NET distribution | `images/instrumentation/dotnet/dash0-dotnet-distribution-version` | `update-dotnet-distribution.yaml` | `dash0hq/opentelemetry-dotnet-distribution` |
-| Dash0 Python distribution | `images/instrumentation/python/dash0-python-distribution-version` | `update-python-distribution.yaml` | `dash0hq/opentelemetry-python-distribution` |
+| Dash0 Python distribution | `images/instrumentation/python/dash0-python-distribution-version` | `update-python-distribution.yaml` | PyPI `dash0-opentelemetry`, `dash0hq/opentelemetry-python-distribution` |
 | Dash0 Ruby distribution | `images/instrumentation/ruby/dash0-ruby-distribution-version` | `update-ruby-distribution.yaml` | `dash0hq/opentelemetry-ruby-distribution` |
 
-The `update.sh` scripts of the four version-file pins take the latest release, including pre-releases.
+The `update.sh` scripts of the four version-file pins take the latest release, including pre-releases, except the Python one, which takes the latest version PyPI reports for `dash0-opentelemetry`.
 
 ## Node.js packages
 
@@ -31,14 +31,16 @@ Extract the sections of the version range, and of the newer releases (step 3 of 
 
 ## Python and Ruby packages
 
-The PR of a Python or Ruby distribution update only changes the git ref in the version file.
-The Dockerfile builds from the source archive of that ref, and the distribution pins the OpenTelemetry packages there:
+The PR of a Python or Ruby distribution update only changes the version in the version file.
+The Dockerfile installs the Python distribution from PyPI with its `[pinned]` extra and builds the Ruby one from the source archive of that ref.
+The distribution pins the OpenTelemetry packages in its repository, at the release tag:
 
 * Python: the `pyproject.toml` files under `packages/`.
-  The one of `packages/dash0-opentelemetry` pins the whole dependency tree with exact versions.
+  The one of `packages/dash0-opentelemetry` pins the OpenTelemetry packages with exact versions, and the support libraries it shares with applications only in its `[pinned]` extra.
+  The release tag of version `X.Y.Z` is `vX.Y.Z`.
 * Ruby: `packaging/Gemfile.lock`
 
-Compare these files between the old and the new ref, and treat the changed and added packages like the Node.js ones: the SDK and the instrumentation base package are tier A, the individual instrumentations are tier B.
+Compare these files between the old and the new release tag, and treat the changed and added packages like the Node.js ones: the SDK and the instrumentation base package are tier A, the individual instrumentations are tier B.
 The release notes of the tier A packages are in `open-telemetry/opentelemetry-python` and `opentelemetry-python-contrib`, and in `open-telemetry/opentelemetry-ruby` and `opentelemetry-ruby-contrib`.
 
 ## Usage inventory
@@ -96,7 +98,7 @@ Every path, entry point, asset name, env var and config key that the operator, t
   * the env vars that the injector sets for it
   * the minimum .NET version
 * **Python distribution:**
-  * the source paths the Dockerfile builds from: the packages it installs, the `sitecustomize.py` and the `all-dependencies.txt` it copies
+  * the `[pinned]` extra the Dockerfile installs, and the `sitecustomize.py` and `all-dependencies.txt` it copies
   * dependency pins that can conflict with applications (for example `protobuf`, `opentelemetry-api`): the ranges in `dash0/opentelemetry/injector/all-dependencies.txt`, against which `sitecustomize.py` checks the application
   * the minimum Python version, and the self-deactivation behavior
 * **Ruby distribution:**

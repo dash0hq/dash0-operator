@@ -56,49 +56,23 @@ COPY dotnet/dash0-dotnet-distribution-version .
 COPY dotnet/download-instrumentation.sh .
 RUN ./download-instrumentation.sh
 
-# download the Dash0 OpenTelemetry Python distribution source tree at a pinned release. The pin file
-# (images/instrumentation/python/dash0-python-distribution-version) holds a release tag (`vX.Y.Z`) of
-# github.com/dash0hq/opentelemetry-python-distribution plus the SHA-256 of the source tarball GitHub serves for that
-# tag, as KEY=value lines sourced by this stage; python/update.sh writes both and rewrites the whole file, so it must
-# not contain comments.
-FROM alpine:3.25.0 AS download-dash0-python-distribution
-RUN apk add --no-cache curl tar
-COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
-RUN . /tmp/dash0-python-distribution-version && \
-  case "${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" in \
-    v[0-9]*.[0-9]*.[0-9]*) ;; \
-    *) echo "not a release tag: ${DASH0_PYTHON_DISTRIBUTION_VERSION}" && exit 1 ;; \
-  esac && \
-  curl -sSfL -o /tmp/dash0-python-distribution.tar.gz \
-    "https://github.com/dash0hq/opentelemetry-python-distribution/archive/${DASH0_PYTHON_DISTRIBUTION_VERSION:?}.tar.gz" && \
-  echo "${DASH0_PYTHON_DISTRIBUTION_SHA256:?}  /tmp/dash0-python-distribution.tar.gz" | sha256sum -c - && \
-  mkdir -p /dash0-python-distribution && \
-  tar -xzf /tmp/dash0-python-distribution.tar.gz --strip-components=1 -C /dash0-python-distribution && \
-  rm /tmp/dash0-python-distribution.tar.gz
-
 # install Python artifacts (glibc)
 FROM python:3.14.10-trixie AS build-python-glibc
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
-COPY --from=download-dash0-python-distribution /dash0-python-distribution /tmp/dash0-python-distribution
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-# Install the Dash0 Python distribution's workspace packages from local paths, since a release tag can exist before its
-# packages are published to PyPI. Listing them in the same pip invocation lets pip resolve the inter-dependencies
-# against the local sources; a workspace package that dash0-opentelemetry depends on but that is missing from this list
-# is resolved from PyPI instead. The dash0-opentelemetry package pins the full instrumentation set as regular
-# dependencies, so we do not need to install any additional packages on top. Keep this list in sync with the musl stage
-# below.
+# The pin file (images/instrumentation/python/dash0-python-distribution-version) holds the PyPI version of
+# dash0-opentelemetry as a KEY=value line sourced by this stage; python/update.sh rewrites the whole file, so it must not
+# contain comments. pip resolves the rest of the distribution from PyPI, so a package that a release of
+# dash0-opentelemetry adds needs no change here. Keep this stage in sync with the musl stage below.
 # The [pinned] extra pins the support libraries the distribution shares with applications (wrapt, packaging and the
 # like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on.
 # sitecustomize.py checks the application's packages against the all-dependencies.txt next to it. The distribution ships
 # that manifest with the version ranges its injected tree supports, so it is copied along with sitecustomize.py.
-RUN pip install --quiet --root-user-action ignore --target . \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-pyproto \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-common \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  '/tmp/dash0-python-distribution/packages/dash0-opentelemetry[pinned]' && \
+COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN . /tmp/dash0-python-distribution-version && \
+  pip install --quiet --root-user-action ignore --target . \
+  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
@@ -106,15 +80,11 @@ RUN pip install --quiet --root-user-action ignore --target . \
 FROM python:3.14.10-alpine3.24 AS build-python-musl
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
-COPY --from=download-dash0-python-distribution /dash0-python-distribution /tmp/dash0-python-distribution
+COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN pip install --quiet --root-user-action ignore --target . \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-pyproto \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-common \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  '/tmp/dash0-python-distribution/packages/dash0-opentelemetry[pinned]' && \
+RUN . /tmp/dash0-python-distribution-version && \
+  pip install --quiet --root-user-action ignore --target . \
+  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
