@@ -51,34 +51,21 @@ var _ = Describe(
 		ctx := context.Background()
 		logger := logd.FromContext(ctx)
 
-		reconcileDatasetAndReturnError := func() error {
+		reconcileDataset := func() {
 			GinkgoHelper()
 			result, err := datasetReconciler.Reconcile(
 				ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName},
 				},
 			)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(Equal(reconcile.Result{}))
-			return err
-		}
-
-		reconcileDataset := func() {
-			GinkgoHelper()
-			Expect(reconcileDatasetAndReturnError()).To(Succeed())
 		}
 
 		deleteDatasetDeleteEndpoint := func() *gock.Request {
 			return gock.New(ApiEndpointTest).
 				Delete(fmt.Sprintf("%s/%s", datasetCollection, fmt.Sprintf(datasetOriginPattern, clusterId))).
 				MatchHeader("Authorization", AuthorizationHeaderTest)
-		}
-
-		createAndDeleteDatasetResourceWithFinalizer := func() {
-			GinkgoHelper()
-			dataset := createDatasetResource()
-			dataset.Finalizers = []string{dash0dashv1alpha1.DatasetFinalizerId}
-			Expect(k8sClient.Create(ctx, dataset)).To(Succeed())
-			Expect(k8sClient.Delete(ctx, dataset)).To(Succeed())
 		}
 
 		BeforeAll(
@@ -153,7 +140,6 @@ var _ = Describe(
 					fmt.Sprintf(datasetOriginPattern, clusterId),
 					"",
 				)
-				Expect(getDatasetResource(ctx).Finalizers).To(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
 				Expect(gock.IsDone()).To(BeTrue())
 			},
 		)
@@ -277,210 +263,21 @@ var _ = Describe(
 		)
 
 		It(
-			"deletes the dataset by its origin and removes the finalizer when the resource is deleted", func() {
+			"deletes the dataset by its origin when the resource has been deleted", func() {
 				deleteDatasetDeleteEndpoint().Times(1).Reply(200)
 
-				createAndDeleteDatasetResourceWithFinalizer()
 				reconcileDataset()
 
-				verifyDatasetResourceIsGone(ctx)
 				Expect(gock.IsDone()).To(BeTrue())
 			},
 		)
 
 		It(
-			"removes the finalizer when the dataset does not exist in Dash0", func() {
-				deleteDatasetDeleteEndpoint().Times(1).Reply(404)
-
-				createAndDeleteDatasetResourceWithFinalizer()
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"keeps the finalizer and returns an error when the delete fails", func() {
-				deleteDatasetDeleteEndpoint().Times(3).Reply(500)
-
-				createAndDeleteDatasetResourceWithFinalizer()
-				Expect(reconcileDatasetAndReturnError()).To(MatchError(ContainSubstring("unexpected status code 500")))
-
-				Expect(getDatasetResource(ctx).Finalizers).To(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"removes the finalizer when the delete fails with an error that is not retried", func() {
-				deleteDatasetDeleteEndpoint().Times(1).Reply(400).JSON(map[string]any{"message": "rejected"})
-
-				createAndDeleteDatasetResourceWithFinalizer()
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"keeps the finalizer when the resource is deleted during the first sync, and deletes the dataset after", func() {
-				gock.New(ApiEndpointTest).Get(datasetSlugPath).Times(1).Reply(404)
-				gock.New(ApiEndpointTest).Post(datasetCollection).Times(1).Reply(201).JSON(datasetResponse(clusterId))
-				gock.New(ApiEndpointTest).
-					Put(datasetSlugPath).
-					AddMatcher(
-						func(_ *http.Request, _ *gock.Request) (bool, error) {
-							return true, client.IgnoreNotFound(k8sClient.Delete(ctx, createDatasetResource()))
-						},
-					).
-					Times(1).
-					Reply(200).
-					JSON(datasetResponse(clusterId))
-
-				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
-				reconcileDataset()
-
-				dataset := getDatasetResource(ctx)
-				Expect(dataset.DeletionTimestamp).NotTo(BeNil())
-				Expect(dataset.Finalizers).To(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-
-				deleteDatasetDeleteEndpoint().Times(1).Reply(200)
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"removes the finalizer when the delete keeps failing after the delete timeout", func() {
-				deleteDatasetDeleteEndpoint().Times(3).Reply(500)
-				datasetReconciler.deleteTimeout = 0
-
-				createAndDeleteDatasetResourceWithFinalizer()
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"removes the finalizer again when the first sync is skipped because there is no API config", func() {
-				datasetReconciler.defaultApiConfigs.Clear()
-				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
-				reconcileDataset()
-
-				Expect(getDatasetResource(ctx).Finalizers).NotTo(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-			},
-		)
-
-		It(
-			"does not add the finalizer while the monitoring resource is being deleted", func() {
-				monitoringResource := LoadMonitoringResourceOrFail(ctx, k8sClient, Default)
-				monitoringResource.Finalizers = []string{dash0common.MonitoringFinalizerId}
-				Expect(k8sClient.Update(ctx, monitoringResource)).To(Succeed())
-				Expect(k8sClient.Delete(ctx, monitoringResource)).To(Succeed())
-				gock.New(ApiEndpointTest).Get(datasetSlugPath).Times(1).Reply(404)
-				gock.New(ApiEndpointTest).Post(datasetCollection).Times(1).Reply(201).JSON(datasetResponse(clusterId))
-				gock.New(ApiEndpointTest).Put(datasetSlugPath).Times(1).Reply(200).JSON(datasetResponse(clusterId))
-
-				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
-				reconcileDataset()
-
-				Expect(getDatasetResource(ctx).Finalizers).NotTo(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-				Expect(gock.IsDone()).To(BeTrue())
-			},
-		)
-
-		It(
-			"removes the finalizer without deleting the dataset when there is no monitoring resource", func() {
-				createAndDeleteDatasetResourceWithFinalizer()
+			"does not delete the dataset when the resource has been deleted and there is no monitoring resource",
+			func() {
 				DeleteMonitoringResourceIfItExists(ctx, k8sClient)
+
 				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-			},
-		)
-
-		It(
-			"does not add the finalizer when the dataset is not synchronized", func() {
-				DeleteMonitoringResourceIfItExists(ctx, k8sClient)
-				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
-				reconcileDataset()
-
-				Expect(getDatasetResource(ctx).Finalizers).NotTo(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-			},
-		)
-
-		It(
-			"keeps the finalizer and retries when the API config of the namespace has not been loaded yet", func() {
-				DeleteMonitoringResourceIfItExists(ctx, k8sClient)
-				EnsureMonitoringResourceExistsAndIsAvailable(ctx, k8sClient)
-				createAndDeleteDatasetResourceWithFinalizer()
-
-				result, err := datasetReconciler.Reconcile(
-					ctx, reconcile.Request{
-						NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName},
-					},
-				)
-
-				Expect(err).NotTo(HaveOccurred())
-				Expect(result.RequeueAfter).To(Equal(datasetDeleteRetryDelay))
-				Expect(getDatasetResource(ctx).Finalizers).To(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-			},
-		)
-
-		It(
-			"removes the finalizer when the API config of the namespace is still missing after the timeout", func() {
-				DeleteMonitoringResourceIfItExists(ctx, k8sClient)
-				EnsureMonitoringResourceExistsAndIsAvailable(ctx, k8sClient)
-				datasetReconciler.deleteTimeout = 0
-				createAndDeleteDatasetResourceWithFinalizer()
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-			},
-		)
-
-		It(
-			"keeps the finalizer and retries when the operator has just started and has no API config yet", func() {
-				datasetReconciler.defaultApiConfigs.Clear()
-				createAndDeleteDatasetResourceWithFinalizer()
-
-				result, err := datasetReconciler.Reconcile(
-					ctx, reconcile.Request{
-						NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName},
-					},
-				)
-
-				Expect(err).NotTo(HaveOccurred())
-				Expect(result.RequeueAfter).To(Equal(datasetDeleteRetryDelay))
-				Expect(getDatasetResource(ctx).Finalizers).To(ContainElement(dash0dashv1alpha1.DatasetFinalizerId))
-			},
-		)
-
-		It(
-			"removes the finalizer during the startup grace period when there is no monitoring resource", func() {
-				datasetReconciler.defaultApiConfigs.Clear()
-				createAndDeleteDatasetResourceWithFinalizer()
-				DeleteMonitoringResourceIfItExists(ctx, k8sClient)
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
-			},
-		)
-
-		It(
-			"removes the finalizer when there is still no API config after the startup grace period", func() {
-				datasetReconciler.defaultApiConfigs.Clear()
-				datasetReconciler.startedAt = time.Now().Add(-datasetApiConfigStartupGracePeriod)
-				createAndDeleteDatasetResourceWithFinalizer()
-				reconcileDataset()
-
-				verifyDatasetResourceIsGone(ctx)
 			},
 		)
 
@@ -617,14 +414,6 @@ func getDatasetResource(ctx context.Context) *dash0dashv1alpha1.Dash0Dataset {
 	return dataset
 }
 
-func verifyDatasetResourceIsGone(ctx context.Context) {
-	GinkgoHelper()
-	err := k8sClient.Get(
-		ctx, types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName}, &dash0dashv1alpha1.Dash0Dataset{},
-	)
-	Expect(apierrors.IsNotFound(err)).To(BeTrue(), "expected the dataset resource to be gone, got %v", err)
-}
-
 func deleteDatasetResourceIfItExists(ctx context.Context) {
 	dataset := &dash0dashv1alpha1.Dash0Dataset{}
 	err := k8sClient.Get(ctx, types.NamespacedName{Namespace: TestNamespaceName, Name: datasetName}, dataset)
@@ -632,10 +421,6 @@ func deleteDatasetResourceIfItExists(ctx context.Context) {
 		return
 	}
 	Expect(err).NotTo(HaveOccurred())
-	if len(dataset.Finalizers) > 0 {
-		dataset.Finalizers = nil
-		Expect(k8sClient.Update(ctx, dataset)).To(Succeed())
-	}
 	err = k8sClient.Delete(
 		ctx,
 		&dash0dashv1alpha1.Dash0Dataset{ObjectMeta: metav1.ObjectMeta{Name: datasetName, Namespace: TestNamespaceName}},
