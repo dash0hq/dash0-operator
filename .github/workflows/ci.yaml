@@ -9,6 +9,13 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+    # TMP: only for testing cancel_run_on_failed_image_build on the branch, remove before merging.
+    inputs:
+      tmp_fail_build_images:
+        required: false
+        default: false
+        type: boolean
+        description: TMP - make build_and_push_images fail.
 
 concurrency:
   # Branches and PR all run in their individual, separate concurrency groups (with cancel-in-progress: true). The main
@@ -212,6 +219,13 @@ jobs:
     timeout-minutes: 120
 
     steps:
+      # TMP: only for testing cancel_run_on_failed_image_build on the branch, remove before merging.
+      - name: TMP fail on request
+        if: ${{ inputs.tmp_fail_build_images }}
+        run: |
+          echo "TMP: failing on request (tmp_fail_build_images)"
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
@@ -561,11 +575,13 @@ jobs:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
 
+  # Does not wait for build_and_push_images, since e2e.yaml builds the images of this repository itself. If
+  # build_and_push_images does not succeed, cancel_run_on_failed_image_build cancels the run. A cancelled run keeps
+  # running jobs whose condition still evaluates to true, so neither this job nor the jobs of e2e.yaml may use always().
+  # TMP: the condition also allows this branch, for testing, remove before merging.
   e2e_tests:
     name: End-to-end Tests
-    needs:
-      - build_and_push_images
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.build_and_push_images.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/ope-795-build-e2e-parallel' }}
     permissions:
       contents: read
       packages: read
@@ -574,6 +590,32 @@ jobs:
     secrets:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
+
+  # Stops e2e_tests on main when build_and_push_images has not succeeded, the result of the tests would not matter
+  # anymore. !cancelled() instead of always(), since a run that has already been cancelled needs no second cancel.
+  # e2e.yaml looks this job up by its name, to skip its failure notification after the cancel.
+  # TMP: the condition also allows this branch, for testing, remove before merging.
+  cancel_run_on_failed_image_build:
+    name: Cancel Run on Failed Image Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    needs:
+      - build_and_push_images
+    if: |
+      !cancelled() &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/ope-795-build-e2e-parallel') &&
+      needs.build_and_push_images.result != 'success'
+
+    steps:
+      - name: cancel the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_IMAGES_RESULT: ${{ needs.build_and_push_images.result }}
+        run: |
+          echo "Build Images has not succeeded (result: $BUILD_IMAGES_RESULT), cancelling the run to stop the e2e tests"
+          gh api --silent --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   # Runs the GKE Autopilot WorkloadAllowlist check for every commit pushed to main. The check uses the local Helm chart
   # from this commit together with the official images that build_and_push_images just pushed with the "main-dev" tag.

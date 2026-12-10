@@ -182,10 +182,34 @@ jobs:
           path: test-resources/e2e/logs
           if-no-files-found: ignore
 
+      # ci.yaml cancels the run on main with its job "Cancel Run on Failed Image Build" when Build Images has not
+      # succeeded, the outcome of the tests does not matter then. The jobs are listed without a token, so this job needs
+      # no actions permission, and a failed request lets the failure notification through.
+      - name: Check whether the run has been cancelled because Build Images has not succeeded
+        id: failed-image-build-check
+        if: cancelled() && inputs.notify_slack
+        run: |
+          run_url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jobs_url="$run_url/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+          if ! jobs_json="$(curl --fail --silent --show-error --max-time 30 "$jobs_url")"; then
+            echo "::warning::The jobs of this run could not be listed, sending the failure notification."
+            exit 0
+          fi
+          # A skipped job has no runner. A job that a re-run has copied from an earlier attempt keeps its runner, but
+          # started before it was created.
+          cancel_job_runner="$(jq -r --arg name "Cancel Run on Failed Image Build" \
+            '.jobs[] | select(.name == $name and .started_at >= .created_at) | .runner_name // empty' <<< "$jobs_json")"
+          if [[ -n "$cancel_job_runner" ]]; then
+            echo "the run has been cancelled since Build Images has not succeeded, skipping the failure notification"
+            echo "cancelled_by_failed_image_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # cancelled() covers a job that exceeds timeout-minutes, for which failure() is false. A manual cancellation is
       # reported as a failure as well.
       - name: Send Slack notification on failure
-        if: (failure() || cancelled()) && inputs.notify_slack
+        if: >-
+          (failure() || cancelled()) && inputs.notify_slack &&
+          steps.failed-image-build-check.outputs.cancelled_by_failed_image_build != 'true'
         uses: ./.github/actions/slack-notification
         with:
           status: failure
