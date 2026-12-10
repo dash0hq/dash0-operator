@@ -65,7 +65,8 @@ WORKDIR /dash0-instrumentation/python
 # contain comments. pip resolves the rest of the distribution from PyPI, so a package that a release of
 # dash0-opentelemetry adds needs no change here. Keep this stage in sync with the musl stage below.
 # The [pinned] extra pins the support libraries the distribution shares with applications (wrapt, packaging and the
-# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on.
+# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on. pip
+# only warns when an extra does not exist, so the build fails unless the installed metadata declares it.
 # sitecustomize.py checks the application's packages against the all-dependencies.txt next to it. The distribution ships
 # that manifest with the version ranges its injected tree supports, so it is copied along with sitecustomize.py.
 COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
@@ -73,6 +74,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN . /tmp/dash0-python-distribution-version && \
   pip install --quiet --root-user-action ignore --target . \
   "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
@@ -85,6 +87,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN . /tmp/dash0-python-distribution-version && \
   pip install --quiet --root-user-action ignore --target . \
   "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
