@@ -12,12 +12,14 @@ fi
 
 branch_name="update-python-distribution"
 version_file="images/instrumentation/python/dash0-python-distribution-version"
+requirements_file="images/instrumentation/python/dash0-python-distribution-requirements.txt"
+changed_files=("$version_file" "$requirements_file")
 
 base_sha=$(git rev-parse HEAD)
 
 images/instrumentation/python/update.sh
 
-if git diff-files --quiet "$version_file"; then
+if git diff-files --quiet -- "${changed_files[@]}"; then
   echo "There are no changes, everything up to date."
   exit 0
 fi
@@ -32,13 +34,25 @@ gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
   -f ref="refs/heads/${branch_name}" \
   -f sha="${base_sha}" >/dev/null
 
+# The base64-encoded file contents and the additions are passed to jq via --rawfile and --slurpfile, not via --arg and
+# --argjson: the lock file can exceed the maximum length of a single command line argument (MAX_ARG_STRLEN, 128 KiB).
+contents_file=$(mktemp)
+additions_file=$(mktemp)
+trap 'rm -f "$contents_file" "$additions_file"' EXIT
+for file in "${changed_files[@]}"; do
+  base64 < "$file" | tr -d '\n' > "$contents_file"
+  jq -n \
+    --arg path "$file" \
+    --rawfile contents "$contents_file" \
+    '{ path: $path, contents: $contents }' >> "$additions_file"
+done
+
 jq -n \
   --arg repo "$GITHUB_REPOSITORY" \
   --arg branch "$branch_name" \
   --arg headline "$commit_message" \
   --arg oid "$base_sha" \
-  --arg path "$version_file" \
-  --arg contents "$(base64 < "$version_file" | tr -d '\n')" \
+  --slurpfile additions "$additions_file" \
   '{
     query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
     variables: {
@@ -46,7 +60,7 @@ jq -n \
         branch:          { repositoryNameWithOwner: $repo, branchName: $branch },
         message:         { headline: $headline },
         expectedHeadOid: $oid,
-        fileChanges:     { additions: [ { path: $path, contents: $contents } ] }
+        fileChanges:     { additions: $additions }
       }
     }
   }' | gh api graphql --input - >/dev/null

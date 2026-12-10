@@ -10,6 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 package=dash0-opentelemetry
 version_file=dash0-python-distribution-version
 version_variable=DASH0_PYTHON_DISTRIBUTION_VERSION
+requirements_file=dash0-python-distribution-requirements.txt
 
 echo "Checking for new ${package} releases on PyPI..."
 
@@ -43,8 +44,20 @@ fi
 
 echo "Updating version from $current_version to $latest_version"
 
+# The Dockerfile installs the distribution with pip --require-hashes from this lock file, which pins every package of
+# the injected tree with the hashes of all its published files. --universal covers every platform the image is built
+# for (glibc and musl, amd64 and arm64).
+echo "${package}[pinned]==${latest_version}" | \
+  uv pip compile - \
+  --universal \
+  --python-version 3.14 \
+  --generate-hashes \
+  --custom-compile-command "images/instrumentation/python/update.sh" \
+  --quiet \
+  --output-file "$requirements_file"
+
 cat > "$version_file" <<EOF
 ${version_variable}=${latest_version}
 EOF
 
-echo "Version file updated successfully"
+echo "Version file and $requirements_file updated successfully"
