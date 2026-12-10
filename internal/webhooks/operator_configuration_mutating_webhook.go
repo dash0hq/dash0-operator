@@ -215,8 +215,9 @@ func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigura
 
 // setSyntheticsWorkerInstanceDefaults defaults each synthetics-worker instance's NodeAffinity to the same
 // dash0.com/enable=false exclusion and Linux-only node selection used by every other workload the operator manages
-// (see values.yaml's deploymentNodeAffinity and friends). Instances are not configured via the Helm chart, so unlike
-// those other workloads this default cannot be expressed as a Helm value and must be applied here instead.
+// (see values.yaml's deploymentNodeAffinity and friends). Instances reach the operator configuration resource either
+// directly or, when the Helm chart manages the resource, via operator.syntheticsWorker.instances; applying the default
+// here covers both paths.
 func setSyntheticsWorkerInstanceDefaults(spec *dash0v1alpha1.Dash0OperatorConfigurationSpec) bool {
 	patchRequired := false
 	for i := range spec.SyntheticsWorker.Instances {

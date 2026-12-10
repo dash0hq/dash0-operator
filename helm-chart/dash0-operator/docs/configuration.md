@@ -271,6 +271,7 @@ Use it to configure `http` or `grpc` exports, or a combination of exports, which
 Both settings can be combined: the Dash0 export derived from `operator.dash0Export.*` becomes the first entry of `spec.exports`, the entries of `operator.exports` follow.
 However, for any setup with more than one export, we recommend configuring all exports via `operator.exports`, including the `dash0` export(s), instead of spreading them over two different Helm values.
 Note that the entries of `operator.exports` are transported to the operator manager via a Kubernetes ConfigMap, that is, unlike the `operator.dash0Export.*` values, they are applied without restarting the operator manager pod when you change them via `helm upgrade`.
+The same applies to `operator.syntheticsWorker.instances`, which the operator manager writes to `spec.syntheticsWorker.instances`, see [Dash0 Synthetics Worker](synthetics-worker.md).
 
 If an operator configuration resource with any other name already exists in the cluster (e.g. a manually created operator configuration resource), the operator will treat this as an error and refuse to overwrite the existing operator configuration resource with the values provided via Helm.
 
