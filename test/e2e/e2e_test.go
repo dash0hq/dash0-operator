@@ -3994,6 +3994,7 @@ spec:
 			})
 
 			It("should not use the operator-managed webhook certificates", func() {
+				Fail("TMP: deliberate failure to test the failure report of shard 2")
 				verifyOperatorManagedCertificatesAreNotUsed(operatorNamespace)
 			})
 		})
@@ -6292,6 +6293,7 @@ spec:
 
 		Describe("without any Dash0 monitoring resources", func() {
 			It("should not deploy the OpenTelemetry target-allocator", func() {
+				Fail("TMP: deliberate failure to test the failure report of shard 3")
 				verifyThatTargetAllocatorIsNotDeployed(operatorNamespace)
 			})
 		})
