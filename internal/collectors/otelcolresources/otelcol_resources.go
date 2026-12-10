@@ -52,6 +52,9 @@ type OTelColResourceManager struct {
 	filelogOffsetHostPathProbeResult atomic.Pointer[hostPathProbeResult]
 	lastInconclusiveHostPathProbe    atomic.Pointer[string]
 	lastFilelogOffsetStorageDecision atomic.Pointer[string]
+	// lastOttlValidationResults holds the validation results of the filters and transforms of the monitoring resources
+	// from the last reconciliation, see withoutInvalidFiltersAndTransforms.
+	lastOttlValidationResults atomic.Pointer[ottlValidationResults]
 
 	// reportMutex guards the reporter and reportsHaveBeenSkipped, and serializes the leader check of
 	// reportGoMemLimitInversions with ConsumeSkippedReports.
@@ -298,11 +301,10 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 			"these namespaces have a namespace-specific export, since the routing connector does not support profiles.",
 			otlpExporters.AllNamespaceKeys()))
 	}
-	desiredState, err := assembleDesiredStateForUpsert(
-		config,
-		allMonitoringResources,
-		extraConfig,
-	)
+	validatedMonitoringResources, validationResults :=
+		withoutInvalidFiltersAndTransforms(allMonitoringResources, m.lastOttlValidationResults.Load(), logger)
+	m.lastOttlValidationResults.Store(validationResults)
+	desiredState, err := assembleDesiredStateForUpsert(config, validatedMonitoringResources, extraConfig)
 	if err != nil {
 		return false, false, err
 	}
