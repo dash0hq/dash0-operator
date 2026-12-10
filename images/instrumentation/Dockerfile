@@ -62,19 +62,23 @@ RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
 # The pin file (images/instrumentation/python/dash0-python-distribution-version) holds the PyPI version of
 # dash0-opentelemetry as a KEY=value line sourced by this stage; python/update.sh rewrites the whole file, so it must not
-# contain comments. pip resolves the rest of the distribution from PyPI, so a package that a release of
-# dash0-opentelemetry adds needs no change here. Keep this stage in sync with the musl stage below.
+# contain comments. Keep this stage in sync with the musl stage below.
+# python/update.sh also generates python/dash0-python-distribution-requirements.txt from dash0-opentelemetry[pinned] at
+# that version: the whole injected tree, every package pinned with the hashes of all its files on PyPI. pip installs it
+# with --require-hashes, so a file on PyPI that changed since the lock was generated fails the build, and with
+# --only-binary, since the build dependencies of a source distribution would be installed without a hash check.
 # The [pinned] extra pins the support libraries the distribution shares with applications (wrapt, packaging and the
-# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on. pip
-# only warns when an extra does not exist, so the build fails unless the installed metadata declares it.
+# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on.
+# uv pip compile only warns when an extra does not exist, so the build fails unless the installed metadata declares it.
+# The path of that metadata also fails the build when the lock file and the pin file disagree on the version.
 # sitecustomize.py checks the application's packages against the all-dependencies.txt next to it. The distribution ships
 # that manifest with the version ranges its injected tree supports, so it is copied along with sitecustomize.py.
-COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
+COPY python/dash0-python-distribution-version python/dash0-python-distribution-requirements.txt /tmp/
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN . /tmp/dash0-python-distribution-version && \
   pip install --quiet --root-user-action ignore --target . \
-  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
-  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
+  --require-hashes --only-binary :all: -r /tmp/dash0-python-distribution-requirements.txt && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION:?}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
@@ -82,12 +86,12 @@ RUN . /tmp/dash0-python-distribution-version && \
 FROM python:3.14.10-alpine3.24 AS build-python-musl
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
-COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
+COPY python/dash0-python-distribution-version python/dash0-python-distribution-requirements.txt /tmp/
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN . /tmp/dash0-python-distribution-version && \
   pip install --quiet --root-user-action ignore --target . \
-  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
-  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
+  --require-hashes --only-binary :all: -r /tmp/dash0-python-distribution-requirements.txt && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION:?}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 

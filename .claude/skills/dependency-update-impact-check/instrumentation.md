@@ -31,8 +31,9 @@ Extract the sections of the version range, and of the newer releases (step 3 of 
 
 ## Python and Ruby packages
 
-The PR of a Python or Ruby distribution update only changes the version in the version file.
-The Dockerfile installs the Python distribution from PyPI with its `[pinned]` extra and builds the Ruby one from the source archive of that ref.
+The PR of a Ruby distribution update only changes the version in the version file, and the Dockerfile builds it from the source archive of that ref.
+The PR of a Python distribution update also changes `images/instrumentation/python/dash0-python-distribution-requirements.txt`, the lock file that `update.sh` generates from `dash0-opentelemetry[pinned]` and that the Dockerfile installs from PyPI with `--require-hashes`.
+Its diff shows every package of the injected tree that changed, including the transitive ones that the distribution does not pin itself.
 The distribution pins the OpenTelemetry packages in its repository, at the release tag:
 
 * Python: the `pyproject.toml` files under `packages/`.
@@ -98,7 +99,7 @@ Every path, entry point, asset name, env var and config key that the operator, t
   * the env vars that the injector sets for it
   * the minimum .NET version
 * **Python distribution:**
-  * the `[pinned]` extra the Dockerfile installs, and the `sitecustomize.py` and `all-dependencies.txt` it copies
+  * the `[pinned]` extra the lock file is generated from, and the `sitecustomize.py` and `all-dependencies.txt` it copies
   * dependency pins that can conflict with applications (for example `protobuf`, `opentelemetry-api`): the ranges in `dash0/opentelemetry/injector/all-dependencies.txt`, against which `sitecustomize.py` checks the application
   * the minimum Python version, and the self-deactivation behavior
 * **Ruby distribution:**
