@@ -484,7 +484,7 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 				after := &appsv1.Deployment{}
 				Expect(k8sClient.Get(ctx, key, after)).To(Succeed())
 				Expect(after.Spec.Template.Labels).To(
-					HaveKeyWithValue("cloud.google.com/matching-allowlist", "dash0-synthetics-worker-v1.0.5"))
+					HaveKeyWithValue("cloud.google.com/matching-allowlist", "dash0-synthetics-worker-v1.0.6"))
 				Expect(after.Spec.Selector).To(Equal(before.Spec.Selector))
 			})
 	})

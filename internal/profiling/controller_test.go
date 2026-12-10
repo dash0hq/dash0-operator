@@ -503,7 +503,7 @@ func TestWorkloadsCarryGkeAutopilotAllowlistLabel(t *testing.T) {
 			r.Manager.ResourceManager.Config.IsGkeAutopilot = isGkeAutopilot
 			reconcile(t, r, configuration)
 			for component, allowlist := range map[string]string{
-				"ebpf-profiler": "dash0-ebpf-profiler-v1.0.5", "debuginfo-proxy": "dash0-debuginfo-proxy-v1.0.5",
+				"ebpf-profiler": "dash0-ebpf-profiler-v1.0.6", "debuginfo-proxy": "dash0-debuginfo-proxy-v1.0.6",
 			} {
 				ds := &appsv1.DaemonSet{}
 				require.NoError(t, r.Get(context.Background(), key(component), ds))
