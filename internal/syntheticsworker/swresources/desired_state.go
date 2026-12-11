@@ -5,6 +5,7 @@ package swresources
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -314,7 +315,7 @@ func assembleDeployment(
 }
 
 func enableBrowserChecks(container *corev1.Container, slots int32) []corev1.Volume {
-	container.SecurityContext.Capabilities.Add = browserCheckCapabilities
+	container.SecurityContext.Capabilities.Add = slices.Clone(browserCheckCapabilities)
 	container.Env = append(container.Env,
 		corev1.EnvVar{Name: taskKindsEnvVarName, Value: taskKindsWithBrowser},
 		corev1.EnvVar{Name: browserSlotsEnvVarName, Value: strconv.Itoa(int(slots))},

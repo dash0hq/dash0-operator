@@ -311,7 +311,7 @@ type SyntheticsWorkerBrowserChecks struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=2
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=64
+	// +kubebuilder:validation:Maximum=63
 	Slots *int32 `json:"slots,omitempty"`
 }
 

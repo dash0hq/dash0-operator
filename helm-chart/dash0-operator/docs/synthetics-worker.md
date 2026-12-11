@@ -78,9 +78,10 @@ for the full `SyntheticsWorker`/`SyntheticsWorkerInstance` schema, including per
 ## How it works
 
 For each configured instance, the operator creates one Deployment in the operator's own namespace. All instances run
-with one shared ServiceAccount, `<prefix>-synthetics-worker-sa`, which the operator creates as well. The authorization token is passed to the pod as an environment variable, either from the literal
-`authorization.token` value or, via `authorization.secretRef`, from a Kubernetes secret — the operator never reads
-that secret itself; Kubernetes substitutes it into the pod's environment directly.
+with one shared ServiceAccount, `<prefix>-synthetics-worker-sa`, which the operator creates as well. The
+authorization token is passed to the pod as an environment variable, either from the literal `authorization.token`
+value or, via `authorization.secretRef`, from a Kubernetes secret — the operator never reads that secret itself;
+Kubernetes substitutes it into the pod's environment directly.
 
 Every instance's NodeAffinity defaults to the same node selection used by the operator's other workloads (excluding
 nodes labeled `dash0.com/enable=false`, and requiring `kubernetes.io/os=linux`) unless you set `nodeAffinity`
@@ -111,7 +112,7 @@ spec:
           slots: 2
 ```
 
-`slots` is the number of browser checks one pod runs at the same time, from 1 to 64 (default 2). The operator rejects
+`slots` is the number of browser checks one pod runs at the same time, from 1 to 63 (default 2). The operator rejects
 `browserChecks.enabled: true` on an instance while `operator.syntheticsWorker.browserChecks.enabled` is `false`.
 
 An instance with browser checks differs from an HTTP-only instance in these ways:
