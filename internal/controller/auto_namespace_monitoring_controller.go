@@ -679,7 +679,7 @@ func (w *NamespaceWatcher) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	if autoMonitor.IsEnabled() {
 		if availableOperatorConfiguration.Spec.MonitoringTemplate == nil {
-			// This should not happen since the operator configuration mutating webhook sets a default monitoring template
+			// This should not happen since the operator configuration mutating webhook adds an empty monitoring template
 			// if automatic namespace monitoring is enabled.
 			logger.Error(
 				fmt.Errorf(
@@ -910,16 +910,25 @@ func indicatesUninstallation(preDeleteHookJob *batchv1.Job, operatorCreatedAt ti
 }
 
 // effectiveMonitoringTemplate returns a copy of the monitoring template of the given operator configuration resource
-// spec, which must not be nil, with all settings that collect telemetry turned off if telemetry collection is disabled,
-// and with instrumentWorkloads.mode=none if workload instrumentation is disabled. A manually managed operator
-// configuration resource can still have a monitoring template with such settings, stored while telemetry collection or
-// instrumentation was enabled; the monitoring validation webhook would reject monitoring resources created from it.
+// spec, which must not be nil, with the defaults filled in for unset fields, with all settings that collect telemetry
+// turned off if telemetry collection is disabled, and with instrumentWorkloads.mode=none if workload instrumentation is
+// disabled. The defaults depend on whether telemetry collection and workload instrumentation are currently enabled,
+// which is why the stored monitoring template only holds the values that have been set explicitly. A manually managed
+// operator configuration resource can still have a monitoring template with settings that collect telemetry, stored
+// while telemetry collection or instrumentation was enabled; the monitoring validation webhook would reject monitoring
+// resources created from it.
 func (w *NamespaceWatcher) effectiveMonitoringTemplate(
 	operatorConfigurationSpec *dash0v1alpha1.Dash0OperatorConfigurationSpec,
 ) dash0v1alpha1.MonitoringTemplate {
 	monitoringTemplate := *operatorConfigurationSpec.MonitoringTemplate.DeepCopy()
-	if !w.telemetryCollectionEnabledViaHelm ||
-		!pointers.ReadBoolPointerWithDefault(operatorConfigurationSpec.TelemetryCollection.Enabled, true) {
+	telemetryCollectionEnabled := w.telemetryCollectionEnabledViaHelm &&
+		pointers.ReadBoolPointerWithDefault(operatorConfigurationSpec.TelemetryCollection.Enabled, true)
+	util.ApplyMonitoringTemplateDefaults(
+		&monitoringTemplate.Spec,
+		telemetryCollectionEnabled,
+		w.instrumentationEnabledViaHelm,
+	)
+	if !telemetryCollectionEnabled {
 		util.DisableTelemetryRelatedMonitoringSettings(&monitoringTemplate.Spec)
 	} else if !w.instrumentationEnabledViaHelm {
 		monitoringTemplate.Spec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone

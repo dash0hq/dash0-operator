@@ -123,6 +123,15 @@ const WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled 
 	"(telemetryCollection.enabled=false), but the monitoring template has the setting %s. Monitoring resources " +
 	"created via automatic namespace monitoring will have this setting turned off. Please %s."
 
+// WarningOperatorConfigurationMonitoringTemplateCollectsNoTelemetry is the admission warning for a monitoring template
+// that has every setting that collects telemetry turned off explicitly, although telemetry collection is enabled.
+const WarningOperatorConfigurationMonitoringTemplateCollectsNoTelemetry = "Telemetry collection is enabled, but the " +
+	"monitoring template has instrumentWorkloads.mode=none, logCollection.enabled=false, " +
+	"eventCollection.enabled=false and prometheusScraping.enabled=false, so monitoring resources created via automatic " +
+	"namespace monitoring do not collect any telemetry. If these values have been stored while telemetry collection " +
+	"was disabled, remove them from the monitoring template, unset values get their defaults when the template is " +
+	"applied. If they have been set deliberately, ignore this warning."
+
 const ErrorMessageOperatorConfigurationMonitoringTemplateWithExport = "The provided Dash0 operator configuration resource has a monitoring template with `export`. Please use the " +
 	"`exports` field in the operator configuration and remove the `export` from the monitoringTemplate.spec."
 
@@ -312,12 +321,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 
 	warnings := deprecatedLogRecordsFilterWarnings(spec.Filter, "spec.filter")
 	warnings = append(warnings, monitoringTemplateWarnings...)
-	if spec.MonitoringTemplate != nil {
-		warnings = append(
-			warnings,
-			deprecatedLogRecordsFilterWarnings(spec.MonitoringTemplate.Spec.Filter, "spec.monitoringTemplate.spec.filter")...,
-		)
-	}
+	warnings = append(warnings, h.monitoringTemplateWarnings(spec)...)
 	exportWarnings, err := h.exportWarnings(ctx, operatorConfigurationResource)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
@@ -426,7 +430,7 @@ func validateMonitoringTemplateWithTelemetryCollectionDisabled(
 	templateSpec := &spec.MonitoringTemplate.Spec
 	var warnings []string
 	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(templateSpec) {
-		if !telemetryRelatedSetting.IsSet(templateSpec) {
+		if !telemetryRelatedSetting.IsExplicitlySet(templateSpec) {
 			continue
 		}
 		resolution := fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring template")
@@ -435,7 +439,8 @@ func validateMonitoringTemplateWithTelemetryCollectionDisabled(
 			logger,
 			fmt.Sprintf("monitoring template %s", telemetryRelatedSetting.Setting),
 			func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-				return r.Spec.MonitoringTemplate != nil && telemetryRelatedSetting.IsSet(&r.Spec.MonitoringTemplate.Spec)
+				return r.Spec.MonitoringTemplate != nil &&
+					telemetryRelatedSetting.IsExplicitlySet(&r.Spec.MonitoringTemplate.Spec)
 			},
 		)
 		if errorResponse != nil {
@@ -457,6 +462,38 @@ func validateMonitoringTemplateWithTelemetryCollectionDisabled(
 		))
 	}
 	return warnings, admission.Response{}, false
+}
+
+// monitoringTemplateWarnings returns admission warnings for a monitoring template with a deprecated filter setting, and
+// for a monitoring template that collects no telemetry although telemetry collection is enabled, see
+// monitoringTemplateCollectsNoTelemetry.
+func (h *OperatorConfigurationValidationWebhookHandler) monitoringTemplateWarnings(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+) []string {
+	if spec.MonitoringTemplate == nil {
+		return nil
+	}
+	warnings := deprecatedLogRecordsFilterWarnings(
+		spec.MonitoringTemplate.Spec.Filter,
+		"spec.monitoringTemplate.spec.filter",
+	)
+	if h.telemetryCollectionEnabledViaHelm &&
+		pointers.ReadBoolPointerWithDefault(spec.TelemetryCollection.Enabled, true) &&
+		monitoringTemplateCollectsNoTelemetry(spec.MonitoringTemplate.Spec) {
+		warnings = append(warnings, WarningOperatorConfigurationMonitoringTemplateCollectsNoTelemetry)
+	}
+	return warnings
+}
+
+// monitoringTemplateCollectsNoTelemetry reports whether the monitoring template has every setting that collects
+// telemetry and whose default depends on telemetryCollection.enabled turned off explicitly. This is what the defaults
+// for disabled telemetry collection look like; with telemetry collection enabled, it suggests that they have been stored
+// while telemetry collection was disabled and have not been removed after enabling it again.
+func monitoringTemplateCollectsNoTelemetry(templateSpec dash0v1beta1.Dash0MonitoringSpec) bool {
+	return templateSpec.InstrumentWorkloads.Mode == dash0common.InstrumentWorkloadsModeNone &&
+		!pointers.ReadBoolPointerWithDefault(templateSpec.LogCollection.Enabled, true) &&
+		!pointers.ReadBoolPointerWithDefault(templateSpec.EventCollection.Enabled, true) &&
+		!pointers.ReadBoolPointerWithDefault(templateSpec.PrometheusScraping.Enabled, true)
 }
 
 // validateComponentSettings checks spec.components, unless an UPDATE leaves it unchanged.

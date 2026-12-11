@@ -1510,8 +1510,8 @@ var _ = Describe("The validation webhook for the operator configuration resource
 	})
 
 	Describe("when telemetry collection is disabled in the operator configuration resource", func() {
-		// A spec as the mutating webhook leaves it for telemetryCollection.enabled=false and automatic namespace
-		// monitoring.
+		// A spec with telemetryCollection.enabled=false and automatic namespace monitoring, with all telemetry-related
+		// settings of the monitoring template turned off explicitly.
 		specWithTelemetryCollectionDisabled := func() dash0v1alpha1.Dash0OperatorConfigurationSpec {
 			return dash0v1alpha1.Dash0OperatorConfigurationSpec{
 				SelfMonitoring: dash0v1alpha1.SelfMonitoring{Enabled: new(false)},
@@ -1629,6 +1629,28 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			Expect(response.Warnings).To(BeEmpty())
 		})
 
+		It("should allow a monitoring template that leaves the telemetry-related settings unspecified", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+						LabelSelector: "myapp.com/monitored=true",
+					},
+				},
+			}
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		It("should allow an empty monitoring template", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{}
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
 		DescribeTable("should reject a monitoring template with a telemetry-related setting",
 			func(testConfig templateSettingTestConfig) {
 				spec := specWithTelemetryCollectionDisabled()
@@ -1721,6 +1743,45 @@ var _ = Describe("The validation webhook for the operator configuration resource
 					"set prometheusScraping.enabled=false in the monitoring template (or leave it unspecified)",
 				),
 			))
+		})
+
+		It("should allow disabling telemetry collection without warnings if the monitoring template leaves the "+
+			"telemetry-related settings unspecified", func() {
+			oldSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{},
+			}
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{}
+
+			response := newHandler().Handle(ctx, updateRequest(oldSpec, spec))
+
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		It("should warn if telemetry collection is enabled but the monitoring template has all telemetry-related "+
+			"settings turned off explicitly", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.TelemetryCollection.Enabled = new(true)
+			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(Equal([]string{WarningOperatorConfigurationMonitoringTemplateCollectsNoTelemetry}))
+		})
+
+		It("should not warn if telemetry collection is enabled and the monitoring template leaves one of the "+
+			"telemetry-related settings unspecified", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.TelemetryCollection.Enabled = new(true)
+			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
+			spec.MonitoringTemplate.Spec.InstrumentWorkloads.Mode = ""
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
 		})
 
 		It("should allow telemetry-related settings in the monitoring template if telemetry collection is enabled", func() {

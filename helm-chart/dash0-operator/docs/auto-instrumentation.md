@@ -351,8 +351,9 @@ and the Kubernetes API server.
 In addition:
 
 * Dash0 monitoring resources without `spec.instrumentWorkloads.mode` get `spec.instrumentWorkloads.mode: none`.
-  The same applies to `operator.monitoringTemplate` and to the monitoring template of a Dash0 operator configuration
-  resource, which are used for [automatic namespace monitoring](configuration.md#enable-dash0-monitoring-for-a-namespace).
+  The same applies to the Dash0 monitoring resources that
+  [automatic namespace monitoring](configuration.md#enable-dash0-monitoring-for-a-namespace) creates from a monitoring
+  template without `spec.instrumentWorkloads.mode`.
 * Dash0 monitoring resources and monitoring templates with `spec.instrumentWorkloads.mode` other than `none` are
   rejected.
   Setting `operator.monitoringTemplate.spec.instrumentWorkloads.mode` to a value other than `none` makes the Helm
@@ -395,15 +396,19 @@ instrumentation mode, but `spec.instrumentWorkloads.mode` can only be changed to
 removes the instrumentation from its workloads.
 Deleting the resource is always possible.
 
-Re-enabling workload instrumentation with `operator.instrumentation.enabled=true` does not change resources that have
-been created or updated while it was disabled:
-Dash0 monitoring resources and monitoring templates of Dash0 operator configuration resources that have received
-`spec.instrumentWorkloads.mode: none` as the default value keep that mode, although it has not been set explicitly.
+Re-enabling workload instrumentation with `operator.instrumentation.enabled=true` does not change Dash0 monitoring
+resources that have been created or updated manually while it was disabled:
+Dash0 monitoring resources that have received `spec.instrumentWorkloads.mode: none` as the default value keep that
+mode, although it has not been set explicitly.
 To instrument the workloads in these namespaces again, set `spec.instrumentWorkloads.mode` explicitly in these
-resources, for example to `all` for Dash0 monitoring resources and to `created-and-updated` for monitoring templates,
-which are the default values when workload instrumentation is enabled.
-The monitoring template that the Helm chart manages via `operator.monitoringTemplate` is not affected; it gets the
-default mode again when the operator starts with workload instrumentation enabled.
+resources, for example to `all`, which is the default value when workload instrumentation is enabled.
+Monitoring templates are not affected: the operator does not store default values in a monitoring template, it applies
+them whenever it creates or updates Dash0 monitoring resources from the template.
+Automatically monitored namespaces get the default mode `created-and-updated` again, unless the monitoring template sets
+a mode explicitly.
+Monitoring templates which have been stored by earlier operator versions can still contain
+`spec.instrumentWorkloads.mode: none` as a stored default value; remove the mode from the monitoring template in that
+case.
 
 ## Using a Custom Label Selector to Control Auto-Instrumentation
 
