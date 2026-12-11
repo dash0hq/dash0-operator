@@ -22,7 +22,7 @@ jobs:
   call-workflow:
     permissions:
       actions: write
-      contents: write
+      contents: read
       pull-requests: write
       statuses: write
     # The shared CLA workflow has no release tags, so it is used from main.
