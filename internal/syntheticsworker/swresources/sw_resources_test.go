@@ -691,6 +691,37 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 			})
 	})
 
+	Context("when the shared service account cannot be written", func() {
+		It("reports the error for every instance and deploys none of them", func() {
+			failingManager := NewSyntheticsWorkerResourceManager(
+				&createErrInjectingClient{
+					Client:         k8sClient,
+					failCreateName: ServiceAccountName(testNamePrefix),
+				},
+				k8sClient.Scheme(),
+				OperatorManagerDeployment,
+				manager.syntheticsWorkerConfig,
+			)
+			resource := DefaultOperatorConfigurationResource()
+			resource.Spec.SyntheticsWorker = dash0v1alpha1.SyntheticsWorker{
+				Instances: []dash0v1alpha1.SyntheticsWorkerInstance{
+					{LocationID: "location-a", Authorization: &dash0common.Authorization{Token: &syntheticsWorkerAuthToken}},
+					{LocationID: "location-b", Authorization: &dash0common.Authorization{Token: &syntheticsWorkerAuthToken}},
+				},
+			}
+
+			results, err := failingManager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+
+			Expect(apierrors.IsServiceUnavailable(err)).To(BeTrue())
+			Expect(results).To(HaveLen(2))
+			for _, result := range results {
+				Expect(result.Err).To(MatchError(err))
+				verifySyntheticsWorkerDeploymentDoesNotExist(ctx, Default, result.LocationID)
+			}
+			Expect([]string{results[0].LocationID, results[1].LocationID}).To(Equal([]string{"location-a", "location-b"}))
+		})
+	})
+
 	Context("when deleting all synthetics-worker resources", func() {
 		It("should delete the resources", func() {
 			_, err := manager.CreateOrUpdateSyntheticsWorkerResources(

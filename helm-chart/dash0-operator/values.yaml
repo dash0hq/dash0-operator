@@ -2144,8 +2144,8 @@ operator:
     #
     # If the operator is installed with syntheticsWorker.enabled=true, and the flag is later flipped to false via
     # helm upgrade, the operator will not remove the synthetics-worker deployments, nor their shared service account,
-    # from the cluster. The recommended resolution is to uninstall the operator from the cluster entirely, then re-install
-    # with syntheticsWorker.enabled=false.
+    # from the cluster. The recommended resolution is to uninstall the operator from the cluster entirely, then
+    # re-install with syntheticsWorker.enabled=false.
     enabled: false
 
     # The address (host:port) of the Dash0 backend service the synthetics-worker pod connects to. This value is
@@ -2192,6 +2192,7 @@ operator:
       # spec.syntheticsWorker.instances[].browserChecks.enabled on the Dash0OperatorConfiguration resource. Such an
       # instance gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
       # concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm. With
-      # operator.openShift.enabled=true, the chart creates a SecurityContextConstraints resource that allows exactly these
-      # capabilities. Browser checks are not supported on GKE Autopilot; the Helm installation fails if both are enabled.
+      # operator.openShift.enabled=true, the chart creates a SecurityContextConstraints resource that allows exactly
+      # these capabilities. Browser checks are not supported on GKE Autopilot; the Helm installation fails if both are
+      # enabled.
       enabled: false

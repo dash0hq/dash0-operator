@@ -5704,7 +5704,7 @@ spec:
                               description: Concurrent browser checks per pod. Defaults
                                 to 2.
                               format: int32
-                              maximum: 64
+                              maximum: 63
                               minimum: 1
                               type: integer
                           type: object

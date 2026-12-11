@@ -1786,7 +1786,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "location-b"))))
 				})
 
-				DescribeTable("should only accept 1 to 64 slots", func(slots int32, expectedMessage string) {
+				DescribeTable("should only accept 1 to 63 slots", func(slots int32, expectedMessage string) {
 					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
 					resource := operatorConfigurationWithBrowserInstance("test-location", true)
 					resource.Spec.SyntheticsWorker.Instances[0].BrowserChecks.Slots = new(slots)
@@ -1799,8 +1799,8 @@ var _ = Describe("The validation webhook for the operator configuration resource
 				},
 					Entry("0", int32(0), "slots in body should be greater than or equal to 1"),
 					Entry("1", int32(1), ""),
-					Entry("64", int32(64), ""),
-					Entry("65", int32(65), "slots in body should be less than or equal to 64"),
+					Entry("63", int32(63), ""),
+					Entry("64", int32(64), "slots in body should be less than or equal to 63"),
 				)
 			})
 		})

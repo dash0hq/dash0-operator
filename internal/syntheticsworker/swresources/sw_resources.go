@@ -104,7 +104,10 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 	var transientErrs []error
 	if len(instances) > 0 {
 		if err := m.createOrUpdateServiceAccount(ctx, operatorConfigurationResource, logger); err != nil {
-			return nil, err
+			for _, instance := range instances {
+				results = append(results, InstanceResult{LocationID: instance.LocationID, Err: err})
+			}
+			return results, err
 		}
 	}
 	for _, instance := range instances {
