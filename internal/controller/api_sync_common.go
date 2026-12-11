@@ -318,6 +318,12 @@ type preconditionValidationResult struct {
 	// overwrite a status that already reports a synchronization of the current generation.
 	apiConfigUnavailable bool
 
+	// typeIndependentValidationIssues lists violations of the requirements that every synchronized resource has to fulfill,
+	// independent of its type (see validateTypeIndependentRequirements). They are checked together with the
+	// preconditions because they are the same for all resource types, but unlike notSynchronizedReason they describe a
+	// problem with the resource itself.
+	typeIndependentValidationIssues []string
+
 	// syncDisabledViaLabel = false means that the resource has the label dash0.com/enable=false set; this will turn
 	// any create/update event for the object into a delete request (for most purposes it would be enough to ignore
 	// resources with that label, but when a resource has been synchronized earlier, and then the dash0.com/enable=false
@@ -351,6 +357,11 @@ type synchronizationResults struct {
 	// configured for it, a precondition is not met or the resource could not be processed. Only used for resource types
 	// owned by the operator.
 	notSynchronizedReason string
+
+	// typeIndependentValidationIssues is set when the resource has not been synchronized because it violates the
+	// requirements that every synchronized resource has to fulfill, independent of its type (see
+	// validateTypeIndependentRequirements). Only used for resource types owned by the operator.
+	typeIndependentValidationIssues []string
 }
 
 // ownedResourceCommonStatus holds pointers to the status fields that all resource types owned by the operator have in
@@ -367,6 +378,10 @@ type ownedResourceCommonStatus struct {
 // whether the synchronization results per endpoint and dataset need to be replaced. That is only the case when the
 // resource has actually been synchronized; when the synchronization has been skipped, the results and the timestamp of
 // the most recent synchronization are kept.
+//
+// status.validationIssues only lists the type-independent validation issues. Type-specific validation issues reported
+// by MapResourceToApiCalls (synchronizationResults.validationIssues) are not written to the status; an owned resource
+// type that adds such validation needs to write them as well.
 func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) bool {
 	*status.observedGeneration = generation
 	switch {
@@ -374,6 +389,11 @@ func (s *synchronizationResults) writeCommonStatus(generation int64, status owne
 		*status.synchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized
 		*status.synchronizationSkippedReason = s.notSynchronizedReason
 		*status.validationIssues = nil
+		return false
+	case len(s.typeIndependentValidationIssues) > 0:
+		*status.synchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
+		*status.synchronizationSkippedReason = ""
+		*status.validationIssues = s.typeIndependentValidationIssues
 		return false
 	default:
 		*status.synchronizationStatus = s.resourceSyncStatus()
@@ -754,7 +774,10 @@ func writeSkippedSynchronizationResult(
 		)
 		return
 	}
-	syncResults := synchronizationResults{notSynchronizedReason: preconditionChecksResult.notSynchronizedReason}
+	syncResults := synchronizationResults{
+		notSynchronizedReason:           preconditionChecksResult.notSynchronizedReason,
+		typeIndependentValidationIssues: preconditionChecksResult.typeIndependentValidationIssues,
+	}
 	writeOwnedResourceStatus(ctx, ownedResourceReconciler, ownedResource, syncResults, logger)
 }
 
@@ -764,9 +787,10 @@ func writeSkippedSynchronizationResult(
 //   - the result is dropped when the resource has been deleted and recreated under the same name in the meantime;
 //   - a result of an actual synchronization is applied again on top of the current state of the resource, unless a
 //     result of a newer generation of the resource has been written in the meantime;
-//   - a skipped synchronization (syncResults.notSynchronizedReason) is dropped when the status has been changed in the
-//     meantime by a writer that has processed the same or a newer generation of the resource, since that writer has
-//     newer information. A status that reports an older generation is overwritten.
+//   - a skipped synchronization (syncResults.notSynchronizedReason or syncResults.typeIndependentValidationIssues) is
+//     dropped when the status has been changed in the meantime by a writer that has processed the same or a newer
+//     generation of the resource, since that writer has newer information. A status that reports an older generation
+//     is overwritten.
 //
 // When only other parts of the resource have changed, the result is applied again in both cases. The observed
 // generation that is written is always the generation of the resource that has been reconciled.
@@ -779,7 +803,7 @@ func writeOwnedResourceStatus(
 ) {
 	reconciledGeneration := ownedResource.GetGeneration()
 	statusAsRead := statusOf(ownedResource)
-	isSkipped := syncResults.notSynchronizedReason != ""
+	isSkipped := syncResults.notSynchronizedReason != "" || len(syncResults.typeIndependentValidationIssues) > 0
 
 	reconciler.ApplySynchronizationResultToStatus(ownedResource, reconciledGeneration, syncResults)
 	err := reconciler.K8sClient().Status().Update(ctx, ownedResource)
@@ -912,11 +936,13 @@ func statusReportsSynchronizationOfCurrentGeneration(ownedResource client.Object
 // validatePreconditionsAndPreprocess checks whether a resource can be synchronized to the Dash0 API and applies common
 // preprocessing steps to the resource payload.
 //
-// Validation checks:
+// Pre-condition checks:
 // - Is there a monitoring resource in the namespace?
 // - Is synchronization enabled for the resource type in the namespace?
 // - Is synchronization disabled for this resource specifically via the dash0.com/enable label?
 // - Are a Dash0 API endpoint and a Dash0 auth token available (either in the operator configuration or the monitoring resource)?
+// - Does the resource fulfill the validation requirements that apply to every resource type (see
+// validateTypeIndependentRequirements)?
 //
 // Preprocessing steps:
 // - Remove irrelevant metadata like metadata.managedFields and the kubectl.kubernetes.io/last-applied-configuration
@@ -1149,19 +1175,20 @@ func validatePreconditionsAndPreprocess(
 
 	cleanUpMetadata(dash0ApiResourceObject)
 
-	if dash0ApiResourceObject["spec"] == nil {
+	if typeIndependentValidationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(typeIndependentValidationIssues) > 0 {
 		logger.Warn(
 			fmt.Sprintf(
-				"%s %s/%s has no spec, the %s(s) from will not be updated in Dash0.",
+				"%s %s/%s is invalid, the %s(s) will not be updated in Dash0: %s",
 				apiSyncReconciler.KindDisplayName(),
 				namespace,
 				name,
 				apiSyncReconciler.ShortName(),
+				strings.Join(typeIndependentValidationIssues, " "),
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource:   false,
-			notSynchronizedReason: "The resource has no spec.",
+			synchronizeResource:             false,
+			typeIndependentValidationIssues: typeIndependentValidationIssues,
 		}
 	}
 
@@ -1181,6 +1208,16 @@ func validatePreconditionsAndPreprocess(
 		k8sNamespace:         namespace,
 		k8sName:              name,
 	}
+}
+
+// validateTypeIndependentRequirements validates the requirements that every synchronized resource has to fulfill,
+// independent of its type, and returns the violations. Type-specific validation happens when the resource is mapped to
+// API calls.
+func validateTypeIndependentRequirements(resourceObject map[string]any) []string {
+	if resourceObject["spec"] == nil {
+		return []string{"The resource has no spec."}
+	}
+	return nil
 }
 
 func validatePreconditionsForClusterScopedResource(
@@ -1235,18 +1272,19 @@ func validatePreconditionsForClusterScopedResource(
 	syncDisabledViaLabel := isSyncDisabledViaLabel(dash0ApiResourceObject)
 	cleanUpMetadata(dash0ApiResourceObject)
 
-	if dash0ApiResourceObject["spec"] == nil {
+	if typeIndependentValidationIssues := validateTypeIndependentRequirements(dash0ApiResourceObject); len(typeIndependentValidationIssues) > 0 {
 		logger.Warn(
 			fmt.Sprintf(
-				"%s %s has no spec, the %s(s) will not be updated in Dash0.",
+				"%s %s is invalid, the %s(s) will not be updated in Dash0: %s",
 				apiSyncReconciler.KindDisplayName(),
 				name,
 				apiSyncReconciler.ShortName(),
+				strings.Join(typeIndependentValidationIssues, " "),
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource:   false,
-			notSynchronizedReason: "The resource has no spec.",
+			synchronizeResource:             false,
+			typeIndependentValidationIssues: typeIndependentValidationIssues,
 		}
 	}
 
