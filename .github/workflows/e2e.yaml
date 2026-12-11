@@ -182,10 +182,34 @@ jobs:
           path: test-resources/e2e/logs
           if-no-files-found: ignore
 
+      # ci.yaml cancels the run on main with its job "Cancel Run on Failed Image Build" when Build Images has not
+      # succeeded, the outcome of the tests does not matter then. That job uploads this marker before the cancel. A
+      # download by name would fail for every other cancel, a pattern without a match downloads nothing.
+      - name: Download the marker of a cancel because Build Images has not succeeded
+        if: cancelled() && inputs.notify_slack
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: cancelled-by-failed-image-build-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failed-image-build-marker
+
+      - name: Check whether the run has been cancelled because Build Images has not succeeded
+        id: failed-image-build-check
+        if: cancelled() && inputs.notify_slack
+        run: |
+          marker="$RUNNER_TEMP/failed-image-build-marker/build-images-result"
+          if [[ -f "$marker" ]]; then
+            echo "the run has been cancelled since Build Images has not succeeded (result: $(< "$marker")), skipping" \
+              "the failure notification"
+            echo "cancelled_by_failed_image_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # cancelled() covers a job that exceeds timeout-minutes, for which failure() is false. A manual cancellation is
       # reported as a failure as well.
       - name: Send Slack notification on failure
-        if: (failure() || cancelled()) && inputs.notify_slack
+        if: >-
+          (failure() || cancelled()) && inputs.notify_slack &&
+          steps.failed-image-build-check.outputs.cancelled_by_failed_image_build != 'true'
         uses: ./.github/actions/slack-notification
         with:
           status: failure
