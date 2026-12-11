@@ -80,7 +80,11 @@ This feature can be disabled for a namespace by explicitly setting [`prometheusS
 
 If you would like to enable support for Prometheus CRDs:
 1. Ensure the CRDs (`ServiceMonitor`, `PodMonitor`, `ScrapeConfig`) are installed in the cluster
-2. Include `--set operator.prometheusCrdSupportEnabled=true` when running `helm install`
+2. Set the Helm value `operator.prometheusCrdSupportEnabled` to `true`:
+   ```yaml
+   operator:
+     prometheusCrdSupportEnabled: true
+   ```
 
 Alternatively, if you are creating the operator configuration resource manually, set `spec.prometheusCrdSupport.enabled: true` in the operator configuration resource.
 Refer to [Configuration](configuration.md) for details.

@@ -14,17 +14,17 @@ least one instance in `spec.syntheticsWorker.instances` of the `Dash0OperatorCon
 
 1. Install or upgrade the Helm chart with the feature enabled and the Dash0 synthetics backend address set:
 
-   ```shell
-   helm upgrade --install dash0-operator dash0-operator/dash0-operator \
-     --namespace dash0-system \
-     --set operator.syntheticsWorker.enabled=true \
-     --set operator.syntheticsWorker.serverAddress=ingress.<cell>.dash0.com:443
+   ```yaml
+   operator:
+     syntheticsWorker:
+       enabled: true
+       serverAddress: ingress.<cell>.dash0.com:443
    ```
 
    The exact `serverAddress` for your organization is shown in the Dash0 UI when you create a private location.
 
-   If the Helm chart manages the `Dash0OperatorConfiguration` resource (see step 2), this command fails without
-   instances; provide `operator.syntheticsWorker.instances` in the same `helm upgrade` instead.
+   If the Helm chart manages the `Dash0OperatorConfiguration` resource (see step 2), the installation fails
+   without instances; provide `operator.syntheticsWorker.instances` in the same Helm values instead.
 
 2. Configure at least one instance. Store the authorization token in a Kubernetes secret in the operator's namespace
    and reference it via `authorization.secretRef`; a literal `authorization.token` is also accepted.

@@ -6,7 +6,7 @@ This guide covers all configuration options for the Dash0 operator, including ba
 
 ### Configuring the Dash0 Backend Connection
 
-**You can skip this step if you provided `--set operator.dash0Export.enabled=true` together with the endpoint and either a token or a secret reference when running `helm install`.**
+**You can skip this step if you set the Helm value `operator.dash0Export.enabled` to `true` together with the endpoint and either a token or a secret reference when installing the operator.**
 In that case, proceed to the next section, [Enable Dash0 Monitoring For a Namespace](#enable-dash0-monitoring-for-a-namespace).
 
 Otherwise, configure the backend connection now by creating a file `dash0-operator-configuration.yaml` with the following content:
@@ -925,17 +925,26 @@ If you installed (or plan to install) the operator into a different namespace, r
 
 The name of the secret as well as the key of the token value within the secret must be provided when referencing the secret during `helm install`, or in the YAML file for the Dash0 operator configuration resource (in the `secretRef` property).
 
-For creating the operator configuration resource with `helm install`, the command would look like this, assuming the secret has been created as shown above:
+For creating the operator configuration resource with `helm install`, the Helm values would look like this, assuming the secret has been created as shown above:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    secretRef:
+      name: dash0-authorization-secret
+      key: token
+```
+
+With these values in a file `dash0-operator-values.yaml`, the operator can be installed as follows:
 
 ```console
 helm install \
   --wait \
   --namespace dash0-system \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.secretRef.name=dash0-authorization-secret \
-  --set operator.dash0Export.secretRef.key=token \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -990,7 +999,7 @@ spec:
         secretRef: {}
 ```
 
-> **Note:** There are no defaults when using `--set operator.dash0Export.secretRef.name` and `--set operator.dash0Export.secretRef.key` with `helm install`, so for that approach the values must always be provided explicitly.
+> **Note:** There are no defaults for the Helm values `operator.dash0Export.secretRef.name` and `operator.dash0Export.secretRef.key`, so when creating the operator configuration resource via Helm, both values must always be provided explicitly.
 
 Note that by default, Kubernetes secrets are stored unencrypted, and anyone with API access to the Kubernetes cluster will be able to read the value.
 Additional steps are required to make sure secret values are encrypted, if that is desired.

@@ -34,7 +34,13 @@ A few export constraints apply in the current beta: multi-organization exporters
 Because tail-sampling makes a single keep-or-drop decision for an entire trace, we recommend to ensure all spans of a given trace are routed to the same dataset.
 When the spans of a trace are split across multiple namespaces and sampling is only applied to some of them, it might result in orphaned spans in Dash0.
 
-To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled` which can be either supplied in the values file or via `--set operator.signalControl.enabled=true`.
+To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled`:
+
+```yaml
+operator:
+  signalControl:
+    enabled: true
+```
 
 The SCE components do not run in the per-node collector.
 Instead, the operator deploys a dedicated **SignalControl collector** (a Deployment plus a Service in the operator namespace) that receives the Dash0-bound telemetry of the other two collectors, applies SignalControl Edge and exports to Dash0.
@@ -269,9 +275,11 @@ Synchronizing Dash0 resources (dashboards, check rules, synthetic checks, views,
 
 To enable SCE-only mode, install the operator with the following Helm values:
 
-```
---set operator.signalControl.enabled=true
---set operator.telemetryCollectionEnabled=false
+```yaml
+operator:
+  signalControl:
+    enabled: true
+  telemetryCollectionEnabled: false
 ```
 
 The SignalControl collector is only deployed once an enabled `Dash0SignalControl` resource exists and the operator configuration has a default Dash0 export.

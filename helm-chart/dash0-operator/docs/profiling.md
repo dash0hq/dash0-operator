@@ -15,12 +15,9 @@ To collect profiles, opt in to the [operator-managed eBPF profiler](#operator-ma
 
 To enable profiling support without the operator-managed eBPF profiler, set the `operator.profilingEnabled` Helm value to `true`:
 
-```console
-helm install \
-  --set operator.profilingEnabled=true \
-  ... \
-  dash0-operator \
-  dash0-operator/dash0-operator
+```yaml
+operator:
+  profilingEnabled: true
 ```
 
 Alternatively, you can set `spec.profiling.enabled: true` directly on the `Dash0OperatorConfiguration` custom resource:
