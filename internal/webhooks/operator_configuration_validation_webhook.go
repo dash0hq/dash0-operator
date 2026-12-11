@@ -426,7 +426,7 @@ func validateMonitoringTemplateWithTelemetryCollectionDisabled(
 	templateSpec := &spec.MonitoringTemplate.Spec
 	var warnings []string
 	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(templateSpec) {
-		if !telemetryRelatedSetting.IsSet(templateSpec) {
+		if !telemetryRelatedSetting.IsExplicitlySet(templateSpec) {
 			continue
 		}
 		resolution := fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring template")
@@ -435,7 +435,8 @@ func validateMonitoringTemplateWithTelemetryCollectionDisabled(
 			logger,
 			fmt.Sprintf("monitoring template %s", telemetryRelatedSetting.Setting),
 			func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-				return r.Spec.MonitoringTemplate != nil && telemetryRelatedSetting.IsSet(&r.Spec.MonitoringTemplate.Spec)
+				return r.Spec.MonitoringTemplate != nil &&
+					telemetryRelatedSetting.IsExplicitlySet(&r.Spec.MonitoringTemplate.Spec)
 			},
 		)
 		if errorResponse != nil {

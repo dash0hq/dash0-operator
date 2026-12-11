@@ -778,7 +778,7 @@ var _ = Describe(
 			"should set telemetry-dependent settings to false when telemetryCollectionEnabled is false", func() {
 				monitoringTemplateJSON := json.RawMessage(
 					`{"spec":{"instrumentWorkloads":{"mode":"all"},"logCollection":{"enabled":true},` +
-						`"eventCollection":{"enabled":true},"kubernetesObjectCollection":{"enabled":true},` +
+						`"eventCollection":{"enabled":false},"kubernetesObjectCollection":{"enabled":true},` +
 						`"prometheusScraping":{"enabled":true},"filter":{"traces":{"span":["span filter"]}},` +
 						`"transform":{"trace_statements":["truncate_all(span.attributes, 1024)"]}}}`,
 				)
@@ -844,12 +844,15 @@ var _ = Describe(
 						g.Expect(spec.TelemetryCollection.Enabled).ToNot(BeNil())
 						g.Expect(*spec.TelemetryCollection.Enabled).To(BeFalse())
 						g.Expect(spec.MonitoringTemplate).ToNot(BeNil())
+						// Settings that conflict with disabled telemetry collection are removed, so that they get their
+						// defaults for disabled telemetry collection when the template is applied; settings that do not
+						// conflict are kept.
 						templateSpec := spec.MonitoringTemplate.Spec
-						g.Expect(templateSpec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeNone))
-						g.Expect(*templateSpec.LogCollection.Enabled).To(BeFalse())
-						g.Expect(*templateSpec.EventCollection.Enabled).To(BeFalse())
-						g.Expect(*templateSpec.KubernetesObjectCollection.Enabled).To(BeFalse())
-						g.Expect(*templateSpec.PrometheusScraping.Enabled).To(BeFalse())
+						g.Expect(templateSpec.InstrumentWorkloads.Mode).To(BeEmpty())
+						g.Expect(templateSpec.LogCollection.Enabled).To(BeNil())
+						g.Expect(templateSpec.EventCollection.Enabled).To(Equal(new(false)))
+						g.Expect(templateSpec.KubernetesObjectCollection.Enabled).To(BeNil())
+						g.Expect(templateSpec.PrometheusScraping.Enabled).To(BeNil())
 						g.Expect(templateSpec.Filter).To(BeNil())
 						g.Expect(templateSpec.Transform).To(BeNil())
 					}, 5*time.Second, 100*time.Millisecond,

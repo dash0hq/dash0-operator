@@ -759,6 +759,52 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				verifyStoredMonitoringTemplateHasLogCollectionEnabled(true)
 				Eventually(verifyTelemetryRelatedSettingsAreTurnedOn, timeout, pollingInterval).Should(Succeed())
 			})
+
+			It("applies the defaults for the current telemetry collection state to a monitoring template that "+
+				"leaves the telemetry-related settings unspecified", func() {
+				createOperatorConfigurationResourceWithAutoMonitorNamespaces(
+					ctx,
+					new(true),
+					"",
+					&dash0v1alpha1.MonitoringTemplate{},
+				)
+				setTelemetryCollectionEnabled(false)
+				autoNamespaceMonitoringReconciler := &AutoNamespaceMonitoringReconciler{
+					Client:           k8sClient,
+					manager:          mgr,
+					namespaceWatcher: namespaceWatcher,
+				}
+				DeferCleanup(func() {
+					autoNamespaceMonitoringReconciler.ensureNamespaceWatchIsStopped(ctx, logd.Discard())
+				})
+				triggerAutoNamespaceMonitoringReconcilerForOperatorConfiguration(ctx, autoNamespaceMonitoringReconciler)
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+				verifyTelemetryRelatedSettingsAreTurnedOff(Default)
+
+				setTelemetryCollectionEnabled(true)
+				triggerAutoNamespaceMonitoringReconcilerForOperatorConfiguration(ctx, autoNamespaceMonitoringReconciler)
+				Eventually(func(g Gomega) {
+					monitoringResources := listMonitoringResources(ctx, g, testAutoNamespace1)
+					g.Expect(monitoringResources).To(HaveLen(1))
+					spec := monitoringResources[0].Spec
+					g.Expect(spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeCreatedAndUpdated))
+					g.Expect(*spec.LogCollection.Enabled).To(BeTrue())
+					g.Expect(*spec.EventCollection.Enabled).To(BeTrue())
+					g.Expect(*spec.PrometheusScraping.Enabled).To(BeTrue())
+				}, timeout, pollingInterval).Should(Succeed())
+
+				operatorConfiguration := &dash0v1alpha1.Dash0OperatorConfiguration{}
+				Expect(k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: OperatorConfigurationResourceName},
+					operatorConfiguration,
+				)).To(Succeed())
+				storedTemplateSpec := operatorConfiguration.Spec.MonitoringTemplate.Spec
+				Expect(storedTemplateSpec.InstrumentWorkloads.Mode).To(BeEmpty())
+				Expect(storedTemplateSpec.LogCollection.Enabled).To(BeNil())
+				Expect(storedTemplateSpec.EventCollection.Enabled).To(BeNil())
+				Expect(storedTemplateSpec.PrometheusScraping.Enabled).To(BeNil())
+			})
 		})
 
 		Describe("when workload instrumentation is disabled", func() {

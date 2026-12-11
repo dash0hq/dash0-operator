@@ -1575,7 +1575,9 @@ operator:
   # This setting has no effect if operator.dash0Export.enabled is false, as no Dash0OperatorConfiguration resource will
   # be created by the Helm chart then. This setting also has no effect if operator.autoMonitorNamespaces.enabled is
   # false. If omitted, the Dash0 operator will use default values for automatically created Dash0Monitoring resources.
-  # The commeted out monitoringTemplate below shows the default values.
+  # The same applies to settings that are omitted in the monitoring template. The commented out monitoringTemplate below
+  # shows the default values. With operator.telemetryCollectionEnabled=false, instrumentWorkloads.mode defaults to none,
+  # and logCollection, eventCollection and prometheusScraping default to enabled: false instead.
   #
   # NOTE: This is a top level value, e.g. it is **operator.monitoringTemplate**,
   #       _not_ **operator.autoMonitorNamespaces.monitoringTemplate**.

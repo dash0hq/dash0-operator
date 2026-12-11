@@ -150,7 +150,7 @@ var _ = BeforeSuite(func() {
 		instrumentationWebhookClusterConfig,
 	).SetupWebhookWithManager(manager)).To(Succeed())
 
-	operatorConfigurationMutatingWebhookHandler = NewOperatorConfigurationMutatingWebhookHandler(k8sClient, true)
+	operatorConfigurationMutatingWebhookHandler = NewOperatorConfigurationMutatingWebhookHandler(k8sClient)
 	Expect(operatorConfigurationMutatingWebhookHandler.SetupWebhookWithManager(manager)).To(Succeed())
 
 	operatorConfigurationValidationWebhookHandler = NewOperatorConfigurationValidationWebhookHandler(
