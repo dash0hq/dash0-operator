@@ -329,15 +329,12 @@ spec:
 
 If you do not use automatic workload instrumentation in any namespace, for example because you only collect logs,
 metrics and Kubernetes events with the Dash0 operator, or you use manual instrumentation, you can disable it for
-the whole cluster:
+the whole cluster with the following Helm values:
 
-```console
-helm upgrade --install \
-  --namespace dash0-system \
-  --set operator.instrumentation.enabled=false \
-  ...
-  dash0-operator \
-  dash0-operator/dash0-operator
+```yaml
+operator:
+  instrumentation:
+    enabled: false
 ```
 
 With `operator.instrumentation.enabled=false`, the Helm chart does not register the mutating webhook that instruments
@@ -377,8 +374,7 @@ If workloads in your cluster are already instrumented, proceed as follows:
 1. Set `spec.instrumentWorkloads.mode: none` in all Dash0 monitoring resources, and in `operator.monitoringTemplate`
    if you use automatic namespace monitoring.
    The operator removes the instrumentation from the workloads in these namespaces.
-2. Change `operator.instrumentation.enabled=false` via Helm (e.g. run
-   `helm upgrade` with `--set operator.instrumentation.enabled=false`).
+2. Set the Helm value `operator.instrumentation.enabled` to `false` and run `helm upgrade`.
 
 If a Dash0 monitoring resource still has `spec.instrumentWorkloads.mode` other than `none` after workload
 instrumentation has been disabled, the operator logs a warning for it, and effectively ignores that setting.
