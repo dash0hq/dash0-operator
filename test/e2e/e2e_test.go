@@ -6440,6 +6440,7 @@ spec:
 					"operator.ebpfProfiler.pidNamespaceTranslationMode": "auto",
 				},
 			)
+			minTimestampCollectorConfigReload := time.Now()
 			deployDash0MonitoringResourceWithRetry(
 				applicationUnderTestNamespace,
 				dash0MonitoringValuesDefault,
@@ -6447,6 +6448,14 @@ spec:
 			)
 			Expect(installNodeJsDeployment(applicationUnderTestNamespace)).To(Succeed())
 			waitForEbpfProfilerToStart(operatorNamespace)
+			// The daemonset collectors drop profiles from namespaces that are not monitored. Each collector pod picks up
+			// the updated config map with a delay of up to a minute, so polling for profiles before every pod has
+			// reloaded its configuration can miss the profiles from the application under test.
+			verifyDaemonSetCollectorConfigMapContainsString(
+				operatorNamespace,
+				fmt.Sprintf(`and resource.attributes["k8s.namespace.name"] != "%s"`, applicationUnderTestNamespace),
+			)
+			verifyCollectorHasReloadedItsConfiguration(collectorDaemonSetNameQualified, minTimestampCollectorConfigReload)
 		})
 
 		AfterAll(func() {
