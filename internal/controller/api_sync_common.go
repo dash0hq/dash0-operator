@@ -1452,8 +1452,12 @@ func executeApiClientCall(
 
 // convertApiClientError maps an error returned by the Dash0 API client to an apiSyncHttpError. It returns nil for a
 // 404 response to a delete request, since the object to delete is already gone. An invalid auth token is reported with
-// status code 401, so it is not retried.
+// status code 401, so it is not retried. An error that already is an apiSyncHttpError is returned unchanged.
 func convertApiClientError(err error, actionLabel string, isDelete bool) error {
+	var syncHttpErr *apiSyncHttpError
+	if errors.As(err, &syncHttpErr) {
+		return err
+	}
 	var invalidTokenErr *invalidAuthTokenError
 	if errors.As(err, &invalidTokenErr) {
 		return &apiSyncHttpError{
