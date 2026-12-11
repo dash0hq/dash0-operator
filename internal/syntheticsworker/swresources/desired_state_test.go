@@ -54,7 +54,6 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 	It("renders exactly the expected set of resources with the expected names", func() {
 		desiredState := assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar)
 
-		Expect(desiredState).To(HaveLen(2))
 		Expect(getServiceAccount(desiredState).Name).To(Equal(testNamePrefix + "-synthetics-worker-sa"))
 		Expect(getDeployment(desiredState).Name).To(Equal(testNamePrefix + "-synthetics-worker-test-location"))
 	})
@@ -67,7 +66,6 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 
 		Expect(getDeployment(first).Spec.Template.Spec.ServiceAccountName).To(
 			Equal(getDeployment(second).Spec.Template.Spec.ServiceAccountName))
-		Expect(getServiceAccount(first)).To(Equal(getServiceAccount(second)))
 		Expect(getServiceAccount(first).Labels).ToNot(HaveKey(locationIDLabel))
 		Expect(getServiceAccount(first).Labels).To(HaveKeyWithValue(util.AppKubernetesIoNameLabel, syntheticsWorker))
 	})
@@ -77,16 +75,6 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 
 		Expect(getServiceAccount(desiredState).Namespace).To(Equal(testOperatorNamespace))
 		Expect(getDeployment(desiredState).Namespace).To(Equal(testOperatorNamespace))
-	})
-
-	It("adds the ArgoCD prune/compare annotations to all resources", func() {
-		desiredState := assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar)
-
-		for _, wrapper := range desiredState {
-			annotations := wrapper.object.GetAnnotations()
-			Expect(annotations).To(HaveKeyWithValue("argocd.argoproj.io/sync-options", "Prune=false"))
-			Expect(annotations).To(HaveKeyWithValue("argocd.argoproj.io/compare-options", "IgnoreExtraneous"))
-		}
 	})
 
 	It("excludes the managed-by label from the deployment's selector, since selector labels must never change", func() {

@@ -104,7 +104,6 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 	var transientErrs []error
 	if len(instances) > 0 {
 		if err := m.createOrUpdateServiceAccount(ctx, operatorConfigurationResource, logger); err != nil {
-			// Every instance runs with this ServiceAccount, so none of them can be deployed without it.
 			return nil, err
 		}
 	}
@@ -149,15 +148,14 @@ func (m *SyntheticsWorkerResourceManager) createOrUpdateInstance(
 		result.Err = err
 		return result
 	}
+	deploymentObject := addCommonMetadata(desiredDeployment).object
 	if err = resources.SetOwnerReference(
-		m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, desiredDeployment, logger,
+		m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, deploymentObject, logger,
 	); err != nil {
 		result.Err = err
 		return result
 	}
-	result.Created, result.Updated, err = m.createOrUpdateResource(
-		ctx, addCommonMetadata(desiredDeployment).object, logger,
-	)
+	result.Created, result.Updated, err = m.createOrUpdateResource(ctx, deploymentObject, logger)
 	if err != nil {
 		logger.Error(err, "error while creating/updating synthetics-worker resource")
 		result.Err = err
@@ -179,7 +177,6 @@ func (m *SyntheticsWorkerResourceManager) createOrUpdateInstance(
 	return result
 }
 
-// createOrUpdateServiceAccount creates or updates the ServiceAccount all instances share.
 func (m *SyntheticsWorkerResourceManager) createOrUpdateServiceAccount(
 	ctx context.Context,
 	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
@@ -302,8 +299,7 @@ func (m *SyntheticsWorkerResourceManager) updateResource(
 // deleteOrphanedResources removes any synthetics-worker Deployment that does not belong to one of the given
 // instances, and the shared ServiceAccount when there is no instance left. Instance names are user-chosen and dynamic,
 // so unlike the other resource managers' fixed-name cleanup, this lists the actually existing resources by their
-// shared feature label instead of reconstructing a fixed set of names. This also removes the per-instance
-// ServiceAccounts that earlier operator versions created.
+// shared feature label instead of reconstructing a fixed set of names.
 func (m *SyntheticsWorkerResourceManager) deleteOrphanedResources(
 	ctx context.Context,
 	instances []dash0v1alpha1.SyntheticsWorkerInstance,
