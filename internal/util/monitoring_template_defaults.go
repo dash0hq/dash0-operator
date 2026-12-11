@@ -14,8 +14,9 @@ import (
 // Prometheus scraping default to telemetryCollectionEnabled. Fields that are set are not changed.
 //
 // Defaults that depend on runtime state (like the state of telemetry collection) are applied here, when the template is
-// applied, and must not be stored in the template; static defaults (like instrumentWorkloads.labelSelector,
-// synchronizePersesDashboards and synchronizePrometheusRules) stay in the CRD schema.
+// applied, and must not be stored in the template; static defaults (like synchronizePersesDashboards and
+// synchronizePrometheusRules) stay in the CRD schema. instrumentWorkloads.labelSelector is set here as well, because its
+// schema default only applies when instrumentWorkloads is present in the stored template.
 func ApplyMonitoringTemplateDefaults(
 	spec *dash0v1beta1.Dash0MonitoringSpec,
 	telemetryCollectionEnabled bool,
