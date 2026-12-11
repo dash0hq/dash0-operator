@@ -197,20 +197,33 @@ func (r *AutoNamespaceMonitoringReconciler) ensureNamespaceWatchIsActiveWithCorr
 		)
 	}
 
+	var effectiveMonitoringTemplate *dash0v1alpha1.MonitoringTemplate
+	if operatorConfigurationResource.Spec.MonitoringTemplate != nil {
+		effectiveMonitoringTemplate =
+			new(r.namespaceWatcher.effectiveMonitoringTemplate(&operatorConfigurationResource.Spec))
+	}
 	monitoringTemplateHasChanged := compareMonitoringTemplates(
 		operatorConfigurationResource.Status.PreviousMonitoringTemplate,
-		operatorConfigurationResource.Spec.MonitoringTemplate,
+		effectiveMonitoringTemplate,
 	)
-	if monitoringTemplateHasChanged && operatorConfigurationResource.Spec.MonitoringTemplate != nil {
+	if monitoringTemplateHasChanged && effectiveMonitoringTemplate != nil {
 		r.updateAllAutoMonitoringResourcesWithNewTemplate(
 			ctx,
-			r.namespaceWatcher.effectiveMonitoringTemplate(&operatorConfigurationResource.Spec),
+			*effectiveMonitoringTemplate,
 			currentLabelSelector,
 			logger,
 		)
 	}
 
-	err := r.updateOperatorConfigurationStatus(ctx, operatorConfigurationResource, previousLabelSelector, currentLabelSelector, monitoringTemplateHasChanged, logger)
+	err := r.updateOperatorConfigurationStatus(
+		ctx,
+		operatorConfigurationResource,
+		previousLabelSelector,
+		currentLabelSelector,
+		monitoringTemplateHasChanged,
+		effectiveMonitoringTemplate,
+		logger,
+	)
 	if err != nil {
 		return err
 	}
@@ -500,6 +513,7 @@ func (r *AutoNamespaceMonitoringReconciler) updateOperatorConfigurationStatus(
 	previousLabelSelector string,
 	currentLabelSelector string,
 	monitoringTemplateHasChanged bool,
+	effectiveMonitoringTemplate *dash0v1alpha1.MonitoringTemplate,
 	logger logd.Logger,
 ) error {
 	if previousLabelSelector == currentLabelSelector && !monitoringTemplateHasChanged {
@@ -522,7 +536,7 @@ func (r *AutoNamespaceMonitoringReconciler) updateOperatorConfigurationStatus(
 			"previous monitoring template",
 			operatorConfigurationResource.Status.PreviousMonitoringTemplate,
 			"new monitoring template",
-			operatorConfigurationResource.Spec.MonitoringTemplate,
+			effectiveMonitoringTemplate,
 		)
 	}
 
@@ -540,7 +554,7 @@ func (r *AutoNamespaceMonitoringReconciler) updateOperatorConfigurationStatus(
 	operatorConfigurationResource.Status.PreviousAutoMonitorNamespacesLabelSelector = currentLabelSelector
 	// Potential optimization: instead of storing the full previous template, we could only store a hash. This would be
 	// good enough to find out if something has changed.
-	operatorConfigurationResource.Status.PreviousMonitoringTemplate = operatorConfigurationResource.Spec.MonitoringTemplate
+	operatorConfigurationResource.Status.PreviousMonitoringTemplate = effectiveMonitoringTemplate
 	logger.Debug("updating operator configuration resource status")
 	if err := r.Status().Update(ctx, operatorConfigurationResource); err != nil {
 		logger.Error(err, "failed to update operator configuration status with the previous label selector")

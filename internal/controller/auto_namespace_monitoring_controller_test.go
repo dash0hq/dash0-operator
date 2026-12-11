@@ -627,17 +627,53 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				Expect(k8sClient.Update(ctx, operatorConfiguration)).To(Succeed())
 			}
 
-			verifyTelemetryRelatedSettingsAreTurnedOff := func() {
-				monitoringResources := listMonitoringResources(ctx, Default, testAutoNamespace1)
-				Expect(monitoringResources).To(HaveLen(1))
+			verifyTelemetryRelatedSettingsAreTurnedOff := func(g Gomega) {
+				monitoringResources := listMonitoringResources(ctx, g, testAutoNamespace1)
+				g.Expect(monitoringResources).To(HaveLen(1))
 				spec := monitoringResources[0].Spec
-				Expect(spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeNone))
-				Expect(*spec.LogCollection.Enabled).To(BeFalse())
-				Expect(*spec.EventCollection.Enabled).To(BeFalse())
-				Expect(*spec.KubernetesObjectCollection.Enabled).To(BeFalse())
-				Expect(*spec.PrometheusScraping.Enabled).To(BeFalse())
-				Expect(spec.Filter).To(BeNil())
-				Expect(spec.Transform).To(BeNil())
+				g.Expect(spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeNone))
+				g.Expect(*spec.LogCollection.Enabled).To(BeFalse())
+				g.Expect(*spec.EventCollection.Enabled).To(BeFalse())
+				g.Expect(*spec.KubernetesObjectCollection.Enabled).To(BeFalse())
+				g.Expect(*spec.PrometheusScraping.Enabled).To(BeFalse())
+				g.Expect(spec.Filter).To(BeNil())
+				g.Expect(spec.Transform).To(BeNil())
+			}
+
+			verifyTelemetryRelatedSettingsAreTurnedOn := func(g Gomega) {
+				monitoringResources := listMonitoringResources(ctx, g, testAutoNamespace1)
+				g.Expect(monitoringResources).To(HaveLen(1))
+				spec := monitoringResources[0].Spec
+				g.Expect(spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeAll))
+				g.Expect(*spec.LogCollection.Enabled).To(BeTrue())
+				g.Expect(*spec.EventCollection.Enabled).To(BeTrue())
+				g.Expect(*spec.KubernetesObjectCollection.Enabled).To(BeTrue())
+				g.Expect(*spec.PrometheusScraping.Enabled).To(BeTrue())
+				g.Expect(spec.Filter).ToNot(BeNil())
+				g.Expect(spec.Transform).ToNot(BeNil())
+			}
+
+			setTelemetryCollectionEnabled := func(enabled bool) {
+				operatorConfiguration := &dash0v1alpha1.Dash0OperatorConfiguration{}
+				Expect(k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: OperatorConfigurationResourceName},
+					operatorConfiguration,
+				)).To(Succeed())
+				operatorConfiguration.Spec.TelemetryCollection.Enabled = new(enabled)
+				Expect(k8sClient.Update(ctx, operatorConfiguration)).To(Succeed())
+			}
+
+			verifyStoredMonitoringTemplateHasLogCollectionEnabled := func(expected bool) {
+				operatorConfiguration := &dash0v1alpha1.Dash0OperatorConfiguration{}
+				Expect(k8sClient.Get(
+					ctx,
+					types.NamespacedName{Name: OperatorConfigurationResourceName},
+					operatorConfiguration,
+				)).To(Succeed())
+				Expect(operatorConfiguration.Status.PreviousMonitoringTemplate).ToNot(BeNil())
+				Expect(*operatorConfiguration.Status.PreviousMonitoringTemplate.Spec.LogCollection.Enabled).To(
+					Equal(expected))
 			}
 
 			It("creates the auto-monitoring resource with telemetry-related settings turned off when telemetry "+
@@ -652,7 +688,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 
 				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
 
-				verifyTelemetryRelatedSettingsAreTurnedOff()
+				verifyTelemetryRelatedSettingsAreTurnedOff(Default)
 			})
 
 			It("creates the auto-monitoring resource with telemetry-related settings turned off when telemetry "+
@@ -667,7 +703,7 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 
 				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
 
-				verifyTelemetryRelatedSettingsAreTurnedOff()
+				verifyTelemetryRelatedSettingsAreTurnedOff(Default)
 			})
 
 			It("turns off the telemetry-related settings of an existing auto-monitoring resource", func() {
@@ -686,7 +722,42 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 				disableTelemetryCollection(operatorConfiguration)
 				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
 
-				verifyTelemetryRelatedSettingsAreTurnedOff()
+				verifyTelemetryRelatedSettingsAreTurnedOff(Default)
+			})
+
+			It("updates existing auto-monitoring resources when telemetry collection is disabled and enabled again "+
+				"while the monitoring template stays unchanged", func() {
+				createOperatorConfigurationResourceWithAutoMonitorNamespaces(
+					ctx,
+					new(true),
+					"",
+					templateWithTelemetryRelatedSettings(),
+				)
+				// The suite's manager is never started, so the namespace watch does not reconcile any namespace. The
+				// existing auto-monitoring resource can only be updated because the reconciler detects the change of the
+				// effective monitoring template.
+				autoNamespaceMonitoringReconciler := &AutoNamespaceMonitoringReconciler{
+					Client:           k8sClient,
+					manager:          mgr,
+					namespaceWatcher: namespaceWatcher,
+				}
+				DeferCleanup(func() {
+					autoNamespaceMonitoringReconciler.ensureNamespaceWatchIsStopped(ctx, logd.Discard())
+				})
+				triggerAutoNamespaceMonitoringReconcilerForOperatorConfiguration(ctx, autoNamespaceMonitoringReconciler)
+				verifyStoredMonitoringTemplateHasLogCollectionEnabled(true)
+				triggerNamespaceWatcherReconcile(ctx, namespaceWatcher, testAutoNamespace1)
+				verifyTelemetryRelatedSettingsAreTurnedOn(Default)
+
+				setTelemetryCollectionEnabled(false)
+				triggerAutoNamespaceMonitoringReconcilerForOperatorConfiguration(ctx, autoNamespaceMonitoringReconciler)
+				verifyStoredMonitoringTemplateHasLogCollectionEnabled(false)
+				Eventually(verifyTelemetryRelatedSettingsAreTurnedOff, timeout, pollingInterval).Should(Succeed())
+
+				setTelemetryCollectionEnabled(true)
+				triggerAutoNamespaceMonitoringReconcilerForOperatorConfiguration(ctx, autoNamespaceMonitoringReconciler)
+				verifyStoredMonitoringTemplateHasLogCollectionEnabled(true)
+				Eventually(verifyTelemetryRelatedSettingsAreTurnedOn, timeout, pollingInterval).Should(Succeed())
 			})
 		})
 
@@ -746,9 +817,9 @@ var _ = Describe("The auto-namespace-monitoring controller", Ordered, func() {
 					labelSelector,
 					templateWithModeAll(),
 				)
-				// Simulate a restart of the operator: Neither the label selector nor the monitoring template have changed
-				// since the last reconcile, so the existing auto-monitoring resources are only updated via the initial
-				// list of namespaces that the namespace watch reconciles when it starts.
+				// Simulate a restart of the operator after workload instrumentation has been disabled via Helm: The status
+				// holds the effective monitoring template of the last reconcile, from before the restart, when workload
+				// instrumentation was still enabled.
 				operatorConfigurationResource.Status.PreviousAutoMonitorNamespacesLabelSelector = labelSelector
 				operatorConfigurationResource.Status.PreviousMonitoringTemplate = templateWithModeAll()
 				Expect(k8sClient.Status().Update(ctx, operatorConfigurationResource)).To(Succeed())

@@ -573,7 +573,7 @@ type Dash0OperatorConfigurationStatus struct {
 	// +kubebuilder:validation:Optional
 	PreviousAutoMonitorNamespacesLabelSelector string `json:"previousAutoMonitorNamespacesLabelSelector,omitempty"`
 
-	// The spec.monitoringTemplate of the last reconciliation by the auto-namespace-monitoring controller.
+	// The effective monitoring template of the last reconciliation.
 	//
 	// +kubebuilder:validation:Optional
 	PreviousMonitoringTemplate *MonitoringTemplate `json:"previousMonitoringTemplate,omitempty"`
