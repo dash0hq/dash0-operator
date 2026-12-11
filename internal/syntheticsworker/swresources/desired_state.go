@@ -5,6 +5,7 @@ package swresources
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -50,9 +51,8 @@ const (
 	gkeAutopilotAllowlistKey      = "cloud.google.com/matching-allowlist"
 	gkeAutopilotAllowlistValue    = "dash0-synthetics-worker-v1.0.5"
 
-	// locationIDLabel identifies which synthetics-worker instance (that is, which Dash0 private location) a
-	// Deployment/ServiceAccount belongs to. It is part of matchLabels() so that each instance's Deployment gets its
-	// own, non-overlapping pod selector.
+	// locationIDLabel is part of matchLabels() so that each instance's Deployment gets its own, non-overlapping pod
+	// selector.
 	locationIDLabel = "synthetics-worker.dash0.com/location-id"
 
 	defaultReplicas int32 = 1
@@ -62,8 +62,6 @@ const (
 	defaultUser  int64 = 65532
 	defaultGroup int64 = 65532
 
-	// The worker reads every environment variable also with the DASH0_ prefix, which GKE Autopilot's workload
-	// allowlist admits; new variables are only set under that name.
 	taskKindsEnvVarName    = "DASH0_SYNTHETICS_TASKKINDS"
 	browserSlotsEnvVarName = "DASH0_SYNTHETICS_BROWSERSLOTS"
 	taskKindsWithBrowser   = "http,browser"
@@ -119,8 +117,7 @@ type selfMonitoringInput struct {
 }
 
 // assembleServiceAccount assembles the one ServiceAccount every synthetics-worker instance runs with. It has a fixed
-// name, so that the Helm chart can grant it the SecurityContextConstraints for browser checks on OpenShift. The worker
-// needs no Kubernetes API permissions, so sharing it between instances does not widen what an instance may do.
+// name, so that the Helm chart can grant it the SecurityContextConstraints for browser checks on OpenShift.
 func assembleServiceAccount(c *util.SyntheticsWorkerConfig) clientObject {
 	return addCommonMetadata(&corev1.ServiceAccount{
 		TypeMeta: metav1.TypeMeta{
@@ -316,13 +313,11 @@ func assembleDeployment(
 	return deployment, nil
 }
 
-// enableBrowserChecks adds what browser checks need to the worker container, and returns the volumes the pod must
-// provide for it.
 func enableBrowserChecks(container *corev1.Container, slots int32) []corev1.Volume {
 	container.SecurityContext.Capabilities.Add = browserCheckCapabilities
 	container.Env = append(container.Env,
 		corev1.EnvVar{Name: taskKindsEnvVarName, Value: taskKindsWithBrowser},
-		corev1.EnvVar{Name: browserSlotsEnvVarName, Value: fmt.Sprintf("%d", slots)},
+		corev1.EnvVar{Name: browserSlotsEnvVarName, Value: strconv.Itoa(int(slots))},
 	)
 	container.VolumeMounts = append(container.VolumeMounts,
 		corev1.VolumeMount{Name: tmpVolumeName, MountPath: tmpMountPath},
@@ -397,7 +392,6 @@ func addCommonMetadata(object client.Object) clientObject {
 	}
 }
 
-// featureLabels are the labels of every synthetics-worker resource; FeatureLabelSelector selects them.
 func featureLabels() map[string]string {
 	return map[string]string{
 		util.AppKubernetesIoNameLabel:      appKubernetesIoNameValue,

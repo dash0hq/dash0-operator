@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -322,10 +323,10 @@ func (i SyntheticsWorkerInstance) RunsBrowserChecks() bool {
 // BrowserSlots returns how many browser checks one pod of the instance runs at the same time. The value is only
 // meaningful when RunsBrowserChecks is true.
 func (i SyntheticsWorkerInstance) BrowserSlots() int32 {
-	if i.BrowserChecks == nil || i.BrowserChecks.Slots == nil {
+	if i.BrowserChecks == nil {
 		return defaultBrowserSlots
 	}
-	return *i.BrowserChecks.Slots
+	return ptr.Deref(i.BrowserChecks.Slots, defaultBrowserSlots)
 }
 
 // defaultBrowserSlots matches the kubebuilder default of SyntheticsWorkerBrowserChecks.Slots, and the default of the
