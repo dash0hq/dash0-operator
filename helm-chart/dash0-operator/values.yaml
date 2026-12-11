@@ -2176,7 +2176,7 @@ operator:
     # - authorization (required): the Dash0 authorization token for this instance. Use secretRef, which references a
     #   Kubernetes secret in the operator's namespace. A literal token is also accepted, but it ends up in plain text in
     #   a ConfigMap and in the operator configuration resource.
-    # - replicas (optional, defaults to 1), resources, nodeAffinity and tolerations (optional).
+    # - replicas (optional, defaults to 1), resources, nodeAffinity, tolerations and browserChecks (optional).
     #
     # instances:
     #   - locationId: my-cluster-location

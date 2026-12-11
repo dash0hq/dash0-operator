@@ -279,8 +279,7 @@ type SyntheticsWorkerInstance struct {
 	// +kubebuilder:validation:Optional
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
-	// Constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's worker to nodes
-	// in a particular region or zone.
+	// Constrains which nodes this instance's pods can be scheduled on, e.g. nodes in one region.
 	//
 	// +kubebuilder:validation:Optional
 	NodeAffinity *corev1.NodeAffinity `json:"nodeAffinity,omitempty"`
@@ -290,7 +289,7 @@ type SyntheticsWorkerInstance struct {
 	// +kubebuilder:validation:Optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
-	// Browser checks for this instance. Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
+	// Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
 	//
 	// +kubebuilder:validation:Optional
 	BrowserChecks *SyntheticsWorkerBrowserChecks `json:"browserChecks,omitempty"`
@@ -300,8 +299,6 @@ type SyntheticsWorkerInstance struct {
 // browser checks gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
 // concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm.
 type SyntheticsWorkerBrowserChecks struct {
-	// Defaults to false.
-	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=false
 	Enabled *bool `json:"enabled,omitempty"`

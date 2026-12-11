@@ -5173,11 +5173,10 @@ custom resource definition for operator configuration should match snapshot:
                                     type: string
                                 type: object
                               browserChecks:
-                                description: Browser checks for this instance. Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
+                                description: Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
                                 properties:
                                   enabled:
                                     default: false
-                                    description: Defaults to false.
                                     type: boolean
                                   slots:
                                     default: 2
@@ -5195,9 +5194,7 @@ custom resource definition for operator configuration should match snapshot:
                                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                                 type: string
                               nodeAffinity:
-                                description: |-
-                                  Constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's worker to nodes
-                                  in a particular region or zone.
+                                description: Constrains which nodes this instance's pods can be scheduled on, e.g. nodes in one region.
                                 properties:
                                   preferredDuringSchedulingIgnoredDuringExecution:
                                     description: |-
