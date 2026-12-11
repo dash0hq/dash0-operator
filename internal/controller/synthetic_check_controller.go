@@ -341,7 +341,7 @@ func (r *SyntheticCheckReconciler) Reconcile(ctx context.Context, req reconcile.
 				ctx,
 				r,
 				syntheticCheckResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -477,13 +477,14 @@ func (r *SyntheticCheckReconciler) ApplySynchronizationResultToStatus(
 ) {
 	syntheticCheck := synchronizedResource.(*dash0v1alpha1.Dash0SyntheticCheck)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &syntheticCheck.Status.SynchronizationStatus,
-			synchronizedAt:        &syntheticCheck.Status.SynchronizedAt,
-			observedGeneration:    &syntheticCheck.Status.ObservedGeneration,
-			validationIssues:      &syntheticCheck.Status.ValidationIssues,
+			synchronizationStatus:        &syntheticCheck.Status.SynchronizationStatus,
+			synchronizedAt:               &syntheticCheck.Status.SynchronizedAt,
+			observedGeneration:           &syntheticCheck.Status.ObservedGeneration,
+			synchronizationSkippedReason: &syntheticCheck.Status.SynchronizationSkippedReason,
+			validationIssues:             &syntheticCheck.Status.ValidationIssues,
 		},
 	)
 
@@ -517,7 +518,9 @@ func (r *SyntheticCheckReconciler) ApplySynchronizationResultToStatus(
 		}
 		syntheticCheckSyncResults = append(syntheticCheckSyncResults, syncResultPerEndpointAndDataset)
 	}
-	syntheticCheck.Status.SynchronizationResults = syntheticCheckSyncResults
+	if replaceSynchronizationResults || syntheticCheck.Status.SynchronizationResults == nil {
+		syntheticCheck.Status.SynchronizationResults = syntheticCheckSyncResults
+	}
 }
 
 func (r *SyntheticCheckReconciler) CreateReconcileRequestsForRetryableSyncErrors(

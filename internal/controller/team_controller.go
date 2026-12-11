@@ -343,7 +343,7 @@ func (r *TeamReconciler) Reconcile(
 				ctx,
 				r,
 				teamResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -495,13 +495,14 @@ func (r *TeamReconciler) ApplySynchronizationResultToStatus(
 ) {
 	team := synchronizedResource.(*dash0dashv1alpha1.Dash0Team)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &team.Status.SynchronizationStatus,
-			synchronizedAt:        &team.Status.SynchronizedAt,
-			observedGeneration:    &team.Status.ObservedGeneration,
-			validationIssues:      &team.Status.ValidationIssues,
+			synchronizationStatus:        &team.Status.SynchronizationStatus,
+			synchronizedAt:               &team.Status.SynchronizedAt,
+			observedGeneration:           &team.Status.ObservedGeneration,
+			synchronizationSkippedReason: &team.Status.SynchronizationSkippedReason,
+			validationIssues:             &team.Status.ValidationIssues,
 		},
 	)
 
@@ -537,7 +538,9 @@ func (r *TeamReconciler) ApplySynchronizationResultToStatus(
 		}
 		teamSyncResults = append(teamSyncResults, syncResultPerEndpoint)
 	}
-	team.Status.SynchronizationResults = teamSyncResults
+	if replaceSynchronizationResults || team.Status.SynchronizationResults == nil {
+		team.Status.SynchronizationResults = teamSyncResults
+	}
 }
 
 func (r *TeamReconciler) CreateReconcileRequestsForRetryableSyncErrors(
