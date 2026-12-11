@@ -36,6 +36,12 @@ const (
 	releaseNameRubyPrefix = "ruby"
 
 	defaultIngressPort = "8080"
+
+	// The Ginkgo labels that split the suite into the shards which test-resources/bin/e2e-shards.sh runs in parallel,
+	// each against its own cluster. The label filters of the shards are defined in that script.
+	e2eShard1Label = "e2e-shard-1"
+	e2eShard2Label = "e2e-shard-2"
+	e2eShard3Label = "e2e-shard-3"
 )
 
 var (

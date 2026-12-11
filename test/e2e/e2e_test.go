@@ -82,6 +82,9 @@ var _ = Describe("Dash0 Operator", Ordered, ContinueOnFailure, func() {
 			e2ePrint("%s not found, assuming required environment variables are set via other means\n", dotEnvFile)
 		}
 
+		if logsDir := os.Getenv("E2E_LOGS_DIR"); logsDir != "" {
+			collectedLogsBaseDir = logsDir
+		}
 		createDirAndDeleteOldCollectedLogs()
 
 		e2eKubernetesContext = os.Getenv("E2E_KUBECTX")
@@ -174,8 +177,11 @@ var _ = Describe("Dash0 Operator", Ordered, ContinueOnFailure, func() {
 	// MAINTENANCE NOTE: The test suites (`Describe`) are not necessarily grouped by topics, but they are grouped by the
 	// setup they require. I.e. all tests that work with a pre-existing operator deployment with the same standard
 	// configuration are grouped together etc. This helps with the test execution speed.
+	// Specs without a shard label (e2eShard1Label etc.) on any of their containers run in the third shard in CI (see
+	// test-resources/bin/e2e-shards.sh), so a large new top-level container should get a label that keeps the shards
+	// balanced.
 
-	Context("with an existing operator deployment and operation configuration resource", func() {
+	Context("with an existing operator deployment and operation configuration resource", Label(e2eShard1Label), func() {
 		var operatorStartupTimeLowerBound time.Time
 		BeforeAll(func() {
 			operatorStartupTimeLowerBound = time.Now()
@@ -3552,7 +3558,7 @@ spec:
 		})
 	}) // end of suite "with an existing operator deployment without an operation configuration resource"
 
-	Context("without an existing operator deployment", func() {
+	Context("without an existing operator deployment", Label(e2eShard2Label), func() {
 
 		Describe("collect basic metrics without having a Dash0 monitoring resource", func() {
 
@@ -5055,7 +5061,7 @@ spec:
 			})
 		})
 
-		Describe("operator upgrade", func() {
+		Describe("operator upgrade", Label(e2eShard3Label), func() {
 			AfterAll(func() {
 				undeployOperator(operatorNamespace)
 			})
@@ -5395,7 +5401,7 @@ spec:
 			})
 		})
 
-		Describe("operator removal", func() {
+		Describe("operator removal", Label(e2eShard3Label), func() {
 
 			const (
 				namespace1 = "e2e-test-ns-removal-1"
@@ -5546,7 +5552,7 @@ spec:
 			})
 		})
 
-		Context("auto-namespace monitoring", func() {
+		Context("auto-namespace monitoring", Label(e2eShard3Label), func() {
 
 			const (
 				namespaceExisting              = "e2e-test-ns-existing"
@@ -6088,7 +6094,7 @@ spec:
 			})
 		})
 
-		Context("iac periodic retry", Ordered, func() {
+		Context("iac periodic retry", Ordered, Label(e2eShard3Label), func() {
 			BeforeAll(func() {
 				installDash0ApiMock()
 
