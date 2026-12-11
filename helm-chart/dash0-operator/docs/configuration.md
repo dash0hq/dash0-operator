@@ -735,8 +735,6 @@ If an operator configuration resource has been stored with such a setting while 
 The operator does not store default values in the monitoring template, it applies them whenever it creates or updates Dash0Monitoring resources from the template.
 Settings that are not specified in the monitoring template therefore follow telemetry collection being disabled or enabled again, without changing the monitoring template.
 Settings that are specified explicitly are kept; for example, a monitoring template with `logCollection.enabled=false` does not collect logs after telemetry collection has been enabled again.
-If telemetry collection is enabled, but the monitoring template turns off all settings with defaults that depend on telemetry collection explicitly (`instrumentWorkloads.mode=none`, `logCollection.enabled=false`, `eventCollection.enabled=false` and `prometheusScraping.enabled=false`), the operator issues a warning.
-Unless these values have been set deliberately, remove them from the monitoring template, so that the default values apply.
 
 All settings mentioned in [Additional Configuration Per Namespace](#additional-configuration-per-namespace)) can be set with the monitoring template, with the exception of per-namespace exports.
 (Use the `operator.dash0Export` to configure the export instead.)

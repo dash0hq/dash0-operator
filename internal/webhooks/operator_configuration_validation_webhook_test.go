@@ -1763,27 +1763,6 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			Expect(response.Warnings).To(BeEmpty())
 		})
 
-		It("should warn if telemetry collection is enabled but the monitoring template has all telemetry-related "+
-			"settings turned off explicitly", func() {
-			spec := specWithTelemetryCollectionDisabled()
-			spec.TelemetryCollection.Enabled = new(true)
-			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
-			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
-			Expect(response.Allowed).To(BeTrue())
-			Expect(response.Warnings).To(Equal([]string{WarningOperatorConfigurationMonitoringTemplateCollectsNoTelemetry}))
-		})
-
-		It("should not warn if telemetry collection is enabled and the monitoring template leaves one of the "+
-			"telemetry-related settings unspecified", func() {
-			spec := specWithTelemetryCollectionDisabled()
-			spec.TelemetryCollection.Enabled = new(true)
-			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
-			spec.MonitoringTemplate.Spec.InstrumentWorkloads.Mode = ""
-			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
-			Expect(response.Allowed).To(BeTrue())
-			Expect(response.Warnings).To(BeEmpty())
-		})
-
 		It("should allow telemetry-related settings in the monitoring template if telemetry collection is enabled", func() {
 			spec := specWithTelemetryCollectionDisabled()
 			spec.TelemetryCollection.Enabled = new(true)
