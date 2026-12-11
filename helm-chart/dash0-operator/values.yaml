@@ -2143,9 +2143,9 @@ operator:
     # provided via operator.syntheticsWorker.instances; otherwise they are configured directly on the resource.
     #
     # If the operator is installed with syntheticsWorker.enabled=true, and the flag is later flipped to false via
-    # helm upgrade, the operator will not remove the synthetics-worker deployment, nor its service account, from the
-    # cluster. The recommended resolution is to uninstall the operator from the cluster entirely, then re-install
-    # with syntheticsWorker.enabled=false.
+    # helm upgrade, the operator will not remove the synthetics-worker deployments, nor their shared service account,
+    # from the cluster. The recommended resolution is to uninstall the operator from the cluster entirely, then
+    # re-install with syntheticsWorker.enabled=false.
     enabled: false
 
     # The address (host:port) of the Dash0 backend service the synthetics-worker pod connects to. This value is
@@ -2176,7 +2176,7 @@ operator:
     # - authorization (required): the Dash0 authorization token for this instance. Use secretRef, which references a
     #   Kubernetes secret in the operator's namespace. A literal token is also accepted, but it ends up in plain text in
     #   a ConfigMap and in the operator configuration resource.
-    # - replicas (optional, defaults to 1), resources, nodeAffinity and tolerations (optional).
+    # - replicas (optional, defaults to 1), resources, nodeAffinity, tolerations and browserChecks (optional).
     #
     # instances:
     #   - locationId: my-cluster-location
@@ -2185,3 +2185,14 @@ operator:
     #         name: dash0-synthetics-worker-token
     #         key: token
     #     replicas: 1
+
+    # Settings for browser checks, which synthetics-worker instances run in addition to HTTP checks.
+    browserChecks:
+      # Allows synthetics-worker instances to run browser checks. Each instance then opts in via
+      # spec.syntheticsWorker.instances[].browserChecks.enabled on the Dash0OperatorConfiguration resource. Such an
+      # instance gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
+      # concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm. With
+      # operator.openShift.enabled=true, the chart creates a SecurityContextConstraints resource that allows exactly
+      # these capabilities. Browser checks are not supported on GKE Autopilot; the Helm installation fails if both are
+      # enabled.
+      enabled: false

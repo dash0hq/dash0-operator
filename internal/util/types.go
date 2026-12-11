@@ -210,9 +210,12 @@ type SyntheticsWorkerConfig struct {
 	// PriorityClassName is the priority class applied to every synthetics-worker pod, regardless of instance. It is
 	// set from the Helm value operator.syntheticsWorker.priorityClassName.
 	PriorityClassName string
-	IsGkeAutopilot    bool
-	IsOpenShift       bool
-	DevelopmentMode   bool
+	// BrowserChecksEnabled is set from the Helm value operator.syntheticsWorker.browserChecks.enabled. Instances can only
+	// run browser checks when it is true; the operator configuration validation webhook rejects them otherwise.
+	BrowserChecksEnabled bool
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
+	DevelopmentMode      bool
 }
 
 type Images struct {

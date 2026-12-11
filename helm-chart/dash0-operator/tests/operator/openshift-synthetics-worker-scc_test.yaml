@@ -1,0 +1,131 @@
+suite: test OpenShift synthetics-worker browser checks SCC
+templates:
+  - operator/openshift-synthetics-worker-scc.yaml
+release:
+  name: test-release
+tests:
+  - it: should not render by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should not render on OpenShift without browser checks
+    set:
+      operator.openShift.enabled: true
+      operator.syntheticsWorker.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should not render for browser checks on a non-OpenShift cluster
+    set:
+      operator.syntheticsWorker.enabled: true
+      operator.syntheticsWorker.browserChecks.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should not render when the synthetics-worker is disabled
+    set:
+      operator.openShift.enabled: true
+      operator.syntheticsWorker.enabled: false
+      operator.syntheticsWorker.browserChecks.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should allow only SETUID, SETGID and KILL on top of restricted-v2
+    set:
+      operator.openShift.enabled: true
+      operator.syntheticsWorker.enabled: true
+      operator.syntheticsWorker.browserChecks.enabled: true
+    documentSelector:
+      path: kind
+      value: SecurityContextConstraints
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-synthetics-worker
+      - equal:
+          path: allowedCapabilities
+          value:
+            - SETUID
+            - SETGID
+            - KILL
+      - equal:
+          path: requiredDropCapabilities
+          value:
+            - ALL
+      - equal:
+          path: defaultAddCapabilities
+          value: []
+      - equal:
+          path: allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: allowPrivilegedContainer
+          value: false
+      - equal:
+          path: runAsUser.type
+          value: MustRunAsRange
+      - equal:
+          path: allowHostPID
+          value: false
+      - equal:
+          path: allowHostNetwork
+          value: false
+      - equal:
+          path: allowHostDirVolumePlugin
+          value: false
+      - equal:
+          path: users
+          value: []
+      - equal:
+          path: groups
+          value: []
+
+  - it: should grant use only of the synthetics-worker SCC
+    set:
+      operator.openShift.enabled: true
+      operator.syntheticsWorker.enabled: true
+      operator.syntheticsWorker.browserChecks.enabled: true
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups:
+                - security.openshift.io
+              resources:
+                - securitycontextconstraints
+              resourceNames:
+                - test-release-synthetics-worker
+              verbs:
+                - use
+
+  - it: should bind only the shared synthetics-worker service account in the release namespace
+    release:
+      name: synthetics
+      namespace: observability
+    set:
+      operator.openShift.enabled: true
+      operator.syntheticsWorker.enabled: true
+      operator.syntheticsWorker.browserChecks.enabled: true
+    documentSelector:
+      path: kind
+      value: RoleBinding
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: observability
+      - equal:
+          path: roleRef.name
+          value: synthetics-synthetics-worker-scc-use
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: synthetics-synthetics-worker-sa
+              namespace: observability

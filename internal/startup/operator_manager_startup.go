@@ -117,6 +117,7 @@ type environmentVariables struct {
 	syntheticsWorkerServerAddress               string
 	syntheticsWorkerInsecure                    bool
 	syntheticsWorkerPriorityClassName           string
+	syntheticsWorkerBrowserChecksEnabled        bool
 	ebpfProfilerEnabled                         bool
 	ebpfProfilerImage                           string
 	ebpfProfilerImagePullPolicy                 corev1.PullPolicy
@@ -261,6 +262,7 @@ const (
 	syntheticsWorkerServerAddressEnvVarName               = "DASH0_SYNTHETICS_WORKER_SERVER_ADDRESS"
 	syntheticsWorkerInsecureEnvVarName                    = "DASH0_SYNTHETICS_WORKER_INSECURE"
 	syntheticsWorkerPriorityClassNameEnvVarName           = "DASH0_SYNTHETICS_WORKER_PRIORITY_CLASS_NAME"
+	syntheticsWorkerBrowserChecksEnabledEnvVarName        = "DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED"
 	ebpfProfilerEnabledEnvVarName                         = "DASH0_EBPF_PROFILER_ENABLED"
 	ebpfProfilerImageEnvVarName                           = "DASH0_EBPF_PROFILER_IMAGE"
 	ebpfProfilerImagePullPolicyEnvVarName                 = "DASH0_EBPF_PROFILER_IMAGE_PULL_POLICY"
@@ -1110,6 +1112,8 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	syntheticsWorkerServerAddress, _ := os.LookupEnv(syntheticsWorkerServerAddressEnvVarName)
 	syntheticsWorkerInsecure := readBooleanEnvVar(syntheticsWorkerInsecureEnvVarName)
 	syntheticsWorkerPriorityClassName, _ := os.LookupEnv(syntheticsWorkerPriorityClassNameEnvVarName)
+	syntheticsWorkerBrowserChecksEnabled := readOptionalBoolFromEnvironmentVariable(
+		syntheticsWorkerBrowserChecksEnabledEnvVarName, false)
 
 	ebpfProfilerEnabled := readOptionalBoolFromEnvironmentVariable(ebpfProfilerEnabledEnvVarName, false)
 	ebpfProfilerImage, _ := os.LookupEnv(ebpfProfilerImageEnvVarName)
@@ -1233,6 +1237,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		syntheticsWorkerServerAddress:               syntheticsWorkerServerAddress,
 		syntheticsWorkerInsecure:                    syntheticsWorkerInsecure,
 		syntheticsWorkerPriorityClassName:           syntheticsWorkerPriorityClassName,
+		syntheticsWorkerBrowserChecksEnabled:        syntheticsWorkerBrowserChecksEnabled,
 		ebpfProfilerEnabled:                         ebpfProfilerEnabled,
 		ebpfProfilerImage:                           ebpfProfilerImage,
 		ebpfProfilerImagePullPolicy:                 ebpfProfilerImagePullPolicy,
@@ -2611,6 +2616,7 @@ func startDash0Controllers(
 		cliArgs.featureSignalControlEnabled,
 		envVars.agent0ConnectorEnabled,
 		envVars.syntheticsWorkerEnabled,
+		envVars.syntheticsWorkerBrowserChecksEnabled,
 		envVars.ebpfProfilerEnabled,
 	); err != nil {
 		return err
@@ -2992,15 +2998,16 @@ func setupSyntheticsWorkerManager(
 		return nil, nil
 	}
 	syntheticsWorkerConfig := util.SyntheticsWorkerConfig{
-		Images:            images,
-		OperatorNamespace: envVars.operatorNamespace,
-		NamePrefix:        envVars.managedResourceNamePrefix,
-		ServerAddress:     envVars.syntheticsWorkerServerAddress,
-		Insecure:          envVars.syntheticsWorkerInsecure,
-		PriorityClassName: envVars.syntheticsWorkerPriorityClassName,
-		IsGkeAutopilot:    isGkeAutopilot,
-		IsOpenShift:       isOpenShift,
-		DevelopmentMode:   developmentMode,
+		Images:               images,
+		OperatorNamespace:    envVars.operatorNamespace,
+		NamePrefix:           envVars.managedResourceNamePrefix,
+		ServerAddress:        envVars.syntheticsWorkerServerAddress,
+		Insecure:             envVars.syntheticsWorkerInsecure,
+		PriorityClassName:    envVars.syntheticsWorkerPriorityClassName,
+		BrowserChecksEnabled: envVars.syntheticsWorkerBrowserChecksEnabled,
+		IsGkeAutopilot:       isGkeAutopilot,
+		IsOpenShift:          isOpenShift,
+		DevelopmentMode:      developmentMode,
 	}
 	syntheticsWorkerResourceManager := swresources.NewSyntheticsWorkerResourceManager(
 		k8sClient,
@@ -3231,6 +3238,7 @@ func setupResourceWebhooks(
 	signalControlEnabled bool,
 	agent0ConnectorEnabled bool,
 	syntheticsWorkerEnabled bool,
+	syntheticsWorkerBrowserChecksEnabled bool,
 	ebpfProfilerEnabled bool,
 ) error {
 	if err := webhooks.NewOperatorConfigurationMutatingWebhookHandler(
@@ -3249,6 +3257,8 @@ func setupResourceWebhooks(
 		extraConfigDefaults,
 	)
 	operatorConfigurationValidationWebhookHandler.EbpfProfilerEnabledViaHelm = ebpfProfilerEnabled
+	operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm =
+		syntheticsWorkerBrowserChecksEnabled
 	if err := operatorConfigurationValidationWebhookHandler.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create the operator configuration validation webhook: %w", err)
 	}

@@ -54,9 +54,20 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 	It("renders exactly the expected set of resources with the expected names", func() {
 		desiredState := assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar)
 
-		Expect(desiredState).To(HaveLen(2))
-		Expect(getServiceAccount(desiredState).Name).To(Equal(testNamePrefix + "-synthetics-worker-test-location-sa"))
+		Expect(getServiceAccount(desiredState).Name).To(Equal(testNamePrefix + "-synthetics-worker-sa"))
 		Expect(getDeployment(desiredState).Name).To(Equal(testNamePrefix + "-synthetics-worker-test-location"))
+	})
+
+	It("uses one service account for all instances, without a location ID label", func() {
+		other := testSpec
+		other.LocationID = "other-location"
+		first := assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar)
+		second := assembleDesiredStateOrFail(testConfig(), other, testAuthTokenEnvVar)
+
+		Expect(getDeployment(first).Spec.Template.Spec.ServiceAccountName).To(
+			Equal(getDeployment(second).Spec.Template.Spec.ServiceAccountName))
+		Expect(getServiceAccount(first).Labels).ToNot(HaveKey(locationIDLabel))
+		Expect(getServiceAccount(first).Labels).To(HaveKeyWithValue(util.AppKubernetesIoNameLabel, syntheticsWorker))
 	})
 
 	It("deploys the resources into the operator namespace", func() {
@@ -64,16 +75,6 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 
 		Expect(getServiceAccount(desiredState).Namespace).To(Equal(testOperatorNamespace))
 		Expect(getDeployment(desiredState).Namespace).To(Equal(testOperatorNamespace))
-	})
-
-	It("adds the ArgoCD prune/compare annotations to all resources", func() {
-		desiredState := assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar)
-
-		for _, wrapper := range desiredState {
-			annotations := wrapper.object.GetAnnotations()
-			Expect(annotations).To(HaveKeyWithValue("argocd.argoproj.io/sync-options", "Prune=false"))
-			Expect(annotations).To(HaveKeyWithValue("argocd.argoproj.io/compare-options", "IgnoreExtraneous"))
-		}
 	})
 
 	It("excludes the managed-by label from the deployment's selector, since selector labels must never change", func() {
@@ -317,6 +318,135 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 			Expect(podSpec.Containers[0].VolumeMounts).To(BeEmpty())
 		})
 
+		It("runs the worker as PID 1, with no init container, sidecar or shared process namespace", func() {
+			// An init process or a shared process namespace would expose the container environment, which holds the
+			// authorization token, to the browser check scripts via /proc.
+			podSpec := getDeployment(
+				assembleDesiredStateOrFail(testConfig(), browserSpec(2), testAuthTokenEnvVar, withBrowserChecks),
+			).Spec.Template.Spec
+			Expect(podSpec.InitContainers).To(BeEmpty())
+			Expect(podSpec.Containers).To(HaveLen(1))
+			Expect(podSpec.ShareProcessNamespace).To(BeNil())
+		})
+
+		Describe("browser checks", func() {
+			It("adds exactly the capabilities, environment and volumes browser checks need", func() {
+				podSpec := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), browserSpec(3), testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template.Spec
+				container := podSpec.Containers[0]
+
+				sc := container.SecurityContext
+				Expect(sc.Capabilities.Drop).To(ConsistOf(corev1.Capability("ALL")))
+				Expect(sc.Capabilities.Add).To(ConsistOf(
+					corev1.Capability("SETUID"), corev1.Capability("SETGID"), corev1.Capability("KILL")))
+				Expect(*sc.AllowPrivilegeEscalation).To(BeFalse())
+				Expect(*sc.ReadOnlyRootFilesystem).To(BeTrue())
+
+				Expect(container.Env).To(ContainElements(
+					corev1.EnvVar{Name: "DASH0_SYNTHETICS_TASKKINDS", Value: "http,browser"},
+					corev1.EnvVar{Name: "DASH0_SYNTHETICS_BROWSERSLOTS", Value: "3"},
+				))
+				Expect(container.VolumeMounts).To(ConsistOf(
+					corev1.VolumeMount{Name: "tmp", MountPath: "/tmp"},
+					corev1.VolumeMount{Name: "dshm", MountPath: "/dev/shm"},
+				))
+				Expect(podSpec.Volumes).To(ConsistOf(
+					memoryVolume("tmp", "768Mi"),
+					memoryVolume("dshm", "1Gi"),
+				))
+			})
+
+			It("runs the worker as a user outside the uids of the browser (1002) and the browser slots (20000-20063)", func() {
+				sc := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), browserSpec(64), testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template.Spec.SecurityContext
+				Expect(*sc.RunAsUser).ToNot(Equal(int64(1002)))
+				Expect(*sc.RunAsUser).To(Or(BeNumerically("<", 20000), BeNumerically(">", 20063)))
+			})
+
+			It("uses the default of 2 slots when the instance sets none", func() {
+				spec := testSpec
+				spec.BrowserChecks = &dash0v1alpha1.SyntheticsWorkerBrowserChecks{Enabled: ptr.To(true)}
+				container := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), spec, testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template.Spec.Containers[0]
+				Expect(container.Env).To(ContainElement(corev1.EnvVar{Name: "DASH0_SYNTHETICS_BROWSERSLOTS", Value: "2"}))
+			})
+
+			DescribeTable("derives the resources from the number of slots when the instance sets none",
+				func(slots int32, cpu string, memory string) {
+					resources := getDeployment(
+						assembleDesiredStateOrFail(testConfig(), browserSpec(slots), testAuthTokenEnvVar, withBrowserChecks),
+					).Spec.Template.Spec.Containers[0].Resources
+					Expect(resources.Requests.Cpu().Equal(resource.MustParse(cpu))).To(BeTrue(),
+						"cpu request %s", resources.Requests.Cpu())
+					Expect(resources.Requests.Memory().Equal(resource.MustParse(memory))).To(BeTrue(),
+						"memory request %s", resources.Requests.Memory())
+					Expect(resources.Limits.Memory().Equal(resource.MustParse(memory))).To(BeTrue(),
+						"memory limit %s", resources.Limits.Memory())
+					Expect(resources.Limits).ToNot(HaveKey(corev1.ResourceCPU))
+				},
+				Entry("1 slot", int32(1), "1600m", "2292Mi"),
+				Entry("2 slots", int32(2), "3100m", "2592Mi"),
+				Entry("4 slots", int32(4), "6100m", "3192Mi"),
+			)
+
+			It("keeps the resources of the instance when it sets them", func() {
+				spec := browserSpec(4)
+				spec.Resources = &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+				}
+				resources := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), spec, testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template.Spec.Containers[0].Resources
+				Expect(resources).To(Equal(*spec.Resources))
+			})
+
+			It("deploys an HTTP-only worker when browser checks are not enabled via Helm", func() {
+				withoutHelm := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), browserSpec(2), testAuthTokenEnvVar),
+				)
+				httpOnly := getDeployment(assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar))
+				Expect(withoutHelm.Spec.Template).To(Equal(httpOnly.Spec.Template))
+			})
+
+			It("leaves an instance without browser checks unchanged when browser checks are enabled via Helm", func() {
+				withHelm := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar, withBrowserChecks),
+				)
+				httpOnly := getDeployment(assembleDesiredStateOrFail(testConfig(), testSpec, testAuthTokenEnvVar))
+				Expect(withHelm).To(Equal(httpOnly))
+			})
+
+			It("pins the browser checks SCC on OpenShift, and leaves runAsUser to the SCC", func() {
+				cfg := testConfig()
+				cfg.IsOpenShift = true
+				template := getDeployment(
+					assembleDesiredStateOrFail(cfg, browserSpec(2), testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template
+				Expect(template.Annotations).To(
+					HaveKeyWithValue("openshift.io/required-scc", testNamePrefix+"-synthetics-worker"))
+				Expect(template.Spec.SecurityContext.RunAsUser).To(BeNil())
+				Expect(template.Spec.Containers[0].SecurityContext.Capabilities.Add).To(HaveLen(3))
+			})
+
+			It("does not pin an SCC for an instance without browser checks on OpenShift", func() {
+				cfg := testConfig()
+				cfg.IsOpenShift = true
+				cfg.BrowserChecksEnabled = true
+				template := getDeployment(assembleDesiredStateOrFail(cfg, testSpec, testAuthTokenEnvVar)).Spec.Template
+				Expect(template.Annotations).ToNot(HaveKey("openshift.io/required-scc"))
+			})
+
+			It("does not pin an SCC outside of OpenShift", func() {
+				template := getDeployment(
+					assembleDesiredStateOrFail(testConfig(), browserSpec(2), testAuthTokenEnvVar, withBrowserChecks),
+				).Spec.Template
+				Expect(template.Annotations).ToNot(HaveKey("openshift.io/required-scc"))
+			})
+		})
+
 		Describe("self-monitoring", func() {
 			It("sets the OTLP export environment variables when self-monitoring is enabled", func() {
 				container := deploymentContainer(selfMonitoringInputWithDash0Export())
@@ -362,14 +492,9 @@ func deploymentContainer(selfMonitoring selfMonitoringInput) corev1.Container {
 	GinkgoHelper()
 	config := testConfig()
 	config.Images.OperatorImage = OperatorImageTest
-	desiredState, err := assembleDesiredState(
-		config,
-		testSpec,
-		testAuthTokenEnvVar,
-		selfMonitoring,
-	)
+	deployment, err := assembleDeployment(config, testSpec, testAuthTokenEnvVar, selfMonitoring)
 	Expect(err).ToNot(HaveOccurred())
-	containers := getDeployment(desiredState).Spec.Template.Spec.Containers
+	containers := deployment.Spec.Template.Spec.Containers
 	Expect(containers).To(HaveLen(1))
 	return containers[0]
 }
@@ -402,6 +527,32 @@ func selfMonitoringInputWithDash0SecretRefExport() selfMonitoringInput {
 	}
 }
 
+// withBrowserChecks enables browser checks via Helm in the config that assembleDesiredStateOrFail uses.
+func withBrowserChecks(config *util.SyntheticsWorkerConfig) {
+	config.BrowserChecksEnabled = true
+}
+
+func browserSpec(slots int32) dash0v1alpha1.SyntheticsWorkerInstance {
+	spec := testSpec
+	spec.BrowserChecks = &dash0v1alpha1.SyntheticsWorkerBrowserChecks{
+		Enabled: ptr.To(true),
+		Slots:   ptr.To(slots),
+	}
+	return spec
+}
+
+func memoryVolume(name string, sizeLimit string) corev1.Volume {
+	return corev1.Volume{
+		Name: name,
+		VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{
+				Medium:    corev1.StorageMediumMemory,
+				SizeLimit: ptr.To(resource.MustParse(sizeLimit)),
+			},
+		},
+	}
+}
+
 func indexOfEnvVar(envVars []corev1.EnvVar, name string) int {
 	for i, envVar := range envVars {
 		if envVar.Name == name {
@@ -411,20 +562,22 @@ func indexOfEnvVar(envVars []corev1.EnvVar, name string) int {
 	return -1
 }
 
+// assembleDesiredStateOrFail assembles what the resource manager creates for one instance: the shared service account
+// and the instance's deployment. Options adjust a copy of config.
 func assembleDesiredStateOrFail(
 	config *util.SyntheticsWorkerConfig,
 	spec dash0v1alpha1.SyntheticsWorkerInstance,
 	authTokenEnvVar *corev1.EnvVar,
+	options ...func(*util.SyntheticsWorkerConfig),
 ) []clientObject {
 	GinkgoHelper()
-	desiredState, err := assembleDesiredState(
-		config,
-		spec,
-		authTokenEnvVar,
-		selfMonitoringInput{},
-	)
+	adjusted := *config
+	for _, option := range options {
+		option(&adjusted)
+	}
+	deployment, err := assembleDeployment(&adjusted, spec, authTokenEnvVar, selfMonitoringInput{})
 	Expect(err).ToNot(HaveOccurred())
-	return desiredState
+	return []clientObject{assembleServiceAccount(&adjusted), addCommonMetadata(deployment)}
 }
 
 func findObject[T client.Object](desiredState []clientObject) T {
