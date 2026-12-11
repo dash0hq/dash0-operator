@@ -417,6 +417,23 @@ data:
     {{- if and (not (include "dash0-operator.instrumentationEnabled" .)) .Values.operator.monitoringTemplate.spec .Values.operator.monitoringTemplate.spec.instrumentWorkloads .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode (ne .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode "none") }}
     {{- fail (printf "Error: operator.monitoringTemplate.spec.instrumentWorkloads.mode is %q, but workload instrumentation is disabled via operator.instrumentation.enabled=false. Please set operator.monitoringTemplate.spec.instrumentWorkloads.mode to \"none\" or remove it." .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode) -}}
     {{- end }}
+    {{- if and (not .Values.operator.telemetryCollectionEnabled) .Values.operator.monitoringTemplate.spec }}
+    {{- $templateSpec := .Values.operator.monitoringTemplate.spec }}
+    {{- if and $templateSpec.instrumentWorkloads $templateSpec.instrumentWorkloads.mode (ne $templateSpec.instrumentWorkloads.mode "none") }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.instrumentWorkloads.mode is %q, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.instrumentWorkloads.mode to \"none\" or remove it." $templateSpec.instrumentWorkloads.mode) -}}
+    {{- end }}
+    {{- range $setting := list "logCollection" "eventCollection" "kubernetesObjectCollection" "prometheusScraping" }}
+    {{- $settingValue := get $templateSpec $setting }}
+    {{- if and (kindIs "map" $settingValue) (eq (toString (get $settingValue "enabled")) "true") }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.%s.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.%s.enabled to false or remove it." $setting $setting) -}}
+    {{- end }}
+    {{- end }}
+    {{- range $setting := list "filter" "transform" }}
+    {{- if get $templateSpec $setting }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.%s is set, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please remove operator.monitoringTemplate.spec.%s." $setting $setting) -}}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     monitoringTemplate:
       {{- toYaml .Values.operator.monitoringTemplate | nindent 6 }}
     {{- end }}

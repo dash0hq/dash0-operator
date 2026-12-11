@@ -28,6 +28,15 @@ rules:
   verbs:
   - list
 
+# Permissions required to check whether the operator is being uninstalled (that is, whether the pre-delete hook job
+# exists), before automatic namespace monitoring creates a Dash0 monitoring resource:
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - list
+
 # Permissions required to resolve the secret with the Dash0 auth token:
 - apiGroups:
   - ""

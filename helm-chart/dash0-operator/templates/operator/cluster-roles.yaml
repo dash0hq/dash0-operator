@@ -96,6 +96,16 @@ rules:
   verbs:
   - get
 
+# Permissions required for automatic namespace monitoring, which watches namespaces, and for the monitoring validation
+# webhook, which reads namespaces via the cache if spec.autoMonitorNamespaces is enabled:
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - list
+  - watch
+
 # Permissions for the legacy event API, required to attach dangling events to their respective involved objects:
 - apiGroups:
   - ""
@@ -756,8 +766,7 @@ rules:
 
 {{- /*
 In SCE-only mode, the operator creates no service accounts/cluster roles for collectors or the target allocator, so it
-does not need the permissions above. It lists pods to warn about workloads that are still instrumented, and the
-monitoring validation webhook reads namespaces via the cache if spec.autoMonitorNamespaces is enabled.
+does not need the permissions above. It lists pods to warn about workloads that are still instrumented.
 */}}
 - apiGroups:
   - ""
@@ -765,13 +774,6 @@ monitoring validation webhook reads namespaces via the cache if spec.autoMonitor
   - pods
   verbs:
   - list
-- apiGroups:
-  - ""
-  resources:
-  - namespaces
-  verbs:
-  - list
-  - watch
 {{- end }}
 
 {{ end }}

@@ -472,7 +472,7 @@ metadata:
     capabilities: Seamless Upgrades
     categories: Monitoring,Logging & Tracing
     containerImage: ghcr.io/dash0hq/operator-controller:0.0.0
-    createdAt: "2026-12-09T14:16:37Z"
+    createdAt: "2026-12-11T15:02:39Z"
     description: Collect traces, metrics, logs and profiles from your Kubernetes workloads
       and infrastructure with OpenTelemetry and send them to Dash0.
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
@@ -897,6 +897,13 @@ spec:
           - namespaces
           verbs:
           - get
+        - apiGroups:
+          - ""
+          resources:
+          - namespaces
+          verbs:
+          - list
+          - watch
         - apiGroups:
           - ""
           resources:
@@ -1928,6 +1935,12 @@ spec:
           - discovery.k8s.io
           resources:
           - endpointslices
+          verbs:
+          - list
+        - apiGroups:
+          - batch
+          resources:
+          - jobs
           verbs:
           - list
         - apiGroups:

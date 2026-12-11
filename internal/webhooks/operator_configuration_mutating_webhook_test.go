@@ -656,6 +656,76 @@ var _ = Describe("The mutating webhook for the operator configuration resource",
 		Expect(spec.MonitoringTemplate.Spec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeAll))
 	})
 
+	It("should default the telemetry-related settings of the monitoring template to off if telemetry collection is disabled", func() {
+		spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			TelemetryCollection: dash0v1alpha1.TelemetryCollection{
+				Enabled: new(false),
+			},
+			AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+				Enabled: new(true),
+			},
+		}
+		_, errorResponse := operatorConfigurationMutatingWebhookHandler.normalizeOperatorConfigurationResourceSpec(
+			admission.Request{},
+			&spec,
+			logger,
+		)
+		Expect(errorResponse).To(BeNil())
+		Expect(spec.MonitoringTemplate).To(Equal(&dash0v1alpha1.MonitoringTemplate{
+			Spec: dash0v1beta1.Dash0MonitoringSpec{
+				InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+					Mode:          dash0common.InstrumentWorkloadsModeNone,
+					LabelSelector: "dash0.com/enable!=false",
+				},
+				LogCollection: dash0common.LogCollection{
+					Enabled: new(false),
+				},
+				EventCollection: dash0common.EventCollection{
+					Enabled: new(false),
+				},
+				PrometheusScraping: dash0common.PrometheusScraping{
+					Enabled: new(false),
+				},
+			},
+		}))
+	})
+
+	It("should keep explicit telemetry-related settings of the monitoring template if telemetry collection is disabled", func() {
+		monitoringTemplate := &dash0v1alpha1.MonitoringTemplate{
+			Spec: dash0v1beta1.Dash0MonitoringSpec{
+				InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+					Mode:          dash0common.InstrumentWorkloadsModeAll,
+					LabelSelector: "dash0.com/enable!=false",
+				},
+				LogCollection: dash0common.LogCollection{
+					Enabled: new(true),
+				},
+				EventCollection: dash0common.EventCollection{
+					Enabled: new(true),
+				},
+				PrometheusScraping: dash0common.PrometheusScraping{
+					Enabled: new(true),
+				},
+			},
+		}
+		spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			TelemetryCollection: dash0v1alpha1.TelemetryCollection{
+				Enabled: new(false),
+			},
+			AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+				Enabled: new(true),
+			},
+			MonitoringTemplate: monitoringTemplate.DeepCopy(),
+		}
+		_, errorResponse := operatorConfigurationMutatingWebhookHandler.normalizeOperatorConfigurationResourceSpec(
+			admission.Request{},
+			&spec,
+			logger,
+		)
+		Expect(errorResponse).To(BeNil())
+		Expect(spec.MonitoringTemplate).To(Equal(monitoringTemplate))
+	})
+
 	DescribeTable("should set monitoring template defaults", func(testConfig setMonitoringTemplateDefaultsTestConfig) {
 		spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
 			AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{

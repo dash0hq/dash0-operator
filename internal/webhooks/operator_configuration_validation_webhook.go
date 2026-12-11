@@ -109,6 +109,20 @@ const ErrorMessageOperatorConfigurationMonitoringTemplateInstrumentationDisabled
 	"is disabled via the Helm value %s. Please set " +
 	"monitoringTemplate.spec.instrumentWorkloads.mode to none."
 
+// ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled is the message for rejecting a
+// monitoring template with a setting that collects telemetry while telemetry collection is disabled.
+const ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled = "The provided Dash0 operator " +
+	"configuration resource has telemetry collection disabled (telemetryCollection.enabled=false), and yet its " +
+	"monitoring template has the setting %s. This is an invalid combination. Please either set " +
+	"telemetryCollection.enabled=true or %s."
+
+// WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled is the admission warning for a setting of
+// the monitoring template that collects telemetry, which an update carries over from the stored resource while
+// telemetry collection is disabled.
+const WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled = "Telemetry collection is disabled " +
+	"(telemetryCollection.enabled=false), but the monitoring template has the setting %s. Monitoring resources " +
+	"created via automatic namespace monitoring will have this setting turned off. Please %s."
+
 const ErrorMessageOperatorConfigurationMonitoringTemplateWithExport = "The provided Dash0 operator configuration resource has a monitoring template with `export`. Please use the " +
 	"`exports` field in the operator configuration and remove the `export` from the monitoringTemplate.spec."
 
@@ -257,6 +271,12 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
+	monitoringTemplateWarnings, response, denied :=
+		validateMonitoringTemplateWithTelemetryCollectionDisabled(spec, request, logger)
+	if denied {
+		return response
+	}
+
 	if !operatorConfigurationResource.HasDash0ExportConfigured() {
 		enabled, name, err := h.hasEnabledSignalControl(ctx)
 		if err != nil {
@@ -291,6 +311,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 	}
 
 	warnings := deprecatedLogRecordsFilterWarnings(spec.Filter, "spec.filter")
+	warnings = append(warnings, monitoringTemplateWarnings...)
 	if spec.MonitoringTemplate != nil {
 		warnings = append(
 			warnings,
@@ -387,6 +408,55 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateMonitoringTempla
 	)
 	logger.Warn(msg)
 	return admission.Denied(msg), true
+}
+
+// validateMonitoringTemplateWithTelemetryCollectionDisabled rejects a monitoring template with a setting that collects
+// telemetry while telemetry collection is disabled, since the monitoring validation webhook would reject every
+// monitoring resource created from it. An update that keeps such a setting from the stored resource is allowed with a
+// warning, so that an operator configuration resource stored while telemetry collection was enabled can still be
+// updated; automatic namespace monitoring turns these settings off when creating monitoring resources from it.
+func validateMonitoringTemplateWithTelemetryCollectionDisabled(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) ([]string, admission.Response, bool) {
+	if spec.MonitoringTemplate == nil || pointers.ReadBoolPointerWithDefault(spec.TelemetryCollection.Enabled, true) {
+		return nil, admission.Response{}, false
+	}
+	templateSpec := &spec.MonitoringTemplate.Spec
+	var warnings []string
+	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(templateSpec) {
+		if !telemetryRelatedSetting.IsSet(templateSpec) {
+			continue
+		}
+		resolution := fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring template")
+		newlySet, errorResponse := isFeatureNewlyEnabled(
+			request,
+			logger,
+			fmt.Sprintf("monitoring template %s", telemetryRelatedSetting.Setting),
+			func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
+				return r.Spec.MonitoringTemplate != nil && telemetryRelatedSetting.IsSet(&r.Spec.MonitoringTemplate.Spec)
+			},
+		)
+		if errorResponse != nil {
+			return nil, *errorResponse, true
+		}
+		if newlySet {
+			msg := fmt.Sprintf(
+				ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+				telemetryRelatedSetting.Setting,
+				resolution,
+			)
+			logger.Warn(msg)
+			return nil, admission.Denied(msg), true
+		}
+		warnings = append(warnings, fmt.Sprintf(
+			WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+			telemetryRelatedSetting.Setting,
+			resolution,
+		))
+	}
+	return warnings, admission.Response{}, false
 }
 
 // validateComponentSettings checks spec.components, unless an UPDATE leaves it unchanged.
