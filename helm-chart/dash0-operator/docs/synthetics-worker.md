@@ -10,7 +10,7 @@ A cluster can shard checks across multiple Dash0 private locations: each private
 ## Quickstart
 
 Enabling the synthetics-worker takes two steps: turning the feature flag on in the Helm chart, and configuring at
-least one instance on the `Dash0OperatorConfiguration` resource.
+least one instance in `spec.syntheticsWorker.instances` of the `Dash0OperatorConfiguration` resource.
 
 1. Install or upgrade the Helm chart with the feature enabled and the Dash0 synthetics backend address set:
 
@@ -23,9 +23,13 @@ least one instance on the `Dash0OperatorConfiguration` resource.
 
    The exact `serverAddress` for your organization is shown in the Dash0 UI when you create a private location.
 
-2. Configure at least one instance on your `Dash0OperatorConfiguration` resource. The private location ID and the
-   authorization token are per-cluster settings that live on this resource (not on the Helm chart), so that they can
-   be changed at runtime without a `helm upgrade`:
+   If the Helm chart manages the `Dash0OperatorConfiguration` resource (see step 2), this command fails without
+   instances; provide `operator.syntheticsWorker.instances` in the same `helm upgrade` instead.
+
+2. Configure at least one instance. Store the authorization token in a Kubernetes secret in the operator's namespace
+   and reference it via `authorization.secretRef`; a literal `authorization.token` is also accepted.
+
+   If you manage the `Dash0OperatorConfiguration` resource yourself, add the instances to it:
 
    ```yaml
    apiVersion: operator.dash0.com/v1alpha1
@@ -38,7 +42,29 @@ least one instance on the `Dash0OperatorConfiguration` resource.
        instances:
          - locationId: my-cluster-location
            authorization:
-             token: auth_...
+             secretRef:
+               name: dash0-synthetics-worker-token
+               key: token
+   ```
+
+   If the Helm chart manages the resource (`operator.dash0Export.enabled=true` or a non-empty `operator.exports`, see
+   [Notes on Creating the Operator Configuration Resource Via Helm](configuration.md#notes-on-creating-the-operator-configuration-resource-via-helm)),
+   provide the instances via the Helm value `operator.syntheticsWorker.instances` instead. The operator manager writes
+   them to `spec.syntheticsWorker.instances` and applies changes on `helm upgrade` without a restart. The installation
+   fails if the synthetics-worker is enabled without instances in this mode, and if `operator.syntheticsWorker.instances`
+   is set while the chart does not manage the resource.
+
+   ```yaml
+   operator:
+     syntheticsWorker:
+       enabled: true
+       serverAddress: ingress.<cell>.dash0.com:443
+       instances:
+         - locationId: my-cluster-location
+           authorization:
+             secretRef:
+               name: dash0-synthetics-worker-token
+               key: token
    ```
 
    `locationId` identifies which Dash0 private location this instance serves checks for, and is also used to derive
@@ -80,11 +106,6 @@ per `locationId`.
 
 ## Limitations
 
-- **Requires a manually managed operator configuration resource.** Instances have no Helm-level configuration, so
-  they must be set directly on the `Dash0OperatorConfiguration` resource. This means the synthetics-worker currently
-  cannot be used together with `operator.dash0Export.enabled=true`, which has the Helm chart create and manage that
-  resource automatically; install with `operator.dash0Export.enabled=false` and create the resource yourself instead
-  (see [Configuration](configuration.md)).
 - **Fixed image repository on GKE Autopilot.** The GKE Autopilot workload allowlist only accepts the default image
   repository `ghcr.io/dash0hq/dash0-synthetics-worker`, so only the tag or digest of `operator.syntheticsWorkerImage`
   can be changed there.

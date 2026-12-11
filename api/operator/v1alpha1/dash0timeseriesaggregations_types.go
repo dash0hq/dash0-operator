@@ -49,7 +49,30 @@ type Dash0TimeSeriesAggregationSpec struct {
 	// Modifications applied to the attributes of the aggregated metric.
 	// +kubebuilder:validation:Optional
 	AttributeModifications []Dash0TimeSeriesAggregationAttributeModification `json:"attributeModifications,omitempty"`
+
+	// How gauges from several source time series are merged into one aggregated time series. Applies to every gauge
+	// the rule matches; other metric types ignore it. Defaults to last.
+	// +kubebuilder:validation:Optional
+	GaugeAggregation *Dash0GaugeAggregation `json:"gaugeAggregation,omitempty"`
 }
+
+// Dash0GaugeAggregation is how gauges from several source time series are merged into one time series:
+//   - last: the most recently reported value.
+//   - sum, min, max: the sum, minimum, or maximum of the latest value of each source.
+//   - avg: the unweighted mean of the latest value of each source.
+//
+// With any value other than last, a source without a data point in a window still contributes its latest value until
+// it has reported nothing for sample.staleAfter.
+// +kubebuilder:validation:Enum=avg;sum;min;max;last
+type Dash0GaugeAggregation string
+
+const (
+	Dash0GaugeAggregationAvg  Dash0GaugeAggregation = "avg"
+	Dash0GaugeAggregationSum  Dash0GaugeAggregation = "sum"
+	Dash0GaugeAggregationMin  Dash0GaugeAggregation = "min"
+	Dash0GaugeAggregationMax  Dash0GaugeAggregation = "max"
+	Dash0GaugeAggregationLast Dash0GaugeAggregation = "last"
+)
 
 // Dash0TimeSeriesAggregationDisplay defines display configuration.
 type Dash0TimeSeriesAggregationDisplay struct {
@@ -134,8 +157,12 @@ type Dash0TimeSeriesAggregationSample struct {
 }
 
 // Dash0TimeSeriesAggregationAttributeModification adds or removes attributes from the aggregated metric.
+//
+// +kubebuilder:validation:XValidation:rule="(self.kind in ['keep_entity', 'drop_entity']) == has(self.spec.entities)",message="spec.entities must be set for the kinds keep_entity and drop_entity, and must not be set otherwise"
+// +kubebuilder:validation:XValidation:rule="(self.kind in ['keep_entity', 'drop_entity']) != has(self.spec.keyMatcher)",message="spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes, and must not be set otherwise"
+// +kubebuilder:validation:XValidation:rule="!(self.kind in ['keep_entity', 'drop_entity']) || !has(self.spec.context)",message="spec.context must not be set for the kinds keep_entity and drop_entity"
 type Dash0TimeSeriesAggregationAttributeModification struct {
-	// Whether the matched attributes are dropped or kept.
+	// Whether the matched attributes or entities are dropped or kept.
 	// +kubebuilder:validation:Required
 	Kind Dash0TimeSeriesAggregationAttributeModificationKind `json:"kind"`
 
@@ -145,23 +172,34 @@ type Dash0TimeSeriesAggregationAttributeModification struct {
 }
 
 // Dash0TimeSeriesAggregationAttributeModificationKind is the type of an attribute modification.
-// +kubebuilder:validation:Enum=drop_attributes;keep_attributes
+// +kubebuilder:validation:Enum=drop_attributes;keep_attributes;drop_entity;keep_entity
 type Dash0TimeSeriesAggregationAttributeModificationKind string
 
 const (
 	Dash0TimeSeriesAggregationDropAttributes Dash0TimeSeriesAggregationAttributeModificationKind = "drop_attributes"
 	Dash0TimeSeriesAggregationKeepAttributes Dash0TimeSeriesAggregationAttributeModificationKind = "keep_attributes"
+	Dash0TimeSeriesAggregationDropEntity     Dash0TimeSeriesAggregationAttributeModificationKind = "drop_entity"
+	Dash0TimeSeriesAggregationKeepEntity     Dash0TimeSeriesAggregationAttributeModificationKind = "keep_entity"
 )
 
 // Dash0TimeSeriesAggregationAttributeModificationSpec defines which attributes a modification applies to.
 type Dash0TimeSeriesAggregationAttributeModificationSpec struct {
-	// The telemetry context the modification applies to.
+	// The telemetry context the modification applies to. When omitted, the modification applies to all contexts. Only
+	// for the kinds keep_attributes and drop_attributes.
 	// +kubebuilder:validation:Optional
 	Context Dash0TimeSeriesAggregationAttributeModificationContext `json:"context,omitempty"`
 
-	// Matcher applied to the attribute keys the modification affects.
-	// +kubebuilder:validation:Required
-	KeyMatcher Dash0TimeSeriesAggregationMatcher `json:"keyMatcher"`
+	// Matcher applied to the attribute keys the modification affects. Required for the kinds keep_attributes and
+	// drop_attributes, not allowed for keep_entity and drop_entity.
+	// +kubebuilder:validation:Optional
+	KeyMatcher *Dash0TimeSeriesAggregationMatcher `json:"keyMatcher,omitempty"`
+
+	// OpenTelemetry entity types (for example k8s.pod or k8s.deployment) whose identifying and descriptive resource
+	// attributes are kept or dropped. Required for the kinds keep_entity and drop_entity, not allowed for the other
+	// kinds.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MinItems=1
+	Entities []string `json:"entities,omitempty"`
 }
 
 // Dash0TimeSeriesAggregationAttributeModificationContext is the telemetry context an attribute modification applies to.

@@ -1822,6 +1822,7 @@ var extraConfigKeysToHelmValues = map[string]string{
 	"monitoringTemplate":                                            "operator.monitoringTemplate",
 	"filter":                                                        "operator.filter",
 	"transform":                                                     "operator.transform",
+	"syntheticsWorkerInstances":                                     "operator.syntheticsWorker.instances",
 }
 
 // readDefaultsOfHelmChart assembles the extra configuration that the Helm chart renders with the defaults of its

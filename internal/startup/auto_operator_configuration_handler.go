@@ -108,13 +108,14 @@ var (
 )
 
 // operatorConfigurationExtraConfigValues are the parts of the extra config map that end up in the automatically created
-// operator configuration resource. The monitoring template, filter and transform are kept as raw JSON, since using the
-// actual types here would lead to circular package dependencies.
+// operator configuration resource. The monitoring template, filter, transform and synthetics-worker instances are kept
+// as raw JSON, since using the actual types here would lead to circular package dependencies.
 type operatorConfigurationExtraConfigValues struct {
-	monitoringTemplateRaw *json.RawMessage
-	filterRaw             *json.RawMessage
-	transformRaw          *json.RawMessage
-	exports               []dash0common.Export
+	monitoringTemplateRaw        *json.RawMessage
+	filterRaw                    *json.RawMessage
+	transformRaw                 *json.RawMessage
+	syntheticsWorkerInstancesRaw *json.RawMessage
+	exports                      []dash0common.Export
 }
 
 const (
@@ -146,10 +147,11 @@ func newOperatorConfigurationExtraConfigValues(
 	extraConfig util.ExtraConfig,
 ) *operatorConfigurationExtraConfigValues {
 	return &operatorConfigurationExtraConfigValues{
-		monitoringTemplateRaw: extraConfig.MonitoringTemplateRaw,
-		filterRaw:             extraConfig.FilterRaw,
-		transformRaw:          extraConfig.TransformRaw,
-		exports:               extraConfig.Exports,
+		monitoringTemplateRaw:        extraConfig.MonitoringTemplateRaw,
+		filterRaw:                    extraConfig.FilterRaw,
+		transformRaw:                 extraConfig.TransformRaw,
+		syntheticsWorkerInstancesRaw: extraConfig.SyntheticsWorkerInstancesRaw,
+		exports:                      extraConfig.Exports,
 	}
 }
 
@@ -165,18 +167,18 @@ func (r *AutoOperatorConfigurationResourceHandler) UpdateExtraConfig(
 	extraConfig util.ExtraConfig,
 	logger logd.Logger,
 ) {
-	logger.Debug("extra config map update, checking for changes of the monitoring template, exports, filters and " +
-		"transformations")
+	logger.Debug("extra config map update, checking for changes of the monitoring template, exports, filters, " +
+		"transformations and synthetics-worker instances")
 	newValues := newOperatorConfigurationExtraConfigValues(extraConfig)
 	previousValues := r.extraConfigValues.Swap(newValues)
 	if !hasExtraConfigValuesChanged(previousValues, newValues) {
-		logger.Debug("ignoring extra config map update, the monitoring template, the exports, the filters and the " +
-			"transformations have the same content as before")
+		logger.Debug("ignoring extra config map update, the monitoring template, the exports, the filters, the " +
+			"transformations and the synthetics-worker instances have the same content as before")
 		return
 	}
 
 	logger.Info("updating the operator configuration resource after the monitoring template, the exports, the " +
-		"filters or the transformations have been updated")
+		"filters, the transformations or the synthetics-worker instances have been updated")
 	if _, err := r.CreateOrUpdateOperatorConfigurationResource(
 		ctx,
 		logger,
@@ -184,7 +186,7 @@ func (r *AutoOperatorConfigurationResourceHandler) UpdateExtraConfig(
 		logger.Error(
 			err,
 			"Failed to update the Dash0 operator configuration resource after updating the monitoring template, the "+
-				"exports, the filters or the transformations via Helm.",
+				"exports, the filters, the transformations or the synthetics-worker instances via Helm.",
 		)
 	}
 }
@@ -202,6 +204,7 @@ func hasExtraConfigValuesChanged(
 	return hasRawValueChanged(previousValues.monitoringTemplateRaw, newValues.monitoringTemplateRaw) ||
 		hasRawValueChanged(previousValues.filterRaw, newValues.filterRaw) ||
 		hasRawValueChanged(previousValues.transformRaw, newValues.transformRaw) ||
+		hasRawValueChanged(previousValues.syntheticsWorkerInstancesRaw, newValues.syntheticsWorkerInstancesRaw) ||
 		!reflect.DeepEqual(previousValues.exports, newValues.exports)
 }
 
@@ -267,7 +270,18 @@ func (r *AutoOperatorConfigurationResourceHandler) validateAndConvertToResource(
 	if err != nil {
 		return nil, err
 	}
-	return convertValuesToResource(r.operatorConfigurationValues, monitoringTemplate, exports, filter, transform), nil
+	syntheticsWorkerInstances, err := parseSyntheticsWorkerInstances(extraConfigValues)
+	if err != nil {
+		return nil, err
+	}
+	return convertValuesToResource(
+		r.operatorConfigurationValues,
+		monitoringTemplate,
+		exports,
+		filter,
+		transform,
+		syntheticsWorkerInstances,
+	), nil
 }
 
 // WaitForFirstCreateOrUpdate blocks until the first call of CreateOrUpdateOperatorConfigurationResource has finished,
@@ -415,6 +429,20 @@ func parseTransform(extraConfigValues *operatorConfigurationExtraConfigValues) (
 		return nil, fmt.Errorf("invalid operator configuration: the transformation cannot be parsed: %v", err)
 	}
 	return &transform, nil
+}
+
+func parseSyntheticsWorkerInstances(
+	extraConfigValues *operatorConfigurationExtraConfigValues,
+) ([]dash0v1alpha1.SyntheticsWorkerInstance, error) {
+	if extraConfigValues == nil || extraConfigValues.syntheticsWorkerInstancesRaw == nil {
+		return nil, nil
+	}
+	var instances []dash0v1alpha1.SyntheticsWorkerInstance
+	if err := json.Unmarshal(*extraConfigValues.syntheticsWorkerInstancesRaw, &instances); err != nil {
+		return nil, fmt.Errorf(
+			"invalid operator configuration: the synthetics-worker instances cannot be parsed: %v", err)
+	}
+	return instances, nil
 }
 
 // supersedePendingAttempt cancels the attempt that has been started by a previous call of
@@ -641,6 +669,7 @@ func convertValuesToResource(
 	exportsFromExtraConfig []dash0common.Export,
 	filter *dash0common.Filter,
 	transform *dash0common.Transform,
+	syntheticsWorkerInstances []dash0v1alpha1.SyntheticsWorkerInstance,
 ) *dash0v1alpha1.Dash0OperatorConfiguration {
 	// The Dash0 export is derived from the operator.dash0Export.* Helm values, which are transported as command line
 	// arguments; the exports from the Helm value operator.exports are transported via the extra config map. The Dash0
@@ -738,6 +767,9 @@ func convertValuesToResource(
 		AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
 			Enabled:       new(operatorConfigurationValues.AutoMonitorNamespacesEnabled),
 			LabelSelector: operatorConfigurationValues.AutoMonitorNamespacesLabelSelector,
+		},
+		SyntheticsWorker: dash0v1alpha1.SyntheticsWorker{
+			Instances: syntheticsWorkerInstances,
 		},
 	}
 	if operatorConfigurationValues.EbpfProfilerEnabled {

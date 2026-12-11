@@ -446,3 +446,15 @@ data:
     transform:
       {{- toYaml .Values.operator.transform | nindent 6 }}
     {{- end }}
+
+    {{- if .Values.operator.syntheticsWorker.enabled }}
+    {{- if include "dash0-operator.createOperatorConfigurationResource" . }}
+    {{- if not .Values.operator.syntheticsWorker.instances }}
+    {{- fail "Error: operator.syntheticsWorker.enabled is set to true and the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty), but operator.syntheticsWorker.instances is empty. Please configure at least one instance (locationId and authorization) in operator.syntheticsWorker.instances." -}}
+    {{- end }}
+    syntheticsWorkerInstances:
+      {{- toYaml .Values.operator.syntheticsWorker.instances | nindent 6 }}
+    {{- else if .Values.operator.syntheticsWorker.instances }}
+    {{- fail "Error: operator.syntheticsWorker.instances is only used when the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty). Please configure the instances in spec.syntheticsWorker.instances of your Dash0OperatorConfiguration resource instead, and remove operator.syntheticsWorker.instances." -}}
+    {{- end }}
+    {{- end }}

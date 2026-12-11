@@ -1,0 +1,29 @@
+# Configuration for rumdl (https://github.com/rvben/rumdl), which checks and fixes the formatting of the markdown files
+# in this repository (make markdown-lint, make markdown-reflow, test-resources/bin/markdown-reflow.sh).
+#
+# The only rule that is enabled is MD013 in sentence-per-line mode: every sentence starts on a new line, and a sentence
+# is never broken across multiple lines, no matter how long it is.
+
+[global]
+enable = ["MD013"]
+# The check takes a few milliseconds for the whole repository, a cache directory in the working tree is not worth it.
+cache = false
+
+# Files that are neither checked nor reflowed, not even when they are passed to rumdl explicitly.
+# The patterns need the ./ prefix, without it a pattern like README.md would match files of that name in every directory.
+exclude = [
+  # The issue templates stay excluded permanently: GitHub renders every line break in an issue body, so a reflow would
+  # join each label with the placeholder text below it.
+  "./.github/ISSUE_TEMPLATE/bug_report.md",
+  "./.github/ISSUE_TEMPLATE/feature_request.md",
+  # Files that have not been converted to one sentence per line yet. Remove a file from this list when reformatting it.
+  "./CONTRIBUTING.md",
+  "./helm-chart/dash0-operator/docs/auto-instrumentation.md",
+  "./helm-chart/dash0-operator/docs/managing-dash0-resources.md",
+  "./helm-chart/dash0-operator/docs/synthetics-worker.md",
+]
+
+[MD013]
+line-length = 0
+reflow = true
+reflow-mode = "sentence-per-line"

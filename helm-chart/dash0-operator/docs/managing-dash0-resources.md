@@ -1128,15 +1128,17 @@ spec:
 
 The `output.type` field accepts the following values:
 * `sum`: a cumulative sum of `value`. Set `monotonic: true` if the sum only increases.
-* `gauge`: the last observed `value` per series.
+* `gauge`: the last observed `value` per series. The optional `gaugeAggregation` sets how the copies of the gauge
+  reported by several collectors are merged into one time series: `last` (the default), `sum`, `avg`, `min` or `max`.
 * `exponential-histogram`: an exponential histogram of `value`. The optional `maxSize` sets the maximum number of
   buckets per positive and negative range (1 to 160, defaults to 160). The optional OTTL expression `count` sets how
   many times `value` is recorded per matching span or log record (defaults to `"1"`).
 
 `value` is required when `type` is set, and must not be set otherwise. It is an OTTL value expression that is evaluated
 in the span context for `spans` rules and in the log context for `logs` rules. `monotonic` is only allowed for `sum`,
-`maxSize` and `count` are only allowed for `exponential-histogram`. Rules with `type` do not add the attribute
-`otel.span.status.code` automatically; use `keepSignalAttributes` to select the metric attributes.
+`maxSize` and `count` are only allowed for `exponential-histogram`, `gaugeAggregation` is only allowed for `gauge`.
+Rules with `type` do not add the attribute `otel.span.status.code` automatically; use `keepSignalAttributes` to select
+the metric attributes.
 The Dash0 API validates the OTTL expressions when the rule is synchronized; an invalid expression is reported as a
 synchronization error in the status of the signal-to-metrics resource.
 

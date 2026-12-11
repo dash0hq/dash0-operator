@@ -725,6 +725,164 @@ spec:
 				)
 			},
 		)
+
+		Describe(
+			"the CRD schema", func() {
+				AfterEach(
+					func() {
+						deleteTimeSeriesAggregationResourceIfItExists(
+							ctx, k8sClient, TestNamespaceName, timeSeriesAggregationName)
+					},
+				)
+
+				keyMatcher := &dash0v1alpha1.Dash0TimeSeriesAggregationMatcher{
+					Operator: "is",
+					Value:    ptr.To("http.route"),
+				}
+
+				DescribeTable(
+					"validates the spec",
+					func(modifySpec func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec), expectedError string) {
+						resource := createTimeSeriesAggregationResource(TestNamespaceName, timeSeriesAggregationName)
+						modifySpec(&resource.Spec)
+						err := k8sClient.Create(ctx, resource)
+						if expectedError == "" {
+							Expect(err).ToNot(HaveOccurred())
+						} else {
+							Expect(err).To(MatchError(ContainSubstring(expectedError)))
+						}
+					},
+					Entry(
+						"accepts drop_attributes with keyMatcher and context",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropAttributes,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Context:    "datapoint",
+									KeyMatcher: keyMatcher,
+								},
+							}}
+						},
+						"",
+					),
+					Entry(
+						"accepts keep_entity with entities and gaugeAggregation",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities: []string{"k8s.deployment"},
+								},
+							}}
+							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregationSum)
+						},
+						"",
+					),
+					Entry(
+						"accepts drop_entity with entities",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities: []string{"k8s.pod"},
+								},
+							}}
+						},
+						"",
+					),
+					Entry(
+						"rejects drop_entity with keyMatcher",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities:   []string{"k8s.pod"},
+									KeyMatcher: keyMatcher,
+								},
+							}}
+						},
+						"spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes",
+					),
+					Entry(
+						"rejects drop_entity with context",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Context:  "resource",
+									Entities: []string{"k8s.pod"},
+								},
+							}}
+						},
+						"spec.context must not be set for the kinds keep_entity and drop_entity",
+					),
+					Entry(
+						"rejects drop_entity without entities",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropEntity,
+							}}
+						},
+						"spec.entities must be set for the kinds keep_entity and drop_entity",
+					),
+					Entry(
+						"rejects keep_entity with keyMatcher",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Entities:   []string{"k8s.pod"},
+									KeyMatcher: keyMatcher,
+								},
+							}}
+						},
+						"spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes",
+					),
+					Entry(
+						"rejects keep_entity with context",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepEntity,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									Context:  "resource",
+									Entities: []string{"k8s.pod"},
+								},
+							}}
+						},
+						"spec.context must not be set for the kinds keep_entity and drop_entity",
+					),
+					Entry(
+						"rejects keep_attributes without keyMatcher",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationKeepAttributes,
+							}}
+						},
+						"spec.keyMatcher must be set for the kinds keep_attributes and drop_attributes",
+					),
+					Entry(
+						"rejects drop_attributes with entities",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.AttributeModifications = []dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModification{{
+								Kind: dash0v1alpha1.Dash0TimeSeriesAggregationDropAttributes,
+								Spec: dash0v1alpha1.Dash0TimeSeriesAggregationAttributeModificationSpec{
+									KeyMatcher: keyMatcher,
+									Entities:   []string{"k8s.pod"},
+								},
+							}}
+						},
+						"spec.entities must be set for the kinds keep_entity and drop_entity",
+					),
+					Entry(
+						"rejects an unknown gaugeAggregation",
+						func(spec *dash0v1alpha1.Dash0TimeSeriesAggregationSpec) {
+							spec.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregation("median"))
+						},
+						"spec.gaugeAggregation: Unsupported value",
+					),
+				)
+			},
+		)
 	},
 )
 

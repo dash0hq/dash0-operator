@@ -35,7 +35,7 @@ type installStrategy struct {
 var _ = Describe("The committed OLM bundle", func() {
 	DescribeTable("grants a service account the use of the privileged SCC and makes the operator use it",
 		func(serviceAccountName string, envVarName string) {
-			strategy := readCsvSpec().Install.Spec
+			strategy := readCsv().Spec.Install.Spec
 
 			var rules []rbacv1.PolicyRule
 			for _, permission := range strategy.ClusterPermissions {
@@ -59,7 +59,7 @@ var _ = Describe("The committed OLM bundle", func() {
 	)
 
 	It("carries the images of the eBPF profiler with the profiler switched off", func() {
-		spec := readCsvSpec()
+		spec := readCsv().Spec
 
 		env := managerContainer(spec.Install.Spec).Env
 		Expect(env).To(ContainElement(corev1.EnvVar{Name: "DASH0_EBPF_PROFILER_ENABLED", Value: "false"}))
@@ -76,6 +76,14 @@ var _ = Describe("The committed OLM bundle", func() {
 			Expect(relatedImages).To(ContainElement(HavePrefix(image.repository)))
 		}
 	})
+
+	It("labels the architectures and the operating system that all images are built for", func() {
+		labels := readCsv().Metadata.Labels
+
+		Expect(labels).To(HaveKeyWithValue("operatorframework.io/arch.amd64", "supported"))
+		Expect(labels).To(HaveKeyWithValue("operatorframework.io/arch.arm64", "supported"))
+		Expect(labels).To(HaveKeyWithValue("operatorframework.io/os.linux", "supported"))
+	})
 })
 
 // csvSpec is the part of the spec of the ClusterServiceVersion that these tests read.
@@ -88,15 +96,21 @@ type csvSpec struct {
 	} `json:"relatedImages"`
 }
 
-func readCsvSpec() csvSpec {
+// clusterServiceVersion is the part of the ClusterServiceVersion that these tests read.
+type clusterServiceVersion struct {
+	Metadata struct {
+		Labels map[string]string `json:"labels"`
+	} `json:"metadata"`
+	Spec csvSpec `json:"spec"`
+}
+
+func readCsv() clusterServiceVersion {
 	content, err := os.ReadFile(filepath.Join("..", "..", "bundle", "manifests",
 		"dash0-operator.clusterserviceversion.yaml"))
 	Expect(err).NotTo(HaveOccurred())
-	var csv struct {
-		Spec csvSpec `json:"spec"`
-	}
+	var csv clusterServiceVersion
 	Expect(yaml.Unmarshal(content, &csv)).To(Succeed())
-	return csv.Spec
+	return csv
 }
 
 func managerContainer(strategy installStrategy) corev1.Container {
