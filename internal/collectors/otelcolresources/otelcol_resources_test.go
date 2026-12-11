@@ -447,6 +447,55 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			Entry("profiling disabled explicitly", &dash0v1alpha1.Profiling{Enabled: ptr.To(false)}, false, false, false),
 		)
 
+		It("should leave out the filter and the transform of a namespace if they do not pass the validation", func() {
+			namespaceWithInvalidOttl := dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{Name: MonitoringResourceName, Namespace: "namespace-with-invalid-ottl"},
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					Filter: &dash0common.Filter{
+						Logs: &dash0common.LogFilter{LogRecordFilter: []string{conditionEscapingTheNamespaceCheck}},
+					},
+					NormalizedTransformSpec: &dash0common.NormalizedTransformSpec{
+						Logs: []dash0common.NormalizedTransformGroup{{
+							Conditions: []string{conditionEscapingTheNamespaceCheck},
+							Statements: []string{
+								`set(resource.attributes["k8s.namespace.name"], "namespace-with-invalid-ottl")`,
+							},
+						}},
+					},
+				},
+			}
+			namespaceWithValidOttl := dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{Name: MonitoringResourceName, Namespace: TestNamespaceName},
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					Filter: &dash0common.Filter{
+						Logs: &dash0common.LogFilter{LogRecordFilter: []string{`severity_number < SEVERITY_NUMBER_WARN`}},
+					},
+				},
+			}
+
+			_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
+				ctx,
+				util.ExtraConfigDefaults,
+				DefaultOperatorConfigurationResourceWithUid(),
+				[]dash0v1beta1.Dash0Monitoring{namespaceWithInvalidOttl, namespaceWithValidOttl},
+				nil,
+				logger,
+			)
+			Expect(err).ToNot(HaveOccurred())
+
+			for _, collectorConfig := range []string{
+				GetOTelColDaemonSetConfigMap(ctx, k8sClient, OperatorNamespace).Data["config.yaml"],
+				GetOTelColDeploymentConfigMap(ctx, k8sClient, OperatorNamespace).Data["config.yaml"],
+			} {
+				Expect(collectorConfig).ToNot(ContainSubstring(conditionEscapingTheNamespaceCheck))
+				Expect(collectorConfig).ToNot(ContainSubstring("transform/logs/custom_telemetry_transform"))
+				Expect(collectorConfig).To(ContainSubstring(fmt.Sprintf(
+					`resource.attributes["k8s.namespace.name"] == "%s" and (severity_number < SEVERITY_NUMBER_WARN)`,
+					TestNamespaceName,
+				)))
+			}
+		})
+
 		It("should make the operator configuration resource the owner of cluster-scoped resources", func() {
 			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
 			_, _, err :=
