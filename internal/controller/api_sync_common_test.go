@@ -732,7 +732,7 @@ var _ = Describe("Converting API client errors", func() {
 		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
 		Expect(isRetryableHttpStatusCode(httpStatusCodeFromError(err))).To(BeFalse())
 		Expect(err.Error()).To(Equal(
-			"unable to " + actionLabel + `: the Dash0 auth token is invalid, it must start with "auth_" or "dash0_at_"`,
+			"unable to " + actionLabel + `: the Dash0 auth token is invalid, it must start with "auth_", "dash0_at_" or "dash0_sk_"`,
 		))
 	})
 

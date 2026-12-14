@@ -71,12 +71,13 @@ func (p *ApiClientPool) Get(endpoint string, token string) (dash0apiclient.Clien
 		p.lru.MoveToFront(element)
 		return element.Value.(*pooledApiClient).apiClient, nil
 	}
-	if !strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixStatic) && !strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixOAuth) {
+	if !hasApiAuthTokenPrefix(token) {
 		return nil, &invalidAuthTokenError{
 			err: fmt.Errorf(
-				"the Dash0 auth token is invalid, it must start with %q or %q",
+				"the Dash0 auth token is invalid, it must start with %q, %q or %q",
 				dash0apiclient.AuthTokenPrefixStatic,
 				dash0apiclient.AuthTokenPrefixOAuth,
+				dash0apiclient.AuthTokenPrefixSecret,
 			),
 		}
 	}
@@ -96,4 +97,13 @@ func (p *ApiClientPool) Get(endpoint string, token string) (dash0apiclient.Clien
 	}
 	p.clients[key] = p.lru.PushFront(&pooledApiClient{key: key, apiClient: apiClient})
 	return apiClient, nil
+}
+
+// hasApiAuthTokenPrefix reports whether the token has a prefix that the Dash0 API accepts. Public tokens
+// (dash0apiclient.AuthTokenPrefixPublic) are excluded although the API client accepts them: the Dash0 API rejects
+// them, since they may only be used for Web SDK ingestion.
+func hasApiAuthTokenPrefix(token string) bool {
+	return strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixStatic) ||
+		strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixOAuth) ||
+		strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixSecret)
 }
