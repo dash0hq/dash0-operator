@@ -145,6 +145,19 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
 	}},
+	{"Dash0Dataset", crdSchemaDriftCheck{
+		crdFile:    "dash0.com_dash0datasets.yaml",
+		version:    "v1alpha1",
+		schemaPath: "spec",
+		clientType: reflect.TypeFor[dash0apiclient.DatasetSpec](),
+		allowedDifferences: map[string]string{
+			"only in CRD: display": "sent as metadata.name, like spec.display.name of Dash0Team",
+			"required only in CRD: slug": "stricter in the custom resource, the slug identifies the dataset and " +
+				"cannot change",
+			"enum only in CRD: permissions.role": "stricter in the custom resource, basic_member is the only role the " +
+				"Dash0 API accepts in a dataset grant",
+		},
+	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0generativeaievaluations.yaml",
 		version:    "v1alpha1",
