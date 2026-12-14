@@ -1,6 +1,6 @@
 module decision-maker-mock
 
-go 1.27.4
+go 1.27.5
 
 require (
 	google.golang.org/grpc v1.85.0
