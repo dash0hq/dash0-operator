@@ -132,14 +132,6 @@ var _ = Describe("The API client pool", func() {
 		Entry("token without a Dash0 prefix", "not-a-dash0-token"),
 	)
 
-	It("returns an error for an invalid token and does not cache it", func() {
-		pool := testApiClientPool()
-		_, err := pool.Get(ApiEndpointStandardizedTest, "not-a-dash0-token")
-		Expect(err).To(HaveOccurred())
-		Expect(pool.clients).To(BeEmpty())
-		Expect(pool.lru.Len()).To(BeZero())
-	})
-
 	It("evicts the least recently used client when the pool is full", func() {
 		pool := testApiClientPool()
 		first, err := pool.Get(ApiEndpointStandardizedTest, AuthorizationTokenTest)

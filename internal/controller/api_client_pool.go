@@ -25,7 +25,7 @@ type pooledApiClient struct {
 	apiClient dash0apiclient.Client
 }
 
-// invalidAuthTokenError is returned for a token that the Dash0 API client refuses to use. The Dash0 API would reject
+// invalidAuthTokenError is returned for a token whose prefix the Dash0 API does not accept. The Dash0 API would reject
 // such a token anyway, so it is treated like an HTTP 401 response.
 type invalidAuthTokenError struct {
 	err error
