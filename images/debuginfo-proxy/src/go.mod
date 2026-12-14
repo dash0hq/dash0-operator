@@ -1,6 +1,6 @@
 module github.com/dash0hq/dash0-operator/images/debuginfo-proxy
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/parca-dev/parca v0.30.0
