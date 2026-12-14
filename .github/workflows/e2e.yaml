@@ -3,7 +3,7 @@
 
 name: E2E tests on kind
 
-# Every run uses its own kind cluster, and a newer run (e.g. with a different focus) does not supersede an older one.
+# Every run uses its own kind clusters, and a newer run (e.g. with a different focus) does not supersede an older one.
 # jactionlint ignore=concurrency-limits
 on:
   workflow_call:
@@ -45,20 +45,18 @@ on:
           Follow-up action for the PR given by pr_number after the tests have passed: mark it as ready for review
           (review), or enable auto-merge (merge). Defaults to none.
 
+# test-resources/bin/e2e-shards.sh creates one kind cluster per shard and sets the kube context of each shard.
 env:
-  DASH0_KIND_CLUSTER: dash0-operator-ci
-  DASH0_KIND_CONFIG: /tmp/kind-config.yaml
   LOCAL_REGISTRY_VOLUME_PATH: /tmp/kind-registry
   LOCAL_REGISTRY_NAME: kind-registry
   LOCAL_REGISTRY_PORT: "5001"
-  ALLOWED_KUBECTXS: kind-dash0-operator-ci
-  E2E_KUBECTX: kind-dash0-operator-ci
+  ALLOWED_KUBECTXS: kind-dash0-operator-ci-1,kind-dash0-operator-ci-2,kind-dash0-operator-ci-3
   IMAGE_REPOSITORY_PREFIX: "localhost:5001/"
 
 jobs:
   run-e2e-tests-on-kind:
     name: Set up cluster and run e2e tests
-    runs-on: depot-ubuntu-24.04-4
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 120
     permissions:
       contents: read
@@ -83,14 +81,21 @@ jobs:
         run: |
           kubectl version --client
 
-      - name: Create volume directories and kind config
+      # Several kind clusters on one host can exceed low inotify limits ("Pod errors due to too many open files" in the
+      # known issues of the kind documentation). The runner image already sets higher limits than kind recommends.
+      - name: inotify limits
+        run: |
+          sysctl fs.inotify.max_user_watches fs.inotify.max_user_instances
+
+      - name: Create volume directories and kind config template
         run: |
           # Create directories in /tmp for the kind cluster volumes
           mkdir -p /tmp/offset-storage
           mkdir -p /tmp/kind-registry
 
-          # Create a temporary kind config with /tmp paths
-          cat > /tmp/kind-config.yaml << 'EOF'
+          # Create a temporary kind config template with /tmp paths. test-resources/bin/e2e-shards.sh replaces the
+          # placeholders for the host ports, which differ per cluster.
+          cat > /tmp/kind-config.template.yaml << 'EOF'
           kind: Cluster
           apiVersion: kind.x-k8s.io/v1alpha4
           # ghcr.io auth so kind nodes can pull the private Signal Control collector and Edge Proxy images
@@ -111,10 +116,10 @@ jobs:
             - role: worker
               extraPortMappings:
                 - containerPort: 80
-                  hostPort: 8080
+                  hostPort: __HTTP_HOST_PORT__
                   protocol: TCP
                 - containerPort: 443
-                  hostPort: 4443
+                  hostPort: __HTTPS_HOST_PORT__
                   protocol: TCP
               labels:
                 nginx-ingress: "true"
@@ -130,20 +135,12 @@ jobs:
                   containerPath: /offset-storage
           EOF
 
-      - name: Create kind cluster and registry
+      # One cluster per shard, or a single cluster for a run with a focus.
+      - name: Create kind clusters and registry
+        env:
+          GINKGO_FOCUS: ${{ inputs.focus }}
         run: |
-          ./test-resources/bin/create_cluster_and_registry.sh
-
-      - name: Verify cluster is running
-        run: |
-          echo "Cluster nodes:"
-          kubectl get nodes
-          echo ""
-          echo "Cluster info:"
-          kubectl cluster-info
-          echo ""
-          echo "All pods:"
-          kubectl get pods -A
+          ./test-resources/bin/e2e-shards.sh create-clusters /tmp/kind-config.template.yaml
 
       - name: Verify registry is running
         run: |
@@ -153,11 +150,16 @@ jobs:
           echo "Testing registry connectivity..."
           curl -s http://localhost:5001/v2/_catalog || echo "Registry catalog endpoint responded"
 
-      - name: Run e2e tests
+      - name: Build and push images
+        run: |
+          make all-images push-all-images
+
+      - name: Run e2e test shards
+        id: run-shards
         env:
           GINKGO_FOCUS: ${{ inputs.focus }}
         run: |
-          make build-all-push-all-test-e2e
+          ./test-resources/bin/e2e-shards.sh run
 
       # For a workflow_call, github.event_name is the event of the caller, so the run after a push to main only notifies
       # about failures.
@@ -184,6 +186,8 @@ jobs:
 
       # cancelled() covers a job that exceeds timeout-minutes, for which failure() is false. A manual cancellation is
       # reported as a failure as well.
+      # The failure summary has one line per failed shard, each line becomes a context element of its own. Slack allows
+      # at most 10 elements per context block, the three shards fit in.
       - name: Send Slack notification on failure
         if: (failure() || cancelled()) && inputs.notify_slack
         uses: ./.github/actions/slack-notification
@@ -196,6 +200,7 @@ jobs:
             :seedling: <${{ github.server_url }}/${{ github.repository }}/tree/${{ github.head_ref || github.ref_name }}|${{ github.head_ref || github.ref_name }}>
             :scroll: <${{ steps.upload-k8s-logs.outputs.artifact-url }}|K8s cluster info/pod logs>
             :mag: ${{ inputs.focus != '' && inputs.focus || 'full test suite' }}
+            ${{ steps.run-shards.outputs.failure_summary }}
 
       - name: Post PR comment on success
         if: success() && inputs.pr_number != ''
@@ -224,9 +229,15 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
           FOCUS: ${{ inputs.focus }}
+          FAILURE_SUMMARY: ${{ steps.run-shards.outputs.failure_summary }}
         with:
           script: |
             const focusLine = process.env.FOCUS ? `\n- **Focus**: \`${process.env.FOCUS}\`` : '';
+            const failedShardLines = (process.env.FAILURE_SUMMARY || '')
+              .split('\n')
+              .map(line => line.trim())
+              .filter(Boolean)
+              .map(line => `- ${line}`);
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -236,6 +247,7 @@ jobs:
                 '',
                 `- **Branch**: \`${process.env.GITHUB_REF_NAME}\`${focusLine}`,
                 `- **Run**: [#${process.env.GITHUB_RUN_ID}](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID})`,
+                ...failedShardLines,
               ].join('\n'),
             });
 
