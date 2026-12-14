@@ -15,6 +15,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,6 +44,7 @@ const (
 	sloManagedByLabel           = "dash0.com/managed-by-operator"
 
 	sloFailedCheckoutRequestsQuery = `http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code=~"5.."}`
+	sloCheckoutLatencyQuery        = `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))`
 )
 
 var (
@@ -564,6 +566,37 @@ var _ = Describe(
 				)
 
 				It(
+					"carries a threshold indicator, op, value and the time slice fields into the SLO API body", func() {
+						resultingSLO := mapSLOYamlToApiBody(sloReconciler, sloYamlForMappingThreshold, logger)
+						Expect(resultingSLO["spec"]).To(Equal(map[string]any{
+							"budgetingMethod": "Timeslices",
+							"indicator": map[string]any{
+								"spec": map[string]any{
+									"thresholdMetric": map[string]any{
+										"metricSource": map[string]any{
+											"type": "Prometheus",
+											"spec": map[string]any{
+												"query": sloCheckoutLatencyQuery,
+											},
+										},
+									},
+								},
+							},
+							"objectives": []any{
+								map[string]any{
+									"displayName":     "p95 latency below 500ms",
+									"target":          0.99,
+									"op":              "lt",
+									"value":           0.5,
+									"timeSliceWindow": "1m",
+									"timeSliceTarget": float64(1),
+								},
+							},
+						}))
+					},
+				)
+
+				It(
 					"reports a non-retryable synchronization error for an SLO that cannot be converted", func() {
 						slo := map[string]any{}
 						Expect(yaml.Unmarshal([]byte(`
@@ -791,7 +824,7 @@ spec:
 				It(
 					"accepts a bad and total indicator", func() {
 						sloResource := createSLOResource()
-						ratioMetric := &sloResource.Spec.Indicator.Spec.RatioMetric
+						ratioMetric := sloResource.Spec.Indicator.Spec.RatioMetric
 						ratioMetric.Bad = prometheusMetricSource(sloFailedCheckoutRequestsQuery)
 						ratioMetric.Good = nil
 						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
@@ -801,7 +834,7 @@ spec:
 				It(
 					"accepts a raw indicator with a rawType", func() {
 						sloResource := createSLOResource()
-						sloResource.Spec.Indicator.Spec.RatioMetric = openslov1.SLORatioMetric{
+						sloResource.Spec.Indicator.Spec.RatioMetric = &openslov1.SLORatioMetric{
 							Raw:     prometheusMetricSource("checkout:success_ratio"),
 							RawType: "success",
 						}
@@ -812,7 +845,7 @@ spec:
 				It(
 					"rejects a raw indicator without a rawType", func() {
 						sloResource := createSLOResource()
-						sloResource.Spec.Indicator.Spec.RatioMetric = openslov1.SLORatioMetric{
+						sloResource.Spec.Indicator.Spec.RatioMetric = &openslov1.SLORatioMetric{
 							Raw: prometheusMetricSource("checkout:success_ratio"),
 						}
 						Expect(k8sClient.Create(ctx, sloResource)).To(
@@ -823,7 +856,7 @@ spec:
 				It(
 					"rejects a rawType other than success or failure", func() {
 						sloResource := createSLOResource()
-						sloResource.Spec.Indicator.Spec.RatioMetric = openslov1.SLORatioMetric{
+						sloResource.Spec.Indicator.Spec.RatioMetric = &openslov1.SLORatioMetric{
 							Raw:     prometheusMetricSource("checkout:success_ratio"),
 							RawType: "ratio",
 						}
@@ -856,7 +889,7 @@ spec:
 					"rejects a ratio metric that does not have exactly one shape",
 					func(modify func(ratioMetric *openslov1.SLORatioMetric)) {
 						sloResource := createSLOResource()
-						modify(&sloResource.Spec.Indicator.Spec.RatioMetric)
+						modify(sloResource.Spec.Indicator.Spec.RatioMetric)
 						Expect(k8sClient.Create(ctx, sloResource)).To(
 							MatchError(ContainSubstring("exactly one of good and total, bad and total, or raw must be set")))
 					},
@@ -920,7 +953,7 @@ spec:
 					"rejects a rawType without raw",
 					func(modify func(ratioMetric *openslov1.SLORatioMetric)) {
 						sloResource := createSLOResource()
-						modify(&sloResource.Spec.Indicator.Spec.RatioMetric)
+						modify(sloResource.Spec.Indicator.Spec.RatioMetric)
 						sloResource.Spec.Indicator.Spec.RatioMetric.RawType = "success"
 						Expect(k8sClient.Create(ctx, sloResource)).To(
 							MatchError(ContainSubstring("rawType can only be set together with raw")))
@@ -933,6 +966,167 @@ spec:
 							ratioMetric.Bad = prometheusMetricSource(sloFailedCheckoutRequestsQuery)
 							ratioMetric.Good = nil
 						},
+					),
+				)
+
+				It(
+					"accepts a threshold SLO with Timeslices budgeting and stores all of its fields", func() {
+						sloResource := createThresholdSLOResource()
+						sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
+						sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(1))
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						storedSLO := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), storedSLO)).To(Succeed())
+						Expect(storedSLO.Spec).To(Equal(sloResource.Spec))
+					},
+				)
+
+				It(
+					"accepts a threshold objective with a value of 0 and without time slice fields", func() {
+						sloResource := createThresholdSLOResource()
+						sloResource.Spec.Objectives[0].Op = "lte"
+						sloResource.Spec.Objectives[0].Value = ptr.To(float32(0))
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						storedSLO := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), storedSLO)).To(Succeed())
+						Expect(storedSLO.Spec.Objectives).To(Equal(sloResource.Spec.Objectives))
+					},
+				)
+
+				It(
+					"rejects a threshold value that does not fit in a 32-bit float", func() {
+						unstructuredSLO, err := structToMap(createThresholdSLOResource())
+						Expect(err).ToNot(HaveOccurred())
+						objectives, _, err := unstructured.NestedSlice(unstructuredSLO.Object, "spec", "objectives")
+						Expect(err).ToNot(HaveOccurred())
+						objectives[0].(map[string]any)["value"] = 1e39
+						Expect(unstructured.SetNestedSlice(unstructuredSLO.Object, objectives, "spec", "objectives")).To(Succeed())
+						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(
+							MatchError(ContainSubstring("should be less than or equal to 3.4028234663852886e+38")))
+					},
+				)
+
+				DescribeTable(
+					"rejects a ratio SLO with fields of threshold SLOs",
+					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
+						sloResource := createSLOResource()
+						modify(sloResource)
+						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					},
+					Entry(
+						"Timeslices budgeting", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.BudgetingMethod = "Timeslices"
+						},
+						"budgetingMethod Timeslices requires a thresholdMetric indicator",
+					),
+					Entry(
+						"a thresholdMetric next to the ratioMetric", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Indicator.Spec.ThresholdMetric = thresholdMetric(sloCheckoutLatencyQuery)
+						},
+						"exactly one of ratioMetric or thresholdMetric must be set",
+					),
+					Entry(
+						"op", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = "lt"
+						},
+						"op and value can only be set with budgetingMethod Timeslices",
+					),
+					Entry(
+						"value", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Value = ptr.To(float32(0.5))
+						},
+						"op and value can only be set with budgetingMethod Timeslices",
+					),
+					Entry(
+						"timeSliceWindow", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+					Entry(
+						"timeSliceTarget", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(1))
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+				)
+
+				DescribeTable(
+					"rejects a threshold SLO that the Dash0 API rejects",
+					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
+						sloResource := createThresholdSLOResource()
+						modify(sloResource)
+						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					},
+					Entry(
+						"Occurrences budgeting", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.BudgetingMethod = "Occurrences"
+						},
+						"a thresholdMetric indicator requires budgetingMethod Timeslices",
+					),
+					Entry(
+						"RatioTimeslices budgeting", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.BudgetingMethod = "RatioTimeslices"
+						},
+						`supported values: "Occurrences", "Timeslices"`,
+					),
+					Entry(
+						"a ratioMetric instead of the thresholdMetric", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Indicator.Spec = openslov1.SLOIndicatorSpec{
+								RatioMetric: createSLOResource().Spec.Indicator.Spec.RatioMetric,
+							}
+						},
+						"budgetingMethod Timeslices requires a thresholdMetric indicator",
+					),
+					Entry(
+						"a ratioMetric next to the thresholdMetric", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Indicator.Spec.RatioMetric = createSLOResource().Spec.Indicator.Spec.RatioMetric
+						},
+						"exactly one of ratioMetric or thresholdMetric must be set",
+					),
+					Entry(
+						"neither a ratioMetric nor a thresholdMetric", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Indicator.Spec = openslov1.SLOIndicatorSpec{}
+						},
+						"exactly one of ratioMetric or thresholdMetric must be set",
+					),
+					Entry(
+						"no op", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = ""
+						},
+						"the objective of a Timeslices SLO must set op and value",
+					),
+					Entry(
+						"no value", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Value = nil
+						},
+						"the objective of a Timeslices SLO must set op and value",
+					),
+					Entry(
+						"an op other than lt, lte, gt or gte", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = "eq"
+						},
+						`supported values: "lt", "lte", "gt", "gte"`,
+					),
+					Entry(
+						"a timeSliceWindow other than 1m", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceWindow = "5m"
+						},
+						`supported values: "1m"`,
+					),
+					Entry(
+						"a timeSliceTarget other than 1", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(0.99))
+						},
+						"timeSliceTarget in body should be greater than or equal to 1",
+					),
+					Entry(
+						"neither target nor targetPercent", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Target = nil
+						},
+						"exactly one of target or targetPercent must be set",
 					),
 				)
 			},
@@ -1019,6 +1213,29 @@ spec:
               query: 'checkout:error_ratio'
   objectives:
     - target: 0.99
+`
+
+const sloYamlForMappingThreshold = `
+apiVersion: openslo.com/v1
+kind: SLO
+metadata:
+  name: test-slo
+spec:
+  budgetingMethod: Timeslices
+  indicator:
+    spec:
+      thresholdMetric:
+        metricSource:
+          type: Prometheus
+          spec:
+            query: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))'
+  objectives:
+    - displayName: p95 latency below 500ms
+      target: 0.99
+      op: lt
+      value: 0.5
+      timeSliceWindow: 1m
+      timeSliceTarget: 1
 `
 
 // makeInstalledSloCrdLookForeign strips the marker label from the CRD envtest installed, and restores it when the
@@ -1118,7 +1335,7 @@ func createSLOResource() *openslov1.SLO {
 					Name: "checkout-success-ratio",
 				},
 				Spec: openslov1.SLOIndicatorSpec{
-					RatioMetric: openslov1.SLORatioMetric{
+					RatioMetric: &openslov1.SLORatioMetric{
 						Counter: ptr.To(true),
 						Good: prometheusMetricSource(
 							`http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code!~"5.."}`,
@@ -1139,6 +1356,29 @@ func createSLOResource() *openslov1.SLO {
 	}
 }
 
+func createThresholdSLOResource() *openslov1.SLO {
+	sloResource := createSLOResource()
+	sloResource.Spec.Description = "The p95 latency of checkout HTTP requests stays below 500ms in 99 percent of all minutes."
+	sloResource.Spec.BudgetingMethod = "Timeslices"
+	sloResource.Spec.Indicator = openslov1.SLOIndicator{
+		Metadata: &openslov1.SLOIndicatorMetadata{
+			Name: "checkout-p95-latency",
+		},
+		Spec: openslov1.SLOIndicatorSpec{
+			ThresholdMetric: thresholdMetric(sloCheckoutLatencyQuery),
+		},
+	}
+	sloResource.Spec.Objectives = []openslov1.SLOObjective{
+		{
+			DisplayName: "p95 latency below 500ms",
+			Target:      ptr.To(float32(0.99)),
+			Op:          "lt",
+			Value:       ptr.To(float32(0.5)),
+		},
+	}
+	return sloResource
+}
+
 func prometheusMetricSource(query string) *openslov1.SLOMetricSourceWrapper {
 	return &openslov1.SLOMetricSourceWrapper{
 		MetricSource: openslov1.SLOMetricSource{
@@ -1147,6 +1387,12 @@ func prometheusMetricSource(query string) *openslov1.SLOMetricSourceWrapper {
 				Query: query,
 			},
 		},
+	}
+}
+
+func thresholdMetric(query string) *openslov1.SLOThresholdMetric {
+	return &openslov1.SLOThresholdMetric{
+		MetricSource: prometheusMetricSource(query).MetricSource,
 	}
 }
 
