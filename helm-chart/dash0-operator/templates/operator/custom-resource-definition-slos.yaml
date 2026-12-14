@@ -338,13 +338,14 @@ spec:
                       description: |-
                         Value is the threshold that the value of a time slice is compared against, in the unit of the query result. It
                         has to fit in a 32-bit float. Required with budgetingMethod Timeslices, not allowed with Occurrences.
-                      maximum: 3.4028234663852886e+38
-                      minimum: -3.4028234663852886e+38
                       type: number
                   type: object
                   x-kubernetes-validations:
                   - message: exactly one of target or targetPercent must be set
                     rule: has(self.target) != has(self.targetPercent)
+                  - message: value must fit in a 32-bit float
+                    rule: '!has(self.value) || (self.value >= -3.4028234663852886e+38
+                      && self.value <= 3.4028234663852886e+38)'
                 maxItems: 1
                 minItems: 1
                 type: array

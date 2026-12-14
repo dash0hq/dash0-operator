@@ -30,6 +30,7 @@ import (
 	"github.com/h2non/gock"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
@@ -995,17 +996,22 @@ spec:
 					},
 				)
 
-				It(
-					"rejects a threshold value that does not fit in a 32-bit float", func() {
+				DescribeTable(
+					"checks that a threshold value fits in a 32-bit float",
+					func(value any, expectedResult gomegatypes.GomegaMatcher) {
 						unstructuredSLO, err := structToMap(createThresholdSLOResource())
 						Expect(err).ToNot(HaveOccurred())
 						objectives, _, err := unstructured.NestedSlice(unstructuredSLO.Object, "spec", "objectives")
 						Expect(err).ToNot(HaveOccurred())
-						objectives[0].(map[string]any)["value"] = 1e39
+						objectives[0].(map[string]any)["value"] = value
 						Expect(unstructured.SetNestedSlice(unstructuredSLO.Object, objectives, "spec", "objectives")).To(Succeed())
-						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(
-							MatchError(ContainSubstring("should be less than or equal to 3.4028234663852886e+38")))
+						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(expectedResult)
 					},
+					Entry("an integer", int64(500), Succeed()),
+					Entry("the largest float32", 3.4028234663852886e+38, Succeed()),
+					Entry("the smallest float32", -3.4028234663852886e+38, Succeed()),
+					Entry("above the float32 range", 1e39, MatchError(ContainSubstring("value must fit in a 32-bit float"))),
+					Entry("below the float32 range", -1e39, MatchError(ContainSubstring("value must fit in a 32-bit float"))),
 				)
 
 				DescribeTable(

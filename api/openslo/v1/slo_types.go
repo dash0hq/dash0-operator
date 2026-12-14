@@ -193,6 +193,7 @@ type SLOMetricSourceSpec struct {
 // two spellings of the same budget target.
 //
 // +kubebuilder:validation:XValidation:rule="has(self.target) != has(self.targetPercent)",message="exactly one of target or targetPercent must be set"
+// +kubebuilder:validation:XValidation:rule="!has(self.value) || (self.value >= -3.4028234663852886e+38 && self.value <= 3.4028234663852886e+38)",message="value must fit in a 32-bit float"
 type SLOObjective struct {
 	// DisplayName is a human-readable name for this objective.
 	// +kubebuilder:validation:Optional
@@ -223,8 +224,6 @@ type SLOObjective struct {
 	// Value is the threshold that the value of a time slice is compared against, in the unit of the query result. It
 	// has to fit in a 32-bit float. Required with budgetingMethod Timeslices, not allowed with Occurrences.
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=-3.4028234663852886e+38
-	// +kubebuilder:validation:Maximum=3.4028234663852886e+38
 	Value *float32 `json:"value,omitempty"`
 
 	// TimeSliceWindow is the size of a time slice. Optional with budgetingMethod Timeslices, where 1m, the default, is
