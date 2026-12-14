@@ -380,6 +380,7 @@ func verifyVolumeMounts(
 		if j == expectations.Dash0VolumeMountIdx {
 			Expect(volumeMount.Name).To(Equal("dash0-instrumentation"))
 			Expect(volumeMount.MountPath).To(Equal("/__otel_auto_instrumentation"))
+			Expect(volumeMount.ReadOnly).To(BeTrue())
 			if instrumentationDelivery == cluster.ResolvedInstrumentationDeliveryImageVolume {
 				Expect(volumeMount.SubPath).To(Equal("dash0-instrumentation"))
 			} else {

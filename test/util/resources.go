@@ -956,6 +956,7 @@ func InstrumentedDeploymentWithMoreBellsAndWhistles(namespace string, name strin
 				{
 					Name:      "dash0-instrumentation",
 					MountPath: "/__otel_auto_instrumentation",
+					ReadOnly:  true,
 				},
 			},
 			Env: []corev1.EnvVar{
@@ -1005,6 +1006,7 @@ func InstrumentedDeploymentWithMoreBellsAndWhistles(namespace string, name strin
 				{
 					Name:      "dash0-instrumentation",
 					MountPath: "/__otel_auto_instrumentation",
+					ReadOnly:  true,
 				},
 			},
 			Env: []corev1.EnvVar{
@@ -1063,6 +1065,7 @@ func simulateInstrumentedPodSpec(podSpec *corev1.PodSpec, meta *metav1.ObjectMet
 	container.VolumeMounts = []corev1.VolumeMount{{
 		Name:      "dash0-instrumentation",
 		MountPath: "/__otel_auto_instrumentation",
+		ReadOnly:  true,
 	}}
 	container.Env = []corev1.EnvVar{
 		{
