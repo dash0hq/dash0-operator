@@ -306,9 +306,21 @@ env:
     valueFrom:
       fieldRef:
         fieldPath: metadata.namespace
+  - name: K8S_POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  - name: K8S_POD_UID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.uid
   - name: OTEL_RESOURCE_ATTRIBUTES
-    value: k8s.namespace.name=$(K8S_NAMESPACE_NAME)
+    value: k8s.namespace.name=$(K8S_NAMESPACE_NAME),k8s.pod.name=$(K8S_POD_NAME),k8s.pod.uid=$(K8S_POD_UID)
 ```
+
+Set `k8s.pod.name` and `k8s.pod.uid` together with the namespace.
+With the pod attributes, Dash0 keeps each pod as its own resource.
+With only `k8s.namespace.name`, Dash0 groups all applications of the namespace into one namespace resource.
 
 Telemetry without `k8s.namespace.name` is sent to the default export of the operator configuration.
 
