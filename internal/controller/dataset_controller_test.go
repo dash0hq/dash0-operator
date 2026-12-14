@@ -111,9 +111,14 @@ var _ = Describe(
 			},
 		)
 
+		datasetOriginPath := func() string {
+			return fmt.Sprintf("%s/%s", datasetCollection, fmt.Sprintf(datasetOriginPattern, clusterId))
+		}
+
 		It(
 			"creates the dataset with POST and sets its permissions with PUT when it does not exist", func() {
 				gock.New(ApiEndpointTest).Get(datasetSlugPath).Times(1).Reply(404)
+				gock.New(ApiEndpointTest).Get(datasetOriginPath()).Times(1).Reply(404)
 				gock.New(ApiEndpointTest).
 					Post(datasetCollection).
 					MatchHeader("Authorization", AuthorizationHeaderTest).
@@ -128,6 +133,37 @@ var _ = Describe(
 					Times(1).
 					Reply(200).
 					JSON(datasetResponse(clusterId))
+
+				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
+				reconcileDataset()
+
+				verifyDatasetSynchronizationStatus(
+					ctx,
+					dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+					testStartedAt,
+					datasetSlug,
+					fmt.Sprintf(datasetOriginPattern, clusterId),
+					"",
+				)
+				Expect(gock.IsDone()).To(BeTrue())
+			},
+		)
+
+		It(
+			"deletes the dataset with the same origin under another slug before it creates the dataset", func() {
+				previous := datasetResponse(clusterId)
+				previous["metadata"].(map[string]any)["labels"].(map[string]any)["dash0.com/id"] = "previous-slug"
+				previous["spec"] = map[string]any{"slug": "previous-slug"}
+				gock.New(ApiEndpointTest).Get(datasetSlugPath).Times(1).Reply(404)
+				gock.New(ApiEndpointTest).Get(datasetOriginPath()).Times(1).Reply(200).JSON(previous)
+				deleteDatasetDeleteEndpoint().Times(1).Reply(200)
+				gock.New(ApiEndpointTest).
+					Post(datasetCollection).
+					AddMatcher(datasetRequestBodyMatcher(fmt.Sprintf(datasetOriginPattern, clusterId))).
+					Times(1).
+					Reply(201).
+					JSON(datasetResponse(clusterId))
+				gock.New(ApiEndpointTest).Put(datasetSlugPath).Times(1).Reply(200).JSON(datasetResponse(clusterId))
 
 				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
 				reconcileDataset()

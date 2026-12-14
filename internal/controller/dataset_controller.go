@@ -421,7 +421,8 @@ func (r *DatasetReconciler) MapResourceToApiCalls(
 
 // upsertDataset updates the dataset with the given slug, or creates it when it does not exist. A soft-deleted dataset
 // also answers 404, and the create restores it. An existing dataset without an origin, for example one created in the
-// Dash0 UI, is adopted. An existing dataset with another origin is left untouched.
+// Dash0 UI, is adopted. An existing dataset with another origin is left untouched. A dataset with the same origin
+// under another slug is deleted before the create.
 func upsertDataset(
 	ctx context.Context,
 	apiClient dash0apiclient.Client,
@@ -445,6 +446,9 @@ func upsertDataset(
 		}
 		result, err = apiClient.UpdateDataset(ctx, slug, datasetDefinition)
 	case dash0apiclient.IsNotFound(err):
+		if err = deleteDatasetWithSameOriginAndOtherSlug(ctx, apiClient, origin); err != nil {
+			return "", err
+		}
 		result, err = apiClient.CreateDataset(ctx, datasetDefinition)
 		// The API ignores spec.permissions on create.
 		if err == nil && datasetDefinition.Spec.Permissions != nil && len(*datasetDefinition.Spec.Permissions) > 0 {
@@ -458,6 +462,24 @@ func upsertDataset(
 		return "", errors.New("unexpected nil/empty response body")
 	}
 	return dash0apiclient.GetDatasetID(result), nil
+}
+
+// deleteDatasetWithSameOriginAndOtherSlug deletes the dataset that this resource synchronized under its previous slug.
+// Without this, a slug change that the operator does not observe as a delete, for example when the resource is
+// deleted and recreated while the operator is down, would leave the old dataset behind with the same origin.
+func deleteDatasetWithSameOriginAndOtherSlug(
+	ctx context.Context,
+	apiClient dash0apiclient.Client,
+	origin string,
+) error {
+	_, err := apiClient.GetDataset(ctx, origin)
+	if dash0apiclient.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return apiClient.DeleteDataset(ctx, origin)
 }
 
 func datasetOriginLabel(dataset *dash0apiclient.DatasetDefinition) string {
