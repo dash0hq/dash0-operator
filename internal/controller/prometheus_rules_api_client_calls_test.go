@@ -693,12 +693,12 @@ var _ = Describe("The Prometheus rule API client calls", func() {
 			"list recording rules failed",
 		),
 		Entry(
-			"the auth token is invalid",
+			"the auth token is a public token",
 			nil,
-			"invalid-token",
+			"dash0_pk_abc123",
 			0,
 			http.StatusUnauthorized,
-			"^unable to fetch existing origins: GET .*: the Dash0 auth token is invalid",
+			"^unable to fetch existing origins: GET .*: dash0: public tokens \\(dash0_pk_\\) only send Web SDK data",
 		),
 	)
 })

@@ -101,7 +101,7 @@ var _ = Describe("The API client pool", func() {
 		Expect(otherToken).ToNot(BeIdenticalTo(base))
 	})
 
-	DescribeTable("accepts a token with a prefix that the Dash0 API accepts",
+	DescribeTable("accepts any token that is not a public token, the Dash0 API decides on unknown prefixes",
 		func(token string) {
 			pool := testApiClientPool()
 			apiClient, err := pool.Get(ApiEndpointStandardizedTest, token)
@@ -111,26 +111,21 @@ var _ = Describe("The API client pool", func() {
 		Entry("legacy organization token", "auth_abc123"),
 		Entry("OAuth access token", "dash0_at_abc123"),
 		Entry("secret organization token", "dash0_sk_abc123"),
-	)
-
-	DescribeTable("rejects a token that the Dash0 API does not accept and does not cache it",
-		func(token string) {
-			pool := testApiClientPool()
-			_, err := pool.Get(ApiEndpointStandardizedTest, token)
-			Expect(err).To(MatchError(
-				`the Dash0 auth token is invalid, it must start with "auth_", "dash0_at_" or "dash0_sk_"`,
-			))
-			var invalidTokenErr *invalidAuthTokenError
-			Expect(errors.As(err, &invalidTokenErr)).To(BeTrue())
-			Expect(pool.clients).To(BeEmpty())
-			Expect(pool.lru.Len()).To(BeZero())
-		},
-		Entry("public organization token", "dash0_pk_abc123"),
 		Entry("OAuth refresh token", "dash0_rt_abc123"),
-		Entry("unknown Dash0 credential", "dash0_xx_abc123"),
+		Entry("future Dash0 token type", "dash0_xx_abc123"),
 		Entry("upper-case secret token prefix", "DASH0_SK_abc123"),
 		Entry("token without a Dash0 prefix", "not-a-dash0-token"),
 	)
+
+	It("rejects a public token with the API client's error and does not cache it", func() {
+		pool := testApiClientPool()
+		_, err := pool.Get(ApiEndpointStandardizedTest, "dash0_pk_abc123")
+		Expect(err).To(MatchError(dash0apiclient.ErrPublicAuthToken))
+		var invalidTokenErr *invalidAuthTokenError
+		Expect(errors.As(err, &invalidTokenErr)).To(BeTrue())
+		Expect(pool.clients).To(BeEmpty())
+		Expect(pool.lru.Len()).To(BeZero())
+	})
 
 	It("evicts the least recently used client when the pool is full", func() {
 		pool := testApiClientPool()
