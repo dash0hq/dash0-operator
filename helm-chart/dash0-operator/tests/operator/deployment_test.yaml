@@ -627,6 +627,47 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --dash0-otel-collector-otlp-http-host-port=4318
 
+  - it: should not render --dash0-aws-account-id by default
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --dash0-aws-account-id
+          any: true
+
+  - it: should render --dash0-aws-account-id when operator.aws.accountId is set
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      operator:
+        aws:
+          accountId: "012345678901"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --dash0-aws-account-id=012345678901
+
+  - it: should reject an AWS account ID that does not have twelve digits
+    set:
+      operator:
+        aws:
+          accountId: "12345678901"
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.aws.accountId must be a quoted string of twelve digits, for example \"123456789012\", but was 12345678901."
+
+  - it: should reject an AWS account ID that is not a string
+    set:
+      operator:
+        aws:
+          accountId: 123456789012
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.aws.accountId must be a quoted string of twelve digits, for example \"123456789012\", but was 1.23456789012e+11."
+
   - it: should render --dash0-openshift=true when operator.openShift.enabled is true
     documentSelector:
       path: metadata.name
