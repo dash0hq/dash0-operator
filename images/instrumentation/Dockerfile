@@ -113,18 +113,12 @@ RUN . /tmp/dash0-ruby-distribution-version && \
 
 # install Ruby artifacts (glibc)
 FROM ruby:4.0.10-slim-trixie AS build-ruby-glibc
-# A C toolchain is only needed while installing the bundle, because a transitive dependency ships as source and compiles
-# a native extension. The bundle copied into the final image contains no source gems and needs no compiler.
-RUN apt-get update && \
-  apt-get install -y --no-install-recommends build-essential && \
-  rm -rf /var/lib/apt/lists/*
 COPY --from=download-dash0-ruby-distribution /dash0-ruby-distribution /tmp/dash0-ruby-distribution
 COPY ruby/install-bundle.sh /tmp/install-bundle.sh
 RUN /tmp/install-bundle.sh /tmp/dash0-ruby-distribution /dash0-instrumentation/ruby
 
 # install Ruby artifacts (musl)
 FROM ruby:4.0.10-alpine3.24 AS build-ruby-musl
-RUN apk add --no-cache build-base
 COPY --from=download-dash0-ruby-distribution /dash0-ruby-distribution /tmp/dash0-ruby-distribution
 COPY ruby/install-bundle.sh /tmp/install-bundle.sh
 RUN /tmp/install-bundle.sh /tmp/dash0-ruby-distribution /dash0-instrumentation/ruby
