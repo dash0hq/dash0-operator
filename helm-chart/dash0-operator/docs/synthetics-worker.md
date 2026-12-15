@@ -123,10 +123,11 @@ An instance with browser checks differs from an HTTP-only instance in these ways
 - **Memory-backed volumes.** The pod mounts `emptyDir` volumes with `medium: Memory` at `/tmp` (768 MiB) and
   `/dev/shm` (1 GiB). The root file system stays read-only. Memory-backed volumes count against the container's
   memory limit.
-- **Default resources.** If the instance sets no `resources`, the operator derives them from `slots`: a CPU request of
-  100m plus 1500m per slot, and a memory request and limit of 200 MiB plus 300 MiB per slot plus the 1.75 GiB of the
-  two volumes. It sets no CPU limit. If you set `resources`, the operator uses them as they are; leave room for the
-  volumes in the memory limit.
+- **Default resources.** The operator derives default resources from `slots`: a CPU request of 100m plus 1500m per
+  slot, and a memory request and limit of 200 MiB plus 300 MiB per slot plus the 1.75 GiB of the two volumes. It sets
+  no CPU limit. If you set `resources`, the operator merges them into these defaults per resource: a value you set
+  replaces the default, and `-1` removes the default. A default request above a limit you set is lowered to it, and a
+  default limit below a request you set is raised to it. Leave room for the volumes in the memory limit.
 
 On OpenShift (`operator.openShift.enabled=true`), the chart creates the SecurityContextConstraints
 `<prefix>-synthetics-worker`. It is `restricted-v2` plus exactly the three capabilities above, and the chart grants it

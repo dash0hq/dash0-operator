@@ -392,16 +392,58 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 				Entry("4 slots", int32(4), "6100m", "3192Mi"),
 			)
 
-			It("keeps the resources of the instance when it sets them", func() {
-				spec := browserSpec(4)
-				spec.Resources = &corev1.ResourceRequirements{
-					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
-				}
-				resources := getDeployment(
-					assembleDesiredStateOrFail(testConfig(), spec, testAuthTokenEnvVar, withBrowserChecks),
-				).Spec.Template.Spec.Containers[0].Resources
-				Expect(resources).To(Equal(*spec.Resources))
-			})
+			DescribeTable("merges the resources of the instance into the defaults per resource name",
+				func(requests corev1.ResourceList, limits corev1.ResourceList, expected corev1.ResourceRequirements) {
+					spec := browserSpec(2)
+					spec.Resources = &corev1.ResourceRequirements{Requests: requests, Limits: limits}
+					resources := getDeployment(
+						assembleDesiredStateOrFail(testConfig(), spec, testAuthTokenEnvVar, withBrowserChecks),
+					).Spec.Template.Spec.Containers[0].Resources
+					Expect(resources.Requests).To(HaveLen(len(expected.Requests)))
+					for name, quantity := range expected.Requests {
+						Expect(resources.Requests[name].Equal(quantity)).To(BeTrue(), "request %s", name)
+					}
+					Expect(resources.Limits).To(HaveLen(len(expected.Limits)))
+					for name, quantity := range expected.Limits {
+						Expect(resources.Limits[name].Equal(quantity)).To(BeTrue(), "limit %s", name)
+					}
+				},
+				Entry("a CPU request keeps the memory defaults",
+					corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")}, nil,
+					corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("2"),
+							corev1.ResourceMemory: resource.MustParse("2592Mi"),
+						},
+						Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2592Mi")},
+					}),
+				Entry("a memory limit below the default request lowers the request to it",
+					nil, corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
+					corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("3100m"),
+							corev1.ResourceMemory: resource.MustParse("2Gi"),
+						},
+						Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
+					}),
+				Entry("a memory request above the default limit raises the limit to it",
+					corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}, nil,
+					corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("3100m"),
+							corev1.ResourceMemory: resource.MustParse("4Gi"),
+						},
+						Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")},
+					}),
+				Entry("-1 removes a default",
+					nil, corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("-1")},
+					corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU:    resource.MustParse("3100m"),
+							corev1.ResourceMemory: resource.MustParse("2592Mi"),
+						},
+					}),
+			)
 
 			It("deploys an HTTP-only worker when browser checks are not enabled via Helm", func() {
 				withoutHelm := getDeployment(

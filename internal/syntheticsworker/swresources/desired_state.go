@@ -200,10 +200,14 @@ func assembleDeployment(
 		},
 	}
 
+	var defaultResources corev1.ResourceRequirements
+	if runsBrowserChecks {
+		defaultResources = defaultBrowserResources(spec.BrowserSlots())
+	}
 	if spec.Resources != nil {
-		container.Resources = *spec.Resources
-	} else if runsBrowserChecks {
-		container.Resources = defaultBrowserResources(spec.BrowserSlots())
+		container.Resources = util.MergeResourceRequirements(defaultResources, *spec.Resources)
+	} else {
+		container.Resources = defaultResources
 	}
 
 	if authTokenEnvVar != nil {
