@@ -22,15 +22,18 @@ const (
 // account.
 //
 // Image volumes need support from the kubelet, so the decision depends on the minimum kubelet version among the
-// cluster's nodes (see MinimumKubeletVersionDetector) as well as on the Kubernetes API server version.
+// cluster's nodes (see MinimumKubeletVersionDetector) as well as on the Kubernetes API server version. GKE Autopilot
+// rejects pods with image volumes regardless of the Kubernetes version, so on GKE Autopilot the function always returns
+// init container.
 //
-// If delivery is "image-volume", the function honors the explicit choice unless one of the two versions is known to be
-// older than 1.31; in that case it logs a warning and returns init container. For "auto" (and for an empty value, see
-// RequestedInstrumentationDeliveryOrDefault), the function returns image volume only if both the Kubernetes API server
-// version and the minimum kubelet version are known to be at least 1.36; in particular it returns init container while
-// the minimum kubelet version detection is still running.
+// If delivery is "image-volume", the function honors the explicit choice unless the cluster is a GKE Autopilot cluster
+// or one of the two versions is known to be older than 1.31; in that case it logs a warning and returns init container.
+// For "auto" (and for an empty value, see RequestedInstrumentationDeliveryOrDefault), the function returns image volume
+// only if both the Kubernetes API server version and the minimum kubelet version are known to be at least 1.36; in
+// particular it returns init container while the minimum kubelet version detection is still running.
 func ResolveInstrumentationDelivery(
 	delivery dash0v1alpha1.InstrumentationDelivery,
+	isGkeAutopilot bool,
 	apiServerVersionInfo KubernetesVersionInfo,
 	minimumKubeletVersionInfo KubernetesVersionInfo,
 	logger logd.Logger,
@@ -38,6 +41,15 @@ func ResolveInstrumentationDelivery(
 	switch RequestedInstrumentationDeliveryOrDefault(delivery) {
 
 	case dash0v1alpha1.InstrumentationDeliveryImageVolume:
+		if isGkeAutopilot {
+			logger.WarnTelemetryCollectionIssue(fmt.Sprintf(
+				"spec.instrumentWorkloads.instrumentationDelivery is set to %q, but GKE Autopilot does not allow image "+
+					"volumes. The setting will be ignored, the operator will use the init container approach for "+
+					"instrumenting workloads.",
+				ResolvedInstrumentationDeliveryImageVolume,
+			))
+			return ResolvedInstrumentationDeliveryInitContainer
+		}
 		// Versions that have not been detected (yet) do not veto the explicit choice, only versions that are known to
 		// be too old do.
 		if apiServerVersionInfo.Detected &&
@@ -63,6 +75,11 @@ func ResolveInstrumentationDelivery(
 		return ResolvedInstrumentationDeliveryImageVolume
 
 	case dash0v1alpha1.InstrumentationDeliveryAuto:
+		if isGkeAutopilot {
+			logger.Debug("spec.instrumentWorkloads.instrumentationDelivery is set to \"auto\", and GKE Autopilot does " +
+				"not allow image volumes. Using the init container approach for instrumenting workloads.")
+			return ResolvedInstrumentationDeliveryInitContainer
+		}
 		if !apiServerVersionInfo.Detected {
 			// no K8s version detected, and no explicit delivery mechanism requested, fall back to init container
 			logger.WarnTelemetryCollectionIssue(

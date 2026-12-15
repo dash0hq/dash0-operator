@@ -14,6 +14,7 @@ import (
 var _ = Describe("ResolveInstrumentationDelivery", func() {
 	type resolveDeliveryTest struct {
 		delivery                      dash0v1alpha1.InstrumentationDelivery
+		isGkeAutopilot                bool
 		apiServerVersion              KubernetesVersion
 		apiServerVersionDetected      bool
 		minimumKubeletVersion         KubernetesVersion
@@ -25,6 +26,7 @@ var _ = Describe("ResolveInstrumentationDelivery", func() {
 		func(testConfig resolveDeliveryTest) {
 			result := ResolveInstrumentationDelivery(
 				testConfig.delivery,
+				testConfig.isGkeAutopilot,
 				KubernetesVersionInfo{
 					Version:  testConfig.apiServerVersion,
 					Detected: testConfig.apiServerVersionDetected,
@@ -184,6 +186,49 @@ var _ = Describe("ResolveInstrumentationDelivery", func() {
 			minimumKubeletVersion:         KubernetesVersion{Major: 1, Minor: 36},
 			minimumKubeletVersionDetected: true,
 			expectedDelivery:              ResolvedInstrumentationDeliveryImageVolume,
+		}),
+
+		// GKE Autopilot: rejects image volumes, always resolves to init container
+		Entry("auto on GKE Autopilot with K8s 1.36 resolves to init container", resolveDeliveryTest{
+			delivery:                      dash0v1alpha1.InstrumentationDeliveryAuto,
+			isGkeAutopilot:                true,
+			apiServerVersion:              KubernetesVersion{Major: 1, Minor: 36},
+			apiServerVersionDetected:      true,
+			minimumKubeletVersion:         KubernetesVersion{Major: 1, Minor: 36},
+			minimumKubeletVersionDetected: true,
+			expectedDelivery:              ResolvedInstrumentationDeliveryInitContainer,
+		}),
+		Entry("empty delivery value on GKE Autopilot with K8s 1.36 resolves to init container", resolveDeliveryTest{
+			delivery:                      "",
+			isGkeAutopilot:                true,
+			apiServerVersion:              KubernetesVersion{Major: 1, Minor: 36},
+			apiServerVersionDetected:      true,
+			minimumKubeletVersion:         KubernetesVersion{Major: 1, Minor: 36},
+			minimumKubeletVersionDetected: true,
+			expectedDelivery:              ResolvedInstrumentationDeliveryInitContainer,
+		}),
+		Entry("image-volume on GKE Autopilot with K8s 1.36 falls back to init container", resolveDeliveryTest{
+			delivery:                      dash0v1alpha1.InstrumentationDeliveryImageVolume,
+			isGkeAutopilot:                true,
+			apiServerVersion:              KubernetesVersion{Major: 1, Minor: 36},
+			apiServerVersionDetected:      true,
+			minimumKubeletVersion:         KubernetesVersion{Major: 1, Minor: 36},
+			minimumKubeletVersionDetected: true,
+			expectedDelivery:              ResolvedInstrumentationDeliveryInitContainer,
+		}),
+		Entry("image-volume on GKE Autopilot with undetected versions falls back to init container", resolveDeliveryTest{
+			delivery:         dash0v1alpha1.InstrumentationDeliveryImageVolume,
+			isGkeAutopilot:   true,
+			expectedDelivery: ResolvedInstrumentationDeliveryInitContainer,
+		}),
+		Entry("init-container on GKE Autopilot resolves to init container", resolveDeliveryTest{
+			delivery:                      dash0v1alpha1.InstrumentationDeliveryInitContainer,
+			isGkeAutopilot:                true,
+			apiServerVersion:              KubernetesVersion{Major: 1, Minor: 36},
+			apiServerVersionDetected:      true,
+			minimumKubeletVersion:         KubernetesVersion{Major: 1, Minor: 36},
+			minimumKubeletVersionDetected: true,
+			expectedDelivery:              ResolvedInstrumentationDeliveryInitContainer,
 		}),
 	)
 })

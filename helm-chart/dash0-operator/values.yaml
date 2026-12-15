@@ -792,6 +792,9 @@ operator:
     #   your cluster, since image volumes are disabled by default in versions older than 1.35.
     # - "init-container": always use the init container approach, regardless of the Kubernetes version.
     #
+    # GKE Autopilot does not allow image volumes. With operator.gke.autopilot.enabled=true, the operator always uses
+    # the init container approach, and logs a warning if "image-volume" is set.
+    #
     # Note: Changing the instrumentation delivery setting for an existing operator installation will not trigger a
     # bulk re-instrumentation of all existing workloads, even for namespaces that are set to
     # instrumentWorkloadsMode=all. Once a workload has been successfully instrumented, there is no benefit in

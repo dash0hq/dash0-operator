@@ -66,6 +66,17 @@ var _ = Describe("the cluster instrumentation config", func() {
 				Should(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
 		})
 
+		It("should keep resolving auto to init container on GKE Autopilot when all kubelets are recent enough", func() {
+			config := newTestClusterInstrumentationConfig(
+				dash0v1alpha1.InstrumentationDeliveryAuto,
+				cluster.KubernetesVersion{Major: 1, Minor: 36},
+				startDetection("v1.36.0", "v1.37.1"),
+			)
+			config.IsGkeAutopilot = true
+			Consistently(config.ResolveInstrumentationDelivery).
+				Should(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
+		})
+
 		It("should resolve an explicitly requested image volume delivery immediately", func() {
 			config := newTestClusterInstrumentationConfig(
 				dash0v1alpha1.InstrumentationDeliveryImageVolume,
@@ -140,6 +151,19 @@ var _ = Describe("the cluster instrumentation config", func() {
 				dash0v1alpha1.InstrumentationDeliveryImageVolume,
 				cluster.ResolvedInstrumentationDeliveryImageVolume),
 		)
+
+		It("should not wait for the detection on GKE Autopilot", func() {
+			// The detection is never started, see above.
+			config := newTestClusterInstrumentationConfig(
+				dash0v1alpha1.InstrumentationDeliveryAuto,
+				cluster.KubernetesVersion{Major: 1, Minor: 36},
+				cluster.NewMinimumKubeletVersionDetector(),
+			)
+			config.IsGkeAutopilot = true
+
+			Expect(config.WaitForInstrumentationDeliveryAutoToBeResolved(context.Background(), time.Hour)).
+				To(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
+		})
 	})
 
 	Describe("the resources of the instrumentation init container", func() {

@@ -307,6 +307,7 @@ type ClusterInstrumentationConfig struct {
 	EnablePythonAutoInstrumentation bool
 	EnableRubyAutoInstrumentation   bool
 	IsOpenShift                     bool
+	IsGkeAutopilot                  bool
 
 	// TelemetryCollectionEnabledViaHelm is false if telemetry collection has been disabled via the Helm value
 	// operator.telemetryCollectionEnabled=false. This also disables workload instrumentation, that is,
@@ -379,13 +380,14 @@ func (c *ClusterInstrumentationConfig) SetKubernetesVersions(
 // mechanism changes later. It gives up waiting after the given timeout and then returns the mechanism that is effective
 // at that point.
 //
-// If the requested delivery is neither "auto" nor empty, the method will not wait.
+// If the requested delivery is neither "auto" nor empty, or on GKE Autopilot, the method will not wait.
 func (c *ClusterInstrumentationConfig) WaitForInstrumentationDeliveryAutoToBeResolved(
 	ctx context.Context,
 	timeout time.Duration,
 ) cluster.ResolvedInstrumentationDelivery {
 	requestedInstrumentationDelivery := c.requestedInstrumentationDelivery.Load()
-	if requestedInstrumentationDelivery != nil &&
+	if !c.IsGkeAutopilot &&
+		requestedInstrumentationDelivery != nil &&
 		cluster.RequestedInstrumentationDeliveryOrDefault(*requestedInstrumentationDelivery) ==
 			dash0v1alpha1.InstrumentationDeliveryAuto {
 		c.minimumKubeletVersionDetector.WaitForDetection(ctx, timeout)
@@ -428,7 +430,7 @@ func (c *ClusterInstrumentationConfig) InstrumentationInitContainerResources() c
 
 // ResolveInstrumentationDelivery resolves the stored requested instrumentation delivery setting to the effective
 // delivery mechanism depending on the current knowledge about the Kubernetes API server version and the minimum kubelet
-// version among all nodes of the cluster.
+// version among all nodes of the cluster. On GKE Autopilot, it always resolves to init-container.
 //
 // This is derived on demand, because the minimum kubelet version is detected asynchronously after the operator manager
 // has started. The mode "auto" resolves to init-container until all nodes have been inspected, and potentially to
@@ -446,6 +448,7 @@ func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
 	}
 	return cluster.ResolveInstrumentationDelivery(
 		*requestedInstrumentationDelivery,
+		c.IsGkeAutopilot,
 		c.kubernetesApiServerVersion,
 		c.minimumKubeletVersionDetector.Get(),
 		logger,
