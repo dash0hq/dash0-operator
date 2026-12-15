@@ -71,8 +71,10 @@ Allowed values for the instrumentation delivery setting:
    disabled by default in versions older than 1.35.
 - `init-container`: always use the init container approach, regardless of the Kubernetes version.
 
-GKE Autopilot does not allow image volumes. On GKE Autopilot (`operator.gke.autopilot.enabled=true`), the operator
-always uses the init container approach, and logs a warning if the instrumentation delivery is set to `image-volume`.
+GKE Autopilot allows image volumes from GKE version 1.37.2-gke.1042000 on. On GKE Autopilot
+(`operator.gke.autopilot.enabled=true`), `auto` uses image volumes only if the GKE version of the Kubernetes API server
+and of all nodes is 1.37.2-gke.1042000 or later. With `image-volume`, the operator logs a warning and falls back to the
+init container approach if it has detected an older GKE version for the API server or a node.
 
 Note: Changing the instrumentation delivery setting for an existing operator installation will not trigger a bulk
 re-instrumentation of all existing workloads, even for namespaces that are set to `instrumentWorkloadsMode=all`.

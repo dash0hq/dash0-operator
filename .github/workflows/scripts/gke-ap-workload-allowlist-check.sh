@@ -476,8 +476,8 @@ set +x
 log "the target-allocator is ready now"
 
 # The operator instruments workloads in the monitored namespace via its mutating webhook, and GKE Autopilot validates
-# the modified pod spec (it rejects volumes of type image, for example). The pod might need a new node, and pulling an
-# image has taken almost two minutes on a GKE Autopilot node before, hence the timeout.
+# the modified pod spec (before GKE version 1.37.2-gke.1042000, it rejects volumes of type image). The pod might need a
+# new node, and pulling an image has taken almost two minutes on a GKE Autopilot node before, hence the timeout.
 log "deploying podinfo to the monitored namespace to check that GKE Autopilot admits an instrumented workload"
 helm install --namespace "$monitored_namespace" --wait --timeout 300s podinfo podinfo/podinfo
 instrumentation_volume=$(kubectl get pods \

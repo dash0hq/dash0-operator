@@ -52,8 +52,8 @@ Not all restrictions can be lifted via workload allowlist, the following feature
   The workload allowlists only accept the default image repositories.
   GKE Autopilot rejects workloads that need an allowlist if they use an image from any other repository.
 - pulling images from a registry mirror via `global.image.registry` (see [Using a Container Image Registry Mirror](advanced-configuration.md#using-a-container-image-registry-mirror))
-- image volumes for the auto-instrumentation files (see [Using Image Volumes for Auto-Instrumentation Files](auto-instrumentation.md#using-image-volumes-for-auto-instrumentation-files)).
-  GKE Autopilot does not allow image volumes, so the operator always uses the init container approach instead.
+- image volumes for the auto-instrumentation files on GKE versions older than 1.37.2-gke.1042000 (see [Using Image Volumes for Auto-Instrumentation Files](auto-instrumentation.md#using-image-volumes-for-auto-instrumentation-files)).
+  GKE Autopilot allows image volumes only from GKE version 1.37.2-gke.1042000 on, the operator uses the init container approach on older versions.
 
 GKE Autopilot [adjusts](https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-resource-requests) the resource requests and limits of all workloads, including the OpenTelemetry collectors and the other workloads managed by the operator.
 The adjustment is recorded in the `autopilot.gke.io/resource-adjustment` annotation of the workload.

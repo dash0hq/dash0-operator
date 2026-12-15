@@ -1995,7 +1995,7 @@ func (m *ResourceModifier) checkEphemeralStorageLimit(podSpec *corev1.PodSpec) *
 			result := NewNotModifiedEphemeralStorageLimitTooLowResult(
 				container.Name,
 				limit.String(),
-				!m.clusterInstrumentationConfig.IsGkeAutopilot,
+				m.clusterInstrumentationConfig.ImageVolumeDeliveryIsPossible(),
 			)
 			m.logger.WithValues("container", container.Name).
 				WarnTelemetryCollectionIssue(result.RenderReasonMessage(m.actor))

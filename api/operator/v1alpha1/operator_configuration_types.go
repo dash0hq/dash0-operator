@@ -309,13 +309,14 @@ type InstrumentationDelivery string
 const (
 	// InstrumentationDeliveryAuto lets the operator decide which delivery mechanism to use, based on the Kubernetes
 	// version. If the Kubernetes API server version and the kubelet version of every node are 1.36 or later, the
-	// operator uses image volumes; otherwise it falls back to the init container approach. On GKE Autopilot, which does
-	// not allow image volumes, the operator always uses the init container approach.
+	// operator uses image volumes; otherwise it falls back to the init container approach. On GKE Autopilot, the
+	// GKE version of the Kubernetes API server and of every node also needs to be 1.37.2-gke.1042000 or later.
 	InstrumentationDeliveryAuto InstrumentationDelivery = "auto"
 
 	// InstrumentationDeliveryImageVolume forces the operator to use the image volume delivery mechanisms on Kubernetes
 	// versions 1.31 - 1.35. The setting is ignored if the Kubernetes API server version or the kubelet version of any
-	// node is older than 1.31, and on GKE Autopilot.
+	// node is older than 1.31, and on GKE Autopilot if the GKE version of the Kubernetes API server or of any node is
+	// older than 1.37.2-gke.1042000.
 	InstrumentationDeliveryImageVolume InstrumentationDelivery = "image-volume"
 
 	// InstrumentationDeliveryInitContainer forces the operator to use the init container plus emptyDir volume delivery

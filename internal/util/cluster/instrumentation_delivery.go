@@ -23,14 +23,15 @@ const (
 //
 // Image volumes need support from the kubelet, so the decision depends on the minimum kubelet version among the
 // cluster's nodes (see MinimumKubeletVersionDetector) as well as on the Kubernetes API server version. GKE Autopilot
-// rejects pods with image volumes regardless of the Kubernetes version, so on GKE Autopilot the function always returns
-// init container.
+// only allows image volumes from GKE version 1.37.2-gke.1042000 on. On GKE Autopilot, the function applies that GKE
+// version as the minimum version, to the Kubernetes API server and to the kubelets.
 //
-// If delivery is "image-volume", the function honors the explicit choice unless the cluster is a GKE Autopilot cluster
-// or one of the two versions is known to be older than 1.31; in that case it logs a warning and returns init container.
-// For "auto" (and for an empty value, see RequestedInstrumentationDeliveryOrDefault), the function returns image volume
-// only if both the Kubernetes API server version and the minimum kubelet version are known to be at least 1.36; in
-// particular it returns init container while the minimum kubelet version detection is still running.
+// If delivery is "image-volume", the function honors the explicit choice unless one of the two versions is known to be
+// older than 1.31, or older than the minimum GKE version on GKE Autopilot; in that case it logs a warning and returns
+// init container. For "auto" (and for an empty value, see RequestedInstrumentationDeliveryOrDefault), the function
+// returns image volume only if both the Kubernetes API server version and the minimum kubelet version are known to be
+// at least 1.36, or at least the minimum GKE version on GKE Autopilot; in particular it returns init container while
+// the minimum kubelet version detection is still running.
 func ResolveInstrumentationDelivery(
 	delivery dash0v1alpha1.InstrumentationDelivery,
 	isGkeAutopilot bool,
@@ -41,17 +42,30 @@ func ResolveInstrumentationDelivery(
 	switch RequestedInstrumentationDeliveryOrDefault(delivery) {
 
 	case dash0v1alpha1.InstrumentationDeliveryImageVolume:
-		if isGkeAutopilot {
+		// Versions that have not been detected (yet) do not veto the explicit choice, only versions that are known to
+		// be too old do.
+		if isGkeAutopilot && isKnownToBeBelowGkeAutopilotImageVolumeMinimum(apiServerVersionInfo) {
 			logger.WarnTelemetryCollectionIssue(fmt.Sprintf(
-				"spec.instrumentWorkloads.instrumentationDelivery is set to %q, but GKE Autopilot does not allow image "+
-					"volumes. The setting will be ignored, the operator will use the init container approach for "+
-					"instrumenting workloads.",
+				"spec.instrumentWorkloads.instrumentationDelivery is set to %q, but the GKE version of the Kubernetes API "+
+					"server is %s, and GKE Autopilot allows image volumes only from GKE version %s on. The setting will be "+
+					"ignored, the operator will use the init container approach for instrumenting workloads.",
 				ResolvedInstrumentationDeliveryImageVolume,
+				*apiServerVersionInfo.GkeVersion,
+				imageVolumesGkeAutopilotMinimumVersion,
 			))
 			return ResolvedInstrumentationDeliveryInitContainer
 		}
-		// Versions that have not been detected (yet) do not veto the explicit choice, only versions that are known to
-		// be too old do.
+		if isGkeAutopilot && isKnownToBeBelowGkeAutopilotImageVolumeMinimum(minimumKubeletVersionInfo) {
+			logger.WarnTelemetryCollectionIssue(fmt.Sprintf(
+				"spec.instrumentWorkloads.instrumentationDelivery is set to %q, but the cluster has nodes with GKE version "+
+					"%s, and GKE Autopilot allows image volumes only from GKE version %s on. The setting will be ignored, "+
+					"the operator will use the init container approach for instrumenting workloads.",
+				ResolvedInstrumentationDeliveryImageVolume,
+				*minimumKubeletVersionInfo.GkeVersion,
+				imageVolumesGkeAutopilotMinimumVersion,
+			))
+			return ResolvedInstrumentationDeliveryInitContainer
+		}
 		if apiServerVersionInfo.Detected &&
 			!apiServerVersionInfo.IsAtLeast(imageVolumesHardMinimumVersion) {
 			logger.WarnTelemetryCollectionIssue(fmt.Sprintf(
@@ -75,11 +89,6 @@ func ResolveInstrumentationDelivery(
 		return ResolvedInstrumentationDeliveryImageVolume
 
 	case dash0v1alpha1.InstrumentationDeliveryAuto:
-		if isGkeAutopilot {
-			logger.Debug("spec.instrumentWorkloads.instrumentationDelivery is set to \"auto\", and GKE Autopilot does " +
-				"not allow image volumes. Using the init container approach for instrumenting workloads.")
-			return ResolvedInstrumentationDeliveryInitContainer
-		}
 		if !apiServerVersionInfo.Detected {
 			// no K8s version detected, and no explicit delivery mechanism requested, fall back to init container
 			logger.WarnTelemetryCollectionIssue(
@@ -95,6 +104,17 @@ func ResolveInstrumentationDelivery(
 			logger.Debug("spec.instrumentWorkloads.instrumentationDelivery is set to \"auto\", but the minimum " +
 				"kubelet version among the cluster's nodes is not known (yet). Using the init container approach " +
 				"for instrumenting workloads until all nodes have been inspected for their kubelet version.")
+			return ResolvedInstrumentationDeliveryInitContainer
+		}
+		if isGkeAutopilot {
+			if isKnownToBeAtLeastGkeAutopilotImageVolumeMinimum(apiServerVersionInfo) &&
+				isKnownToBeAtLeastGkeAutopilotImageVolumeMinimum(minimumKubeletVersionInfo) {
+				return ResolvedInstrumentationDeliveryImageVolume
+			}
+			logger.Debug(fmt.Sprintf("spec.instrumentWorkloads.instrumentationDelivery is set to \"auto\", and GKE "+
+				"Autopilot allows image volumes only from GKE version %s on. The GKE version of the Kubernetes API server "+
+				"or of at least one node is older or not known. Using the init container approach for instrumenting "+
+				"workloads.", imageVolumesGkeAutopilotMinimumVersion))
 			return ResolvedInstrumentationDeliveryInitContainer
 		}
 		if apiServerVersionInfo.IsAtLeast(imageVolumesAutoMinimumVersion) &&
@@ -116,6 +136,18 @@ func ResolveInstrumentationDelivery(
 		))
 		return ResolvedInstrumentationDeliveryInitContainer
 	}
+}
+
+// isKnownToBeBelowGkeAutopilotImageVolumeMinimum reports whether the GKE version of the given version info is known and
+// older than the first GKE version in which GKE Autopilot allows image volumes.
+func isKnownToBeBelowGkeAutopilotImageVolumeMinimum(versionInfo KubernetesVersionInfo) bool {
+	return versionInfo.GkeVersion != nil && !versionInfo.GkeVersion.IsAtLeast(imageVolumesGkeAutopilotMinimumVersion)
+}
+
+// isKnownToBeAtLeastGkeAutopilotImageVolumeMinimum reports whether the GKE version of the given version info is known
+// and at least the first GKE version in which GKE Autopilot allows image volumes.
+func isKnownToBeAtLeastGkeAutopilotImageVolumeMinimum(versionInfo KubernetesVersionInfo) bool {
+	return versionInfo.GkeVersion != nil && versionInfo.GkeVersion.IsAtLeast(imageVolumesGkeAutopilotMinimumVersion)
 }
 
 // RequestedInstrumentationDeliveryOrDefault returns the given requested instrumentation delivery, or "auto" if it is

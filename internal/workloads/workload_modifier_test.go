@@ -593,7 +593,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			VerifyUnmodifiedDeployment(workload)
 		})
 
-		It("should not suggest image volume delivery on GKE Autopilot when a container's ephemeral-storage limit is below the threshold", func() {
+		It("should not suggest image volume delivery on GKE Autopilot below the minimum GKE version when a container's ephemeral-storage limit is below the threshold", func() {
 			gkeAutopilotConfig := util.NewClusterInstrumentationConfig(
 				TestImages,
 				PossibleCollectorUrlsTest,
@@ -608,6 +608,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				true,
 			)
 			gkeAutopilotConfig.IsGkeAutopilot = true
+			gkeAutopilotConfig.SetKubernetesVersions(
+				cluster.KubernetesVersionInfo{
+					Version:    cluster.KubernetesVersion{Major: 1, Minor: 36},
+					Detected:   true,
+					GkeVersion: &cluster.GkeVersion{Major: 1, Minor: 36, Patch: 6, Build: 1000},
+				},
+				cluster.NewMinimumKubeletVersionDetector(),
+			)
 			modifier := NewResourceModifier(gkeAutopilotConfig, DefaultNamespaceInstrumentationConfig, testActor, logger)
 			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
 			workload.Spec.Template.Spec.Containers[0].Resources.Limits = corev1.ResourceList{

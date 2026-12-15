@@ -380,14 +380,13 @@ func (c *ClusterInstrumentationConfig) SetKubernetesVersions(
 // mechanism changes later. It gives up waiting after the given timeout and then returns the mechanism that is effective
 // at that point.
 //
-// If the requested delivery is neither "auto" nor empty, or on GKE Autopilot, the method will not wait.
+// If the requested delivery is neither "auto" nor empty, the method will not wait.
 func (c *ClusterInstrumentationConfig) WaitForInstrumentationDeliveryAutoToBeResolved(
 	ctx context.Context,
 	timeout time.Duration,
 ) cluster.ResolvedInstrumentationDelivery {
 	requestedInstrumentationDelivery := c.requestedInstrumentationDelivery.Load()
-	if !c.IsGkeAutopilot &&
-		requestedInstrumentationDelivery != nil &&
+	if requestedInstrumentationDelivery != nil &&
 		cluster.RequestedInstrumentationDeliveryOrDefault(*requestedInstrumentationDelivery) ==
 			dash0v1alpha1.InstrumentationDeliveryAuto {
 		c.minimumKubeletVersionDetector.WaitForDetection(ctx, timeout)
@@ -430,13 +429,25 @@ func (c *ClusterInstrumentationConfig) InstrumentationInitContainerResources() c
 
 // ResolveInstrumentationDelivery resolves the stored requested instrumentation delivery setting to the effective
 // delivery mechanism depending on the current knowledge about the Kubernetes API server version and the minimum kubelet
-// version among all nodes of the cluster. On GKE Autopilot, it always resolves to init-container.
+// version among all nodes of the cluster, and on whether the cluster is a GKE Autopilot cluster.
 //
 // This is derived on demand, because the minimum kubelet version is detected asynchronously after the operator manager
 // has started. The mode "auto" resolves to init-container until all nodes have been inspected, and potentially to
 // image-volumes afterwards (if all kubelets are recent enough).
 func (c *ClusterInstrumentationConfig) ResolveInstrumentationDelivery() cluster.ResolvedInstrumentationDelivery {
 	return c.resolveInstrumentationDelivery(logd.Discard())
+}
+
+// ImageVolumeDeliveryIsPossible reports whether the operator would use image volumes if the instrumentation delivery
+// was set to "image-volume", based on the current knowledge about the cluster.
+func (c *ClusterInstrumentationConfig) ImageVolumeDeliveryIsPossible() bool {
+	return cluster.ResolveInstrumentationDelivery(
+		dash0v1alpha1.InstrumentationDeliveryImageVolume,
+		c.IsGkeAutopilot,
+		c.kubernetesApiServerVersion,
+		c.minimumKubeletVersionDetector.Get(),
+		logd.Discard(),
+	) == cluster.ResolvedInstrumentationDeliveryImageVolume
 }
 
 func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
