@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -236,10 +237,8 @@ func (a Agent0Connector) IsEnabled(enabledViaHelm bool) bool {
 // outbound to Dash0 and executes synthetic checks. A cluster can shard checks across multiple Dash0 private
 // locations by configuring multiple Instances, each running as its own Kubernetes Deployment.
 type SyntheticsWorker struct {
-	// An opt-out switch for the synthetics-worker feature. This setting is optional. Setting it to `false` prevents
-	// the operator from deploying any synthetics-worker instance, even when the synthetics-worker is enabled via the
-	// Helm chart. It is a validation error to set it to `true` when the synthetics-worker is disabled via the Helm
-	// chart.
+	// An opt-out switch: `false` prevents the operator from deploying any synthetics-worker instance, even when the
+	// synthetics-worker is enabled via the Helm chart. `true` is rejected when it is disabled via the Helm chart.
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
@@ -255,8 +254,8 @@ type SyntheticsWorker struct {
 
 // SyntheticsWorkerInstance describes a single synthetics-worker Deployment, pinned to one Dash0 private location.
 type SyntheticsWorkerInstance struct {
-	// The identifier of the private location that this instance executes checks for. It must be unique within
-	// spec.syntheticsWorker.instances, and is used to derive the names of this instance's Kubernetes resources.
+	// The private location this instance executes checks for. Unique within spec.syntheticsWorker.instances, and part of
+	// the names of this instance's Kubernetes resources.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -275,22 +274,61 @@ type SyntheticsWorkerInstance struct {
 	// +kubebuilder:validation:Minimum=0
 	Replicas *int32 `json:"replicas,omitempty"`
 
-	// Resources describes the compute resource requirements for this instance's container. This setting is optional.
+	// The compute resource requirements of this instance's container.
 	//
 	// +kubebuilder:validation:Optional
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
-	// NodeAffinity constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's
-	// worker to nodes in a particular region or zone. This setting is optional.
+	// Constrains which nodes this instance's pods can be scheduled on, e.g. nodes in one region.
 	//
 	// +kubebuilder:validation:Optional
 	NodeAffinity *corev1.NodeAffinity `json:"nodeAffinity,omitempty"`
 
-	// Tolerations allow this instance's pods to be scheduled on nodes with matching taints. This setting is optional.
+	// Allow this instance's pods to be scheduled on nodes with matching taints.
 	//
 	// +kubebuilder:validation:Optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+
+	// Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
+	//
+	// +kubebuilder:validation:Optional
+	BrowserChecks *SyntheticsWorkerBrowserChecks `json:"browserChecks,omitempty"`
 }
+
+// SyntheticsWorkerBrowserChecks configures the browser checks of one synthetics-worker instance. An instance with
+// browser checks gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
+// concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm.
+type SyntheticsWorkerBrowserChecks struct {
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=false
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Concurrent browser checks per pod. Defaults to 2.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=2
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=63
+	Slots *int32 `json:"slots,omitempty"`
+}
+
+// RunsBrowserChecks reports whether the instance runs browser checks.
+func (i SyntheticsWorkerInstance) RunsBrowserChecks() bool {
+	return i.BrowserChecks != nil && pointers.ReadBoolPointerWithDefault(i.BrowserChecks.Enabled, false)
+}
+
+// BrowserSlots returns how many browser checks one pod of the instance runs at the same time. The value is only
+// meaningful when RunsBrowserChecks is true.
+func (i SyntheticsWorkerInstance) BrowserSlots() int32 {
+	if i.BrowserChecks == nil {
+		return defaultBrowserSlots
+	}
+	return ptr.Deref(i.BrowserChecks.Slots, defaultBrowserSlots)
+}
+
+// defaultBrowserSlots matches the kubebuilder default of SyntheticsWorkerBrowserChecks.Slots, and the default of the
+// synthetics-worker itself.
+const defaultBrowserSlots int32 = 2
 
 // IsEnabled reports whether the operator deploys the synthetics-worker. The parameter enabledViaHelm is the value of
 // the Helm value operator.syntheticsWorker.enabled, which the operator holds for the lifetime of the process. The

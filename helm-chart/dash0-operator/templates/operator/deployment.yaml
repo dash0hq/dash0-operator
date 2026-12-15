@@ -326,6 +326,10 @@ spec:
         - name: DASH0_SYNTHETICS_WORKER_PRIORITY_CLASS_NAME
           value: {{ .Values.operator.syntheticsWorker.priorityClassName | quote }}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.priorityClassName" */}}
+        {{- if .Values.operator.syntheticsWorker.browserChecks.enabled }}
+        - name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+          value: "true"
+        {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.browserChecks.enabled" */}}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.enabled" */}}
         {{- if .Values.operator.developmentMode }}
         - name: DASH0_DEVELOPMENT_MODE

@@ -3174,6 +3174,57 @@ spec:
 		})
 	}) // end of suite "with the synthetics-worker enabled and a manually managed operator configuration resource"
 
+	Context("with synthetics-worker browser checks enabled", Ordered, func() {
+		BeforeAll(func() {
+			By("installing the outbound-connector mock")
+			installOutboundConnectorMock()
+
+			By("deploying the Dash0 operator with synthetics-worker browser checks enabled")
+			deployOperatorWithoutAutoOperationConfiguration(
+				operatorNamespace,
+				operatorHelmChart,
+				operatorHelmChartUrl,
+				"",
+				&images,
+				map[string]string{
+					"operator.syntheticsWorker.enabled":               "true",
+					"operator.syntheticsWorker.serverAddress":         outboundConnectorMockGrpcEndpoint,
+					"operator.syntheticsWorker.insecure":              "true",
+					"operator.syntheticsWorker.browserChecks.enabled": "true",
+				},
+			)
+
+			By("deploying the Dash0 operator configuration resource with a browser checks instance")
+			deployDash0OperatorConfigurationResource(dash0OperatorConfigurationValues{
+				SelfMonitoringEnabled:        false,
+				Endpoint:                     defaultEndpoint,
+				Token:                        defaultToken,
+				ApiEndpoint:                  dash0ApiMockServiceBaseUrl,
+				ClusterName:                  e2eKubernetesContext,
+				TelemetryCollectionEnabled:   false,
+				SyntheticsWorkerLocationId:   syntheticsWorkerLocationId,
+				SyntheticsWorkerToken:        syntheticsWorkerToken,
+				SyntheticsWorkerBrowserSlots: 1,
+			}, operatorNamespace, operatorHelmChart)
+		})
+
+		AfterAll(func() {
+			undeployDash0OperatorConfigurationResource()
+			undeployOperator(operatorNamespace)
+			uninstallOutboundConnectorMock()
+		})
+
+		It("deploys a synthetics-worker that starts its browser host without privilege escalation, and still "+
+			"executes HTTP checks", func() {
+			waitForSyntheticsWorkerDeploymentToBecomeAvailable(syntheticsWorkerLocationId)
+			verifySyntheticsWorkerRunsWithBrowserCheckPrivileges(syntheticsWorkerLocationId)
+			verifySyntheticsWorkerBrowserHostIsUp(syntheticsWorkerLocationId)
+			workerId := verifySyntheticsWorkerIsConnectedToOutboundConnectorMock(
+				syntheticsWorkerLocationId, syntheticsWorkerToken, "")
+			verifySyntheticsWorkerExecutesHttpCheck(syntheticsWorkerLocationId, workerId)
+		})
+	}) // end of suite "with synthetics-worker browser checks enabled"
+
 	Context("with the agent0-connector, a custom cluster role and command allowlist", Ordered, func() {
 		var pseudoClusterUid string
 

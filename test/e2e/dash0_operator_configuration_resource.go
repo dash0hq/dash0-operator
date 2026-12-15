@@ -33,6 +33,7 @@ type dash0OperatorConfigurationValues struct {
 	AutoNamespaceMonitoringEnabled bool
 	SyntheticsWorkerLocationId     string
 	SyntheticsWorkerToken          string
+	SyntheticsWorkerBrowserSlots   int
 }
 
 const (
