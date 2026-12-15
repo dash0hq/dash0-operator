@@ -41,7 +41,7 @@ const (
 	defaultDataset = "default"
 
 	gkeAutopilotAllowlistLabelKey            = "cloud.google.com/matching-allowlist"
-	gkeAutopilotAllowlistLabelEdgeProxyValue = "dash0-edge-proxy-v1.0.5"
+	gkeAutopilotAllowlistLabelEdgeProxyValue = "dash0-edge-proxy-v1.0.6"
 )
 
 var (
@@ -400,7 +400,6 @@ func assembleEdgeProxyDeployment(
 			*selfMonitoring.directExport,
 			operatorVersion,
 			selfMonitoring.developmentMode,
-			isGkeAutopilot,
 			logger,
 		)
 	}
@@ -415,17 +414,9 @@ func enableDirectSelfMonitoring(
 	selfMonitoringConfiguration selfmonitoringapiaccess.SelfMonitoringConfiguration,
 	operatorVersion string,
 	developmentMode bool,
-	isGkeAutopilot bool,
 	logger logd.Logger,
 ) {
 	if !selfMonitoringConfiguration.SelfMonitoringEnabled {
-		return
-	}
-	if isGkeAutopilot {
-		// The GKE Autopilot workload allowlist of the Edge Proxy does not permit the SELF_MONITORING_AUTH_TOKEN
-		// environment variable of the direct export, so GKE Autopilot would reject the Edge Proxy pod.
-		logger.Info("Self-monitoring for the Edge Proxy is not supported on GKE Autopilot in SCE-only mode, the Edge " +
-			"Proxy will not send self-monitoring telemetry.")
 		return
 	}
 	if selfMonitoringConfiguration.Export.Dash0 == nil {
