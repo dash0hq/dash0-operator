@@ -304,6 +304,48 @@ var _ = Describe("The synthetics-worker resource manager", Ordered, func() {
 		})
 	})
 
+	Context("when an instance fails during the move to the shared service account", func() {
+		It("keeps the old service accounts until a pass in which every instance succeeds", func() {
+			legacyServiceAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+				Name:      testNamePrefix + "-synthetics-worker-location-b-sa",
+				Namespace: OperatorNamespace,
+				Labels:    labels("location-b"),
+			}}
+			Expect(k8sClient.Create(ctx, legacyServiceAccount)).To(Succeed())
+			resource := DefaultOperatorConfigurationResource()
+			resource.Spec.SyntheticsWorker = dash0v1alpha1.SyntheticsWorker{
+				Instances: []dash0v1alpha1.SyntheticsWorkerInstance{
+					{LocationID: "location-a", Authorization: &dash0common.Authorization{Token: &syntheticsWorkerAuthToken}},
+					{LocationID: "location-b", Authorization: &dash0common.Authorization{Token: &syntheticsWorkerAuthToken}},
+				},
+			}
+			failingManager := NewSyntheticsWorkerResourceManager(
+				&createErrInjectingClient{
+					Client:         k8sClient,
+					failCreateName: DeploymentName(testNamePrefix, "location-b"),
+				},
+				k8sClient.Scheme(),
+				OperatorManagerDeployment,
+				manager.syntheticsWorkerConfig,
+			)
+
+			_, err := failingManager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+
+			Expect(err).To(HaveOccurred())
+			VerifyResourceExists(ctx, k8sClient, OperatorNamespace, legacyServiceAccount.Name, &corev1.ServiceAccount{})
+
+			_, err = manager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(legacyServiceAccount), &corev1.ServiceAccount{})).
+				To(MatchError(ContainSubstring("not found")))
+
+			resource.Spec.SyntheticsWorker.Instances = nil
+			_, err = manager.CreateOrUpdateSyntheticsWorkerResources(ctx, resource, logger)
+			Expect(err).ToNot(HaveOccurred())
+		})
+	})
+
 	Context("when the Dash0OperatorConfiguration resource is missing", func() {
 		It("aborts and returns an error", func() {
 			results, err := manager.CreateOrUpdateSyntheticsWorkerResources(ctx, nil, logger)
