@@ -102,6 +102,7 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 
 	results := make([]InstanceResult, 0, len(instances))
 	var transientErrs []error
+	anyInstanceFailed := false
 	if len(instances) > 0 {
 		if err := m.createOrUpdateServiceAccount(ctx, operatorConfigurationResource, logger); err != nil {
 			for _, instance := range instances {
@@ -113,6 +114,7 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 	for _, instance := range instances {
 		result := m.createOrUpdateInstance(ctx, operatorConfigurationResource, instance, selfMonitoring, logger)
 		results = append(results, result)
+		anyInstanceFailed = anyInstanceFailed || result.Err != nil
 		// A non-blocking per-instance error is already reflected in its InstanceResult; every other one must reach the
 		// feature-wide error too, or the instance is silently never retried.
 		if result.Err != nil && !IsNonBlockingError(result.Err) {
@@ -120,7 +122,7 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 		}
 	}
 
-	if err := m.deleteOrphanedResources(ctx, instances, logger); err != nil {
+	if err := m.deleteOrphanedResources(ctx, instances, !anyInstanceFailed, logger); err != nil {
 		transientErrs = append(transientErrs, err)
 	}
 
@@ -302,10 +304,12 @@ func (m *SyntheticsWorkerResourceManager) updateResource(
 // deleteOrphanedResources removes any synthetics-worker Deployment that does not belong to one of the given
 // instances, and the shared ServiceAccount when there is no instance left. Instance names are user-chosen and dynamic,
 // so unlike the other resource managers' fixed-name cleanup, this lists the actually existing resources by their
-// shared feature label instead of reconstructing a fixed set of names.
+// shared feature label instead of reconstructing a fixed set of names. With deleteServiceAccounts false, it keeps every
+// ServiceAccount: a Deployment that failed to update can still reference its own, and new pods need it to be admitted.
 func (m *SyntheticsWorkerResourceManager) deleteOrphanedResources(
 	ctx context.Context,
 	instances []dash0v1alpha1.SyntheticsWorkerInstance,
+	deleteServiceAccounts bool,
 	logger logd.Logger,
 ) error {
 	desiredNames := make(map[string]struct{}, len(instances)+1)
@@ -315,16 +319,17 @@ func (m *SyntheticsWorkerResourceManager) deleteOrphanedResources(
 	for _, instance := range instances {
 		desiredNames[DeploymentName(m.syntheticsWorkerConfig.NamePrefix, instance.LocationID)] = struct{}{}
 	}
-	_, err := m.deleteOrphaned(ctx, desiredNames, logger)
+	_, err := m.deleteOrphaned(ctx, desiredNames, deleteServiceAccounts, logger)
 	return err
 }
 
 // deleteOrphaned deletes every Deployment and ServiceAccount carrying the synthetics-worker feature label whose name
-// is not in desiredNames. An empty desiredNames set deletes every synthetics-worker resource of both kinds, which is
-// how DeleteResources removes the whole feature.
+// is not in desiredNames, or only such Deployments when deleteServiceAccounts is false. An empty desiredNames set
+// deletes every synthetics-worker resource of both kinds, which is how DeleteResources removes the whole feature.
 func (m *SyntheticsWorkerResourceManager) deleteOrphaned(
 	ctx context.Context,
 	desiredNames map[string]struct{},
+	deleteServiceAccounts bool,
 	logger logd.Logger,
 ) (bool, error) {
 	var deploymentList appsv1.DeploymentList
@@ -337,13 +342,15 @@ func (m *SyntheticsWorkerResourceManager) deleteOrphaned(
 		return false, err
 	}
 	var serviceAccountList corev1.ServiceAccountList
-	if err := m.List(
-		ctx,
-		&serviceAccountList,
-		client.InNamespace(m.syntheticsWorkerConfig.OperatorNamespace),
-		client.MatchingLabels(FeatureLabelSelector()),
-	); err != nil {
-		return false, err
+	if deleteServiceAccounts {
+		if err := m.List(
+			ctx,
+			&serviceAccountList,
+			client.InNamespace(m.syntheticsWorkerConfig.OperatorNamespace),
+			client.MatchingLabels(FeatureLabelSelector()),
+		); err != nil {
+			return false, err
+		}
 	}
 
 	items := make([]client.Object, 0, len(deploymentList.Items)+len(serviceAccountList.Items))
@@ -433,5 +440,5 @@ func (m *SyntheticsWorkerResourceManager) DeleteResources(
 			"Deleting the synthetics-worker Kubernetes resources in the Dash0 operator namespace %s (if existing).",
 			m.syntheticsWorkerConfig.OperatorNamespace,
 		))
-	return m.deleteOrphaned(ctx, map[string]struct{}{}, logger)
+	return m.deleteOrphaned(ctx, map[string]struct{}{}, true, logger)
 }
