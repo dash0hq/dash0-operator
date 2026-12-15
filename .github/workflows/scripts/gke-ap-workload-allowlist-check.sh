@@ -475,6 +475,21 @@ set +x
 
 log "the target-allocator is ready now"
 
+# The operator instruments workloads in the monitored namespace via its mutating webhook, and GKE Autopilot validates
+# the modified pod spec (before GKE version 1.37.2-gke.1042000, it rejects volumes of type image). The pod might need a
+# new node, and pulling an image has taken almost two minutes on a GKE Autopilot node before, hence the timeout.
+log "deploying podinfo to the monitored namespace to check that GKE Autopilot admits an instrumented workload"
+helm install --namespace "$monitored_namespace" --wait --timeout 300s podinfo podinfo/podinfo
+instrumentation_volume=$(kubectl get pods \
+  --namespace "$monitored_namespace" \
+  --field-selector status.phase=Running \
+  -o jsonpath='{.items[*].spec.volumes[?(@.name=="dash0-instrumentation")].name}')
+if [[ -z "$instrumentation_volume" ]]; then
+  log "ERROR: the podinfo pod has no dash0-instrumentation volume, the operator has not instrumented it"
+  exit 1
+fi
+log "the operator has instrumented the podinfo pod, and GKE Autopilot has admitted it"
+
 log "waiting for the agent0-connector to be created"
 set -x
 kubectl wait \

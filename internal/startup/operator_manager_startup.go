@@ -2108,6 +2108,7 @@ func startDash0Controllers(
 		cliArgs.instrumentationEnabled,
 	)
 	clusterInstrumentationConfig.IsOpenShift = cliArgs.isOpenShift
+	clusterInstrumentationConfig.IsGkeAutopilot = cliArgs.isGkeAutopilot
 	if err = watchOperatorConfigurationInstrumentationSettings(
 		ctx, mgr, clusterInstrumentationConfig, extraConfigDefaults,
 	); err != nil {
