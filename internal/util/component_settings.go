@@ -154,6 +154,22 @@ func EffectiveInstrumentationInitContainerResources(
 	).ToResourceRequirements())
 }
 
+// MergeResourceRequirements merges settings into defaults per resource name, with the same rules as the resources in
+// spec.components (see mergeContainerResources): -1 removes a resource including its default.
+func MergeResourceRequirements(
+	defaults corev1.ResourceRequirements,
+	settings corev1.ResourceRequirements,
+) corev1.ResourceRequirements {
+	merged := mergeContainerResources(
+		ResourceRequirementsWithGoMemLimit{Limits: defaults.Limits, Requests: defaults.Requests},
+		dash0v1alpha1.ContainerResourcesWithGoMemLimit{
+			ContainerResources: dash0v1alpha1.ContainerResources{Limits: settings.Limits, Requests: settings.Requests},
+		},
+	).ToResourceRequirements()
+	merged.Claims = settings.Claims
+	return merged
+}
+
 // OperatorConfigurationComponentsOf returns spec.components of the resource, or nil if the resource is nil.
 func OperatorConfigurationComponentsOf(
 	resource *dash0v1alpha1.Dash0OperatorConfiguration,
