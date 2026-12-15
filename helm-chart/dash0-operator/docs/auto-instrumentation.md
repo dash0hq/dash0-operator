@@ -130,6 +130,8 @@ If the Dash0 Ruby distribution cannot be loaded at all, it deactivates itself sa
 
 Instrumentation for a library is installed when the application loads that library, so no particular load order is required: Rails applications, applications using Bundler, and plain Ruby scripts without a `Gemfile` are all instrumented.
 
+The Dash0 Ruby distribution samples all traces by default (`always_on`), including requests whose caller decided not to sample them. To restore parent-based sampling, which follows the sampling decision of the caller, set `OTEL_TRACES_SAMPLER=parentbased_always_on` on the container.
+
 Because the Dash0 Ruby distribution is loaded before the application's own libraries, its bundled `google-protobuf` takes precedence over the version the application declares. This only matters for applications that use protobuf themselves and depend on behavior that changed between the bundled version and their own. Set `DISALLOWED_LIB_PATH=google-protobuf` on the container to make the distribution defer to the application's copy instead; if that copy is outside the range the OTLP exporter supports, the distribution deactivates itself safely rather than break the application.
 
 ## Instrumenting Pods Instead of Workloads
