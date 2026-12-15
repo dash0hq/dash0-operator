@@ -12,6 +12,7 @@ In order to achieve that, the operator wires a set of custom Dash0 components in
 - the operation processor derives useful attributes and normalizes high-cardinality attributes
 - log enrichment applies centrally learned log patterns, setting the OTLP severity, a normalized message and the matched pattern on each log record (opt-in)
 - cardholder data redaction masks payment card numbers and removes card verification codes, track data and PIN blocks before telemetry leaves the cluster (opt-in)
+- load reporting tells an ORCA-aware load balancer in front of the SignalControl collector, such as Envoy, how busy each collector pod is, so it sends less telemetry to the busier ones (opt-in)
 
 Tail-sampling decisions that require cross-collector coordination are made by the Dash0 Decision Maker (SaaS-side).
 Sampling rules, spam filters, and signal-to-metrics rules are configured as Kubernetes custom resources and synced to the Dash0 backend.
@@ -220,6 +221,73 @@ spec:
   # ... other settings
 ```
 
+### Load reporting
+
+When your own load balancer sits in front of the SignalControl collector pods, it typically spreads OTLP/gRPC requests by count, and a request with five spans weighs as much as one with five thousand.
+Load reporting lets the collector report its actual load with [ORCA](https://github.com/cncf/xds/blob/main/xds/data/orca/v3/orca_load_report.proto) (Open Request Cost Aggregation), so a load balancer that reads ORCA reports, such as Envoy with the `client_side_weighted_round_robin` policy, sends less telemetry to the busier pods.
+The reported application utilization is the number of spans, metric data points and log records received per second divided by `targetItemsPerSecond`, or the heap usage relative to the memory limit, whichever is higher.
+Set `targetItemsPerSecond` to the rate one collector pod handles at its resource limits, not to its peak.
+
+The collector reports its load in the `endpoint-load-metrics-bin` trailer of every OTLP/gRPC response.
+With `outOfBand.enabled: true`, it additionally serves the out-of-band ORCA stream on port 4320, which pushes the load every second, also while a pod receives no requests.
+Envoy reads the out-of-band stream from version 1.39 on, with `enable_oob_load_report: true` and `oob_reporting_config.port_value: 4320`.
+
+Only senders that read ORCA reports benefit.
+The operator's own collectors send through the Kubernetes service and ignore the reports, so load reporting only makes sense with a load balancer of your own.
+
+Load reporting is off by default.
+To turn it on, set `spec.loadReporting` on the `Dash0SignalControl` resource:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0SignalControl
+metadata:
+  name: dash0-signal-control
+spec:
+  loadReporting:
+    enabled: true
+    targetItemsPerSecond: 20000
+    outOfBand:
+      enabled: true
+  # ... other settings
+```
+
+Envoy has to see every collector pod, so point it at a headless service of your own that selects the SignalControl collector pods; the operator's service has a virtual IP, behind which Envoy would see a single endpoint.
+A minimal Envoy cluster that uses the reports:
+
+```yaml
+clusters:
+  - name: signal-control-collector
+    type: STRICT_DNS
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options: {}
+    load_balancing_policy:
+      policies:
+        - typed_extension_config:
+            name: envoy.load_balancing_policies.client_side_weighted_round_robin
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.load_balancing_policies.client_side_weighted_round_robin.v3.ClientSideWeightedRoundRobin
+              enable_oob_load_report: true
+              oob_reporting_period: 1s
+              oob_reporting_config:
+                port_value: 4320
+              blackout_period: 1s
+              weight_update_period: 1s
+    load_assignment:
+      cluster_name: signal-control-collector
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    # a headless service of your own that selects the SignalControl collector pods
+                    address: my-signal-control-collector-headless.dash0-system.svc.cluster.local
+                    port_value: 4317
+```
+
 ### Zone-aware routing
 
 The hop from the per-node collector to the SignalControl collector carries the cluster's entire Dash0-bound telemetry volume, so on multi-zone clusters it is worth keeping inside the sending pod's availability zone.
@@ -332,6 +400,7 @@ Size `operator.collectors.signalControlCollectorReplicas` and `operator.collecto
 
 The collector closes OTLP/gRPC connections after five minutes, so gRPC clients spread across new replicas after scaling up.
 OTLP/HTTP connections are not recycled and can stay unevenly distributed, so OTLP/gRPC is preferable.
+When a load balancer of your own sits in front of the SignalControl collector, [load reporting](#load-reporting) lets it balance by the actual load of each pod.
 
 ### Switching an existing installation
 

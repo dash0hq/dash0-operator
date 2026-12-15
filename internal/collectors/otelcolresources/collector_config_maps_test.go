@@ -6891,6 +6891,54 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
+	Describe("Signal Control load reporting [SignalControl]", func() {
+		assembleWith := func(loadReporting bool, outOfBand bool) map[string]any {
+			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         cmTestSingleDefaultOtlpExporter(),
+				SignalControl: SignalControlConfig{
+					Enabled:                           true,
+					LoadReportingEnabled:              loadReporting,
+					LoadReportingTargetItemsPerSecond: 20000,
+					LoadReportingOutOfBandEnabled:     outOfBand,
+					Endpoint:                          "decision-maker.example.com:443",
+					ApiEndpoint:                       "https://control-plane-api.dash0.com",
+					Dataset:                           "default",
+				},
+				KubernetesInfrastructureMetricsCollectionEnabled: true,
+			}, monitoredNamespaces, false)
+			Expect(err).ToNot(HaveOccurred())
+			return parseConfigMapContent(configMap)
+		}
+
+		It("does not report load by default [SignalControl]", func() {
+			collectorConfig := assembleWith(false, false)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension"})).To(BeNil())
+			Expect(ReadFromMap(collectorConfig, []string{"service", "extensions"})).ToNot(ContainElement("dash0orcaextension"))
+			Expect(ReadFromMap(collectorConfig, []string{"receivers", "otlp", "protocols", "grpc", "middlewares"})).To(BeNil())
+		})
+
+		It("reports load on the OTLP gRPC receiver [SignalControl]", func() {
+			collectorConfig := assembleWith(true, false)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension"})).To(Equal(map[string]any{
+				"target_items_per_second": 20000,
+			}))
+			Expect(ReadFromMap(collectorConfig, []string{"service", "extensions"})).To(ContainElement("dash0orcaextension"))
+			Expect(ReadFromMap(collectorConfig, []string{"receivers", "otlp", "protocols", "grpc", "middlewares"})).
+				To(Equal([]any{map[string]any{"id": "dash0orcaextension"}}))
+		})
+
+		It("serves the out-of-band stream on port 4320 [SignalControl]", func() {
+			collectorConfig := assembleWith(true, true)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension", "out_of_band", "endpoint"})).
+				To(Equal("${env:K8S_POD_IP}:4320"))
+		})
+	})
+
 	Describe("Signal Control cardholder data redaction [SignalControl]", func() {
 		redactionSC := func() SignalControlConfig {
 			return SignalControlConfig{

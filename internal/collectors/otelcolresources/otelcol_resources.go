@@ -1129,6 +1129,19 @@ func signalControlConfigFromResource(
 	cardholderDataRedactionEnabled :=
 		pointers.ReadBoolPointerWithDefault(resource.Spec.Redaction.CardholderData.Enabled, false)
 
+	loadReportingEnabled := pointers.ReadBoolPointerWithDefault(resource.Spec.LoadReporting.Enabled, false)
+	var loadReportingTargetItemsPerSecond int32
+	if resource.Spec.LoadReporting.TargetItemsPerSecond != nil {
+		loadReportingTargetItemsPerSecond = *resource.Spec.LoadReporting.TargetItemsPerSecond
+	}
+	if loadReportingEnabled && loadReportingTargetItemsPerSecond <= 0 {
+		logger.Info("Load reporting is enabled in the Signal Control resource but targetItemsPerSecond is not set, " +
+			"so the Signal Control collector does not report its load.")
+		loadReportingEnabled = false
+	}
+	loadReportingOutOfBandEnabled :=
+		pointers.ReadBoolPointerWithDefault(resource.Spec.LoadReporting.OutOfBand.Enabled, false)
+
 	operationPreferSpanName := pointers.ReadBoolPointerWithDefault(resource.Spec.OperationProcessor.PreferSpanName, false)
 	var operationCardinalityRules []SignalControlCardinalityRule
 	for _, rule := range resource.Spec.OperationProcessor.CardinalityRules {
@@ -1204,6 +1217,9 @@ func signalControlConfigFromResource(
 		LogParserCacheExpiration:           logParserCacheExpiration,
 		LogGroupingCacheExpiration:         logGroupingCacheExpiration,
 		CardholderDataRedactionEnabled:     cardholderDataRedactionEnabled,
+		LoadReportingEnabled:               loadReportingEnabled,
+		LoadReportingTargetItemsPerSecond:  loadReportingTargetItemsPerSecond,
+		LoadReportingOutOfBandEnabled:      loadReportingOutOfBandEnabled,
 		OperationPreferSpanName:            operationPreferSpanName,
 		OperationCardinalityRules:          operationCardinalityRules,
 		Endpoint:                           endpoint,
