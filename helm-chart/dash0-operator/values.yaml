@@ -2193,6 +2193,6 @@ operator:
       # instance gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
       # concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm. With
       # operator.openShift.enabled=true, the chart creates a SecurityContextConstraints resource that allows exactly
-      # these capabilities. Browser checks are not supported on GKE Autopilot; the Helm installation fails if both are
-      # enabled.
+      # these capabilities. With operator.gke.autopilot.enabled=true, the workload allowlist of the synthetics-worker
+      # allows them.
       enabled: false

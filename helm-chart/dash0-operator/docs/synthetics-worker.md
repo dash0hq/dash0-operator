@@ -135,8 +135,9 @@ to the shared ServiceAccount only. The operator pins pods with browser checks to
 `openshift.io/required-scc` annotation. OpenShift may admit HTTP-only instances with this SCC as well, since they
 share the ServiceAccount; they request no capabilities and run with none.
 
-Browser checks are not supported on GKE Autopilot. The Helm installation fails if
-`operator.syntheticsWorker.browserChecks.enabled` and `operator.gke.autopilot.enabled` are both `true`.
+On GKE Autopilot (`operator.gke.autopilot.enabled=true`), the workload allowlist of the synthetics-worker allows the
+three capabilities and the two volumes above. GKE Autopilot raises the memory request and limit to its minimum ratio of
+memory to CPU, for example from 2.5 GiB to 3.1 GiB for the default of 2 slots.
 
 ## Opting Out
 
@@ -158,7 +159,6 @@ per `locationId`.
 
 ## Limitations
 
-- **No browser checks on GKE Autopilot**, see [Browser Checks](#browser-checks).
 - **Fixed image repository on GKE Autopilot.** The GKE Autopilot workload allowlist only accepts the default image
   repository `ghcr.io/dash0hq/dash0-synthetics-worker`, so only the tag or digest of `operator.syntheticsWorkerImage`
   can be changed there.
