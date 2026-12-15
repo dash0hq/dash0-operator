@@ -452,6 +452,13 @@ data:
     {{- if not .Values.operator.syntheticsWorker.instances }}
     {{- fail "Error: operator.syntheticsWorker.enabled is set to true and the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty), but operator.syntheticsWorker.instances is empty. Please configure at least one instance (locationId and authorization) in operator.syntheticsWorker.instances." -}}
     {{- end }}
+    {{- if not .Values.operator.syntheticsWorker.browserChecks.enabled }}
+    {{- range .Values.operator.syntheticsWorker.instances }}
+    {{- if and .browserChecks .browserChecks.enabled }}
+    {{- fail (printf "Error: operator.syntheticsWorker.instances[].browserChecks.enabled is set to true for the instance with locationId %s, but operator.syntheticsWorker.browserChecks.enabled is false. Please set operator.syntheticsWorker.browserChecks.enabled=true, or remove browserChecks.enabled from the instance." (toString .locationId)) -}}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     syntheticsWorkerInstances:
       {{- toYaml .Values.operator.syntheticsWorker.instances | nindent 6 }}
     {{- else if .Values.operator.syntheticsWorker.instances }}
