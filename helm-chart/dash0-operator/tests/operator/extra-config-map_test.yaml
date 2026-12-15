@@ -2578,6 +2578,52 @@ tests:
                 locationId: install-local
                 replicas: 2
 
+  - it: should fail if an instance enables browser checks while they are disabled chart-wide
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          token: token
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          browserChecks:
+            enabled: false
+          instances:
+            - locationId: install-local
+              authorization:
+                token: token
+              browserChecks:
+                enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.instances[].browserChecks.enabled is set to true for the instance with locationId install-local, but operator.syntheticsWorker.browserChecks.enabled is false. Please set operator.syntheticsWorker.browserChecks.enabled=true, or remove browserChecks.enabled from the instance."
+
+  - it: should render an instance with browser checks if they are enabled chart-wide
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          token: token
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          browserChecks:
+            enabled: true
+          instances:
+            - locationId: install-local
+              authorization:
+                token: token
+              browserChecks:
+                enabled: true
+    asserts:
+      - notFailedTemplate: {}
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: "browserChecks:\\n\\s+enabled: true"
+
   - it: should not render the synthetics-worker instances if the synthetics-worker is disabled
     set:
       operator:
