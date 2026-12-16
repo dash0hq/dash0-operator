@@ -732,7 +732,8 @@ The monitoring template must not turn on settings that collect telemetry while t
 The Helm chart refuses to render such a monitoring template, and the operator rejects an operator configuration resource that sets one of them.
 If an operator configuration resource has been stored with such a setting while telemetry collection was enabled, and telemetry collection is disabled later, the operator issues a warning and turns the setting off in the Dash0Monitoring resources it creates from the template.
 
-The operator does not store default values in the monitoring template, it applies them whenever it creates or updates Dash0Monitoring resources from the template.
+The defaults of `instrumentWorkloads.mode`, `logCollection.enabled`, `eventCollection.enabled` and `prometheusScraping.enabled` depend on whether telemetry collection and workload instrumentation are enabled.
+The operator does not store these defaults in the monitoring template, it applies them whenever it creates or updates Dash0Monitoring resources from the template.
 Settings that are not specified in the monitoring template therefore follow telemetry collection being disabled or enabled again, without changing the monitoring template.
 Settings that are specified explicitly are kept; for example, a monitoring template with `logCollection.enabled=false` does not collect logs after telemetry collection has been enabled again.
 

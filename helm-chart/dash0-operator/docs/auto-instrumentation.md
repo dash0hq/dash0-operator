@@ -402,8 +402,10 @@ Dash0 monitoring resources that have received `spec.instrumentWorkloads.mode: no
 mode, although it has not been set explicitly.
 To instrument the workloads in these namespaces again, set `spec.instrumentWorkloads.mode` explicitly in these
 resources, for example to `all`, which is the default value when workload instrumentation is enabled.
-Monitoring templates are not affected: the operator does not store default values in a monitoring template, it applies
-them whenever it creates or updates Dash0 monitoring resources from the template.
+Monitoring templates are not affected: the operator does not store the default value of `spec.instrumentWorkloads.mode`
+(nor any other default that depends on whether telemetry collection or workload instrumentation is enabled) in a
+monitoring template, it applies these defaults whenever it creates or updates Dash0 monitoring resources from the
+template.
 Automatically monitored namespaces get the default mode `created-and-updated` again, unless the monitoring template sets
 a mode explicitly.
 Monitoring templates which have been stored by earlier operator versions can still contain

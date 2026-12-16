@@ -912,11 +912,13 @@ func indicatesUninstallation(preDeleteHookJob *batchv1.Job, operatorCreatedAt ti
 // effectiveMonitoringTemplate returns a copy of the monitoring template of the given operator configuration resource
 // spec, which must not be nil, with the defaults filled in for unset fields, with all settings that collect telemetry
 // turned off if telemetry collection is disabled, and with instrumentWorkloads.mode=none if workload instrumentation is
-// disabled. The defaults depend on whether telemetry collection and workload instrumentation are currently enabled,
-// which is why the stored monitoring template only holds the values that have been set explicitly. A manually managed
-// operator configuration resource can still have a monitoring template with settings that collect telemetry, stored
-// while telemetry collection or instrumentation was enabled; the monitoring validation webhook would reject monitoring
-// resources created from it.
+// disabled. The defaults of instrumentWorkloads.mode, logCollection.enabled, eventCollection.enabled and
+// prometheusScraping.enabled depend on whether telemetry collection and workload instrumentation are currently enabled,
+// which is why they are not stored in the monitoring template. Static defaults from the CRD schema (like
+// synchronizePersesDashboards) are persisted by the API server and can be present in the stored template. A manually
+// managed operator configuration resource can still have a monitoring template with settings that collect telemetry,
+// stored while telemetry collection or instrumentation was enabled; the monitoring validation webhook would reject
+// monitoring resources created from it.
 func (w *NamespaceWatcher) effectiveMonitoringTemplate(
 	operatorConfigurationSpec *dash0v1alpha1.Dash0OperatorConfigurationSpec,
 ) dash0v1alpha1.MonitoringTemplate {
