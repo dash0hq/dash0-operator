@@ -131,7 +131,7 @@ if git diff --quiet -- "$values_file" "$test_file"; then
 fi
 
 echo "There are changes, creating a pull request."
-commit_message="chore(deps): update Signal Control and Edge Proxy images"
+commit_message="chore(deps): update SignalControl and Edge Proxy images"
 if [[ ${#changes[@]} -gt 0 ]]; then
   pr_body="Updates the following image tags in ${values_file}:"
   for change in "${changes[@]}"; do

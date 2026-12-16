@@ -289,7 +289,7 @@ All processing that the per-node collector and the cluster metrics collector add
 - log collection (including the logs of the operator's own pods), Kubernetes event collection, Prometheus scraping and infrastructure metrics (kubelet stats, cluster metrics)
 - automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`)
 
-As with `operator.telemetryCollectionEnabled=false` without Signal Control, most settings of the `Dash0OperatorConfiguration` and `Dash0Monitoring` resources that enable these features are rejected.
+As with `operator.telemetryCollectionEnabled=false` without SignalControl, most settings of the `Dash0OperatorConfiguration` and `Dash0Monitoring` resources that enable these features are rejected.
 The others have no effect.
 
 The Edge Proxy sends its self-monitoring telemetry directly to the export of the operator configuration, unless that export is not a Dash0 export.

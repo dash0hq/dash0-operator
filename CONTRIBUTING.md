@@ -190,15 +190,15 @@ Moving beyond the quickstart instructions, here are more details on the test scr
 * `test-resources/bin/test-scenario-02-operator-cr-aum.sh`: Deploys the operator to `operator-namespace`, then the
   Dash0 monitoring resource to namespace `test-namespace`, and finally an application under monitoring to the namespace
   `test-namespace`. This is a test scenario for instrumenting _new_ workloads at deploy time via the admission webhook.
-* `test-resources/bin/test-scenario-10-signal-control.sh`: Deploys the operator with Signal Control
-  (`FEATURE_SIGNAL_CONTROL_ENABLED=true`) and the Signal Control resource
+* `test-resources/bin/test-scenario-10-signal-control.sh`: Deploys the operator with SignalControl
+  (`FEATURE_SIGNAL_CONTROL_ENABLED=true`) and the SignalControl resource
   `test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml`. Use `DEPLOY_SAMPLING_RULE` to also
   deploy one of the example sampling rules.
-* `test-resources/bin/test-scenario-12-component-settings.sh`: Deploys the operator with Signal Control and the
+* `test-resources/bin/test-scenario-12-component-settings.sh`: Deploys the operator with SignalControl and the
   agent0-connector, then sets the component settings via `spec.components` of the operator configuration resource and
-  of the Signal Control resource (see `test-resources/component-settings`). Some of them are also set to different
+  of the SignalControl resource (see `test-resources/component-settings`). Some of them are also set to different
   values via Helm, which the operator reports with a warning ("overrides the custom Helm value").
-* `test-resources/bin/test-scenario-15-signal-control-only.sh`: Deploys the operator with Signal Control in SCE-only
+* `test-resources/bin/test-scenario-15-signal-control-only.sh`: Deploys the operator with SignalControl in SCE-only
   mode (`FEATURE_SIGNAL_CONTROL_ENABLED=true` and `TELEMETRY_COLLECTION_ENABLED=false`), so that only the Signal
   Control collector and the Edge Proxy are deployed. By default, it deploys neither an application under monitoring
   nor a monitoring resource.
@@ -214,7 +214,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
   operator creates for the target allocator grant access to secrets. Secrets are only granted via the
   `dash0-operator-target-allocator-secrets` role binding in the target namespace.
 * `test-resources/bin/test-scenario-16-kyverno.sh`: Installs Kyverno with restrictive policies in Enforce mode and
-  deploys the operator with the target-allocator, the agent0-connector and Signal Control enabled. The script fails
+  deploys the operator with the target-allocator, the agent0-connector and SignalControl enabled. The script fails
   unless Kyverno admits all of the operator's workloads (see [Testing with Kyverno](#testing-with-kyverno)).
 * `test-resources/bin/test-cleanup.sh`: This script removes all resources created by the other scripts. **You should
   always run this script after running any of the scenario scripts, when you are done with your tests, otherwise the
@@ -256,7 +256,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       `test-resources/component-settings/helm-values.yaml`, which set some of the settings that test scenario 12 sets
       via `spec.components` to different values.
       This defaults to "false", except in test scenario 12, where it defaults to "true".
-    * `EDGE_PROXY_ENABLE_PPROF`: Set to "true" to enable pprof for the Edge Proxy pods (only relevant when Signal Control
+    * `EDGE_PROXY_ENABLE_PPROF`: Set to "true" to enable pprof for the Edge Proxy pods (only relevant when SignalControl
       is enabled).
       See [Creatig Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for instructions on creating heap profiles.
     * `DASH0_API_ENDPOINT`: The endpoint for API requests (for synchronizing Perses dashboards, Prometheus check rules,
@@ -314,7 +314,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `DEPLOY_SAMPLING_RULE`: Set to the name of one of the example files in
       `test-resources/customresources/dash0samplingrule` to deploy a sampling rule resource. E.g.
       `DEPLOY_SAMPLING_RULE=probabilistic` will deploy `probabilistic.yaml`. This requires
-      `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when Signal Control is
+      `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when SignalControl is
       enabled.
       This defaults to being empty, which means no resource will be deployed.
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
@@ -322,8 +322,8 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       to "true".
     * `ENABLE_RUBY_AUTO_INSTRUMENTATION`: Set this to "false" to disable Ruby auto-instrumentation. This corresponds to
       the Helm setting `operator.instrumentation.enableRubyAutoInstrumentation=false`. This defaults to "true".
-    * `FEATURE_SIGNAL_CONTROL_ENABLED`: Set this to "true" to enable Signal Control. This corresponds to the Helm
-      setting `operator.signalControl.enabled=true`. Test scenarios that deploy a Signal Control resource only do so
+    * `FEATURE_SIGNAL_CONTROL_ENABLED`: Set this to "true" to enable SignalControl. This corresponds to the Helm
+      setting `operator.signalControl.enabled=true`. Test scenarios that deploy a SignalControl resource only do so
       when this is "true".
       This defaults to "false", except in test scenario 16, where it defaults to "true". Test scenarios 10, 12 and 15
       always set it to "true".
@@ -482,7 +482,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_DIGEST`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_PULL_POLICY`
-* The Signal Control collector and Edge Proxy images are not built in this repository, so `IMAGE_REPOSITORY_PREFIX`,
+* The SignalControl collector and Edge Proxy images are not built in this repository, so `IMAGE_REPOSITORY_PREFIX`,
   `IMAGE_TAG` and `PULL_POLICY` do not apply to them. By default, the scripts use the published images that
   `helm-chart/dash0-operator/values.yaml` pins. Use these variables to override them:
     * `SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY`
@@ -724,7 +724,7 @@ To install the operator via OLM in a test cluster, use a test bundle with your o
 - `make olm-scorecard BUNDLE_DIR=olm/build/test-bundle` runs the operator-sdk scorecard tests against the test bundle.
 
 CI publishes a bundle image for every commit on `main`, which references the images built for that commit, and the
-images with a pinned tag in `values.yaml` (e.g. the Signal Control collector):
+images with a pinned tag in `values.yaml` (e.g. the SignalControl collector):
 `ghcr.io/dash0hq/dash0-operator-bundle:sha-<short commit sha>`, and `ghcr.io/dash0hq/dash0-operator-bundle:main-dev`
 for the latest commit.
 It can be installed with `operator-sdk run bundle <bundle image> --namespace <namespace> --install-mode AllNamespaces`,
@@ -845,7 +845,7 @@ The script also creates the `PolicyException` for the collector DaemonSet that i
 unless `DEPLOY_KYVERNO_POLICY_EXCEPTION=false` is set.
 The exception lives in the Kyverno namespace, since the test scenario scripts delete the operator namespace.
 [test-resources/bin/test-scenario-16-kyverno.sh](test-resources/bin/test-scenario-16-kyverno.sh) runs
-`deploy-kyverno.sh`, then deploys the operator with the target-allocator, the agent0-connector and Signal Control
+`deploy-kyverno.sh`, then deploys the operator with the target-allocator, the agent0-connector and SignalControl
 enabled, and fails unless all of the operator's workloads are admitted and become ready.
 Kyverno rejects workloads like Deployments and DaemonSets when they are created or updated, which shows up as an error
 in the Helm output or in the operator manager's log, and it rejects pods, which shows up as events with the reason
