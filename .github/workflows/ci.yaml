@@ -561,11 +561,13 @@ jobs:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
 
+  # Does not wait for build_and_push_images, since e2e.yaml builds the images of this repository itself. The tests
+  # run to the end when build_and_push_images does not succeed, and always() keeps them running when the run is
+  # cancelled, only a force-cancel stops them. An automatic cancel would show a failed build as a cancelled run.
+  # TMP: the condition also allows this branch, for testing, remove before merging.
   e2e_tests:
     name: End-to-end Tests
-    needs:
-      - build_and_push_images
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.build_and_push_images.result == 'success' }}
+    if: ${{ always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/ope-795-build-e2e-parallel') }}
     permissions:
       contents: read
       packages: read
