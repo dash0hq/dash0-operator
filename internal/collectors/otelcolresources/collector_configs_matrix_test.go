@@ -187,6 +187,9 @@ func maximalSignalControlConfig() SignalControlConfig {
 		LogParserCacheExpiration:           "5m",
 		LogGroupingCacheExpiration:         "5m",
 		CardholderDataRedactionEnabled:     true,
+		LoadReportingEnabled:               true,
+		LoadReportingTargetItemsPerSecond:  20000,
+		LoadReportingOutOfBandEnabled:      true,
 		OperationCardinalityRules: []SignalControlCardinalityRule{
 			{
 				Id:              "rule-1",
@@ -731,6 +734,23 @@ func matrixSettings() []matrixSetting {
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				enableSignalControl(e)
 				e.config.SignalControl.CardholderDataRedactionEnabled = enabled
+			},
+		},
+		{
+			name: "signal-control-load-reporting",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				enableSignalControl(e)
+				e.config.SignalControl.LoadReportingEnabled = enabled
+				e.config.SignalControl.LoadReportingTargetItemsPerSecond = 20000
+			},
+		},
+		{
+			name: "signal-control-load-reporting-out-of-band",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				enableSignalControl(e)
+				e.config.SignalControl.LoadReportingEnabled = true
+				e.config.SignalControl.LoadReportingTargetItemsPerSecond = 20000
+				e.config.SignalControl.LoadReportingOutOfBandEnabled = enabled
 			},
 		},
 		{

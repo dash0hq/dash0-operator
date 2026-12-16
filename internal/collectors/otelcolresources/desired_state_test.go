@@ -18,6 +18,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -1203,6 +1204,49 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Entry("set on 1.31", cluster.KubernetesVersion{Major: 1, Minor: 31}, true, ptr.To("PreferClose")),
 		Entry("set on 1.34", cluster.KubernetesVersion{Major: 1, Minor: 34}, true, ptr.To("PreferClose")),
 		Entry("omitted when the version is unknown", cluster.KubernetesVersion{}, false, nil),
+	)
+
+	DescribeTable("should expose the out-of-band ORCA port of the Signal Control collector only when it is served",
+		func(loadReporting bool, outOfBand bool, expectPort bool) {
+			config := &oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         defaultDash0ExportersWithToken(),
+				Images:            TestImages,
+				SignalControl: SignalControlConfig{
+					Enabled:                           true,
+					LoadReportingEnabled:              loadReporting,
+					LoadReportingTargetItemsPerSecond: 20000,
+					LoadReportingOutOfBandEnabled:     outOfBand,
+					Endpoint:                          "decision-maker.example.com:443",
+					ApiEndpoint:                       "https://control-plane-api.dash0.com",
+					Dataset:                           "default",
+				},
+			}
+
+			container, err := assembleSignalControlCollectorContainer(config, corev1.EnvVar{},
+				util.ExtraConfigDefaults.SignalControlCollectorContainerResources,
+				util.ExtraConfigDefaults.SignalControlCollectorProbes)
+			Expect(err).ToNot(HaveOccurred())
+			service := assembleSignalControlCollectorService(config)
+
+			if expectPort {
+				Expect(container.Ports).To(ContainElement(corev1.ContainerPort{
+					Name: "orca", Protocol: corev1.ProtocolTCP, ContainerPort: 4320,
+				}))
+				Expect(service.Spec.Ports).To(ContainElement(corev1.ServicePort{
+					Name: "orca", Port: 4320, TargetPort: intstr.FromInt32(4320), Protocol: corev1.ProtocolTCP,
+					AppProtocol: ptr.To("grpc"),
+				}))
+			} else {
+				Expect(container.Ports).To(HaveLen(2))
+				Expect(service.Spec.Ports).To(HaveLen(2))
+			}
+		},
+		Entry("load reporting disabled", false, false, false),
+		Entry("in-band load reporting only", true, false, false),
+		Entry("out-of-band stream without load reporting", false, true, false),
+		Entry("out-of-band stream", true, true, true),
 	)
 
 	It("should not deploy a Signal Control collector when Signal Control is enabled but no Signal Control collector image is provided", func() {
