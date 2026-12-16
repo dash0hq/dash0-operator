@@ -188,14 +188,21 @@ func NewNotModifiedUnsupportedOperatingSystemResult(details string) Modification
 	})
 }
 
-func NewNotModifiedEphemeralStorageLimitTooLowResult(containerName string, limit string) ModificationResult {
+func NewNotModifiedEphemeralStorageLimitTooLowResult(
+	containerName string,
+	limit string,
+	suggestImageVolumeDelivery bool,
+) ModificationResult {
+	remedy := "raise the limit or remove it to enable instrumentation"
+	if suggestImageVolumeDelivery {
+		remedy += ", or use image volume instrumentation delivery"
+	}
 	return newNotModifiedResult(func(actor util.WorkloadModifierActor) string {
 		return fmt.Sprintf(
 			"The %s has not modified this workload since container %q has an ephemeral-storage limit of %s, which is below "+
 				"the required threshold of %s. The Dash0 init-container instrumentation requires at least %s of ephemeral "+
-				"storage, raise the limit or remove it to enable instrumentation, or use image volume instrumentation "+
-				"delivery.",
-			actor, containerName, limit, ephemeralStorageLimitThresholdLabel, ephemeralStorageLimitThresholdLabel)
+				"storage, %s.",
+			actor, containerName, limit, ephemeralStorageLimitThresholdLabel, ephemeralStorageLimitThresholdLabel, remedy)
 	})
 }
 
@@ -630,6 +637,9 @@ func (m *ResourceModifier) addMount(container *corev1.Container) {
 	volume := &corev1.VolumeMount{
 		Name:      dash0VolumeName,
 		MountPath: otelAutoInstrumentationBaseDirectory,
+		// Only the init container needs write access, a writable volume would let one container replace the
+		// injector or an agent that other containers of the pod load at their next process start.
+		ReadOnly: true,
 	}
 	if m.isInstrumentationDeliveryImageVolume() {
 		// Selecting the directory inside the init container image whose contents the legacy init container approach
@@ -1985,7 +1995,11 @@ func (m *ResourceModifier) checkEphemeralStorageLimit(podSpec *corev1.PodSpec) *
 			continue
 		}
 		if limit.Value() < ephemeralStorageLimitThresholdBytes {
-			result := NewNotModifiedEphemeralStorageLimitTooLowResult(container.Name, limit.String())
+			result := NewNotModifiedEphemeralStorageLimitTooLowResult(
+				container.Name,
+				limit.String(),
+				m.clusterInstrumentationConfig.ImageVolumeDeliveryIsPossible(),
+			)
 			m.logger.WithValues("container", container.Name).
 				WarnTelemetryCollectionIssue(result.RenderReasonMessage(m.actor))
 			return &result

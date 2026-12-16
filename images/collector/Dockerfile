@@ -3,7 +3,7 @@
 
 # Note: This Dockerfile expects dash0-operator/images as the build context.
 
-FROM --platform=${BUILDPLATFORM} golang:1.27.4-alpine3.24 AS builder
+FROM --platform=${BUILDPLATFORM} golang:1.27.5-alpine3.24 AS builder
 
 RUN apk add --update bash git make yq && apk cache clean
 

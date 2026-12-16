@@ -307,6 +307,7 @@ type ClusterInstrumentationConfig struct {
 	EnablePythonAutoInstrumentation bool
 	EnableRubyAutoInstrumentation   bool
 	IsOpenShift                     bool
+	IsGkeAutopilot                  bool
 
 	// TelemetryCollectionEnabledViaHelm is false if telemetry collection has been disabled via the Helm value
 	// operator.telemetryCollectionEnabled=false. This also disables workload instrumentation, that is,
@@ -428,13 +429,25 @@ func (c *ClusterInstrumentationConfig) InstrumentationInitContainerResources() c
 
 // ResolveInstrumentationDelivery resolves the stored requested instrumentation delivery setting to the effective
 // delivery mechanism depending on the current knowledge about the Kubernetes API server version and the minimum kubelet
-// version among all nodes of the cluster.
+// version among all nodes of the cluster, and on whether the cluster is a GKE Autopilot cluster.
 //
 // This is derived on demand, because the minimum kubelet version is detected asynchronously after the operator manager
 // has started. The mode "auto" resolves to init-container until all nodes have been inspected, and potentially to
 // image-volumes afterwards (if all kubelets are recent enough).
 func (c *ClusterInstrumentationConfig) ResolveInstrumentationDelivery() cluster.ResolvedInstrumentationDelivery {
 	return c.resolveInstrumentationDelivery(logd.Discard())
+}
+
+// ImageVolumeDeliveryIsPossible reports whether the operator would use image volumes if the instrumentation delivery
+// was set to "image-volume", based on the current knowledge about the cluster.
+func (c *ClusterInstrumentationConfig) ImageVolumeDeliveryIsPossible() bool {
+	return cluster.ResolveInstrumentationDelivery(
+		dash0v1alpha1.InstrumentationDeliveryImageVolume,
+		c.IsGkeAutopilot,
+		c.kubernetesApiServerVersion,
+		c.minimumKubeletVersionDetector.Get(),
+		logd.Discard(),
+	) == cluster.ResolvedInstrumentationDeliveryImageVolume
 }
 
 func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
@@ -446,6 +459,7 @@ func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
 	}
 	return cluster.ResolveInstrumentationDelivery(
 		*requestedInstrumentationDelivery,
+		c.IsGkeAutopilot,
 		c.kubernetesApiServerVersion,
 		c.minimumKubeletVersionDetector.Get(),
 		logger,

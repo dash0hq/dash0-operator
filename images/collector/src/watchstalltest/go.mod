@@ -1,6 +1,6 @@
 module github.com/dash0hq/dash0-operator/images/collector/src/watchstalltest
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/open-telemetry/opentelemetry-collector-contrib/internal/k8sinventory => ../k8sinventory
 
