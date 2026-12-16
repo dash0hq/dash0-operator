@@ -28,6 +28,12 @@ leader election role should match snapshot:
         verbs:
           - list
       - apiGroups:
+          - batch
+        resources:
+          - jobs
+        verbs:
+          - list
+      - apiGroups:
           - ""
         resources:
           - secrets

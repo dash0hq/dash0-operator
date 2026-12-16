@@ -770,8 +770,8 @@ operator:
     # does not modify workloads at all while telemetry collection is disabled, it also does not remove the
     # instrumentation from workloads when the instrumentWorkloads.mode of a Dash0Monitoring resource is changed to none,
     # and it does not report Dash0Monitoring resources with a mode other than none in its log. A mode other than none in
-    # operator.monitoringTemplate does not fail the installation, the operator uses instrumentWorkloads.mode=none for
-    # the monitoring template instead.
+    # operator.monitoringTemplate fails the installation, set operator.monitoringTemplate.spec.instrumentWorkloads.mode
+    # to none or remove it.
     enabled: true
 
     # Controls how the Dash0 instrumentation files (the OpenTelemetry injector and the auto-instrumentation agents)
@@ -1551,6 +1551,10 @@ operator:
     #
     # Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of
     # operator.monitoringTemplate.
+    #
+    # Automatic namespace monitoring also works with operator.telemetryCollectionEnabled=false. The Dash0Monitoring
+    # resources it creates then only serve to synchronize Dash0 resources (dashboards, check rules etc.) in their
+    # namespaces, and have all settings that collect telemetry turned off.
     enabled: false
 
     # An optional configurable label selector for controlling which namespaces are automatically monitored. Namespaces

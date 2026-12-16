@@ -5624,7 +5624,7 @@ custom resource definition for operator configuration should match snapshot:
                         controller. If it differs from the current one, the namespace watch is recreated.
                       type: string
                     previousMonitoringTemplate:
-                      description: The spec.monitoringTemplate of the last reconciliation by the auto-namespace-monitoring controller.
+                      description: The effective monitoring template of the last reconciliation.
                       properties:
                         metadata:
                           type: object

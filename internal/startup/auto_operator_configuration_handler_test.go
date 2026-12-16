@@ -776,7 +776,12 @@ var _ = Describe(
 
 		It(
 			"should set telemetry-dependent settings to false when telemetryCollectionEnabled is false", func() {
-				monitoringTemplateJSON := json.RawMessage(`{"spec":{"instrumentWorkloads":{"mode":"all"}}}`)
+				monitoringTemplateJSON := json.RawMessage(
+					`{"spec":{"instrumentWorkloads":{"mode":"all"},"logCollection":{"enabled":true},` +
+						`"eventCollection":{"enabled":true},"kubernetesObjectCollection":{"enabled":true},` +
+						`"prometheusScraping":{"enabled":true},"filter":{"traces":{"span":["span filter"]}},` +
+						`"transform":{"trace_statements":["truncate_all(span.attributes, 1024)"]}}}`,
+				)
 				handler := NewAutoOperatorConfigurationResourceHandler(
 					k8sClient,
 					readyCheckExecuter,
@@ -833,12 +838,20 @@ var _ = Describe(
 						g.Expect(spec.Profiling).ToNot(BeNil())
 						g.Expect(spec.Profiling.Enabled).ToNot(BeNil())
 						g.Expect(*spec.Profiling.Enabled).To(BeFalse())
-						g.Expect(spec.AutoMonitorNamespaces.IsEnabled()).To(BeFalse())
+						// Automatic namespace monitoring creates monitoring resources for synchronizing Dash0 API
+						// resources, which works without telemetry collection.
+						g.Expect(spec.AutoMonitorNamespaces.IsEnabled()).To(BeTrue())
 						g.Expect(spec.TelemetryCollection.Enabled).ToNot(BeNil())
 						g.Expect(*spec.TelemetryCollection.Enabled).To(BeFalse())
 						g.Expect(spec.MonitoringTemplate).ToNot(BeNil())
-						g.Expect(spec.MonitoringTemplate.Spec.InstrumentWorkloads.Mode).To(
-							Equal(dash0common.InstrumentWorkloadsModeNone))
+						templateSpec := spec.MonitoringTemplate.Spec
+						g.Expect(templateSpec.InstrumentWorkloads.Mode).To(Equal(dash0common.InstrumentWorkloadsModeNone))
+						g.Expect(*templateSpec.LogCollection.Enabled).To(BeFalse())
+						g.Expect(*templateSpec.EventCollection.Enabled).To(BeFalse())
+						g.Expect(*templateSpec.KubernetesObjectCollection.Enabled).To(BeFalse())
+						g.Expect(*templateSpec.PrometheusScraping.Enabled).To(BeFalse())
+						g.Expect(templateSpec.Filter).To(BeNil())
+						g.Expect(templateSpec.Transform).To(BeNil())
 					}, 5*time.Second, 100*time.Millisecond,
 				).Should(Succeed())
 			},
