@@ -725,6 +725,26 @@ var _ = Describe("Converting API client errors", func() {
 		Entry("500 for a delete", http.StatusInternalServerError, true),
 	)
 
+	It("appends the client's hint to the operator's error message", func() {
+		const hint = "the auth token does not start with a known Dash0 prefix"
+		err := convertApiClientError(
+			fmt.Errorf("wrapped: %w", &dash0apiclient.APIError{
+				StatusCode: http.StatusUnauthorized,
+				Body:       `{"error":"x"}`,
+				Hint:       hint,
+			}),
+			actionLabel,
+			false,
+		)
+		Expect(err).To(HaveOccurred())
+		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
+		Expect(err.Error()).To(Equal(fmt.Sprintf(
+			`unexpected status code 401 when trying to %s, response body is {"error":"x"}; %s`,
+			actionLabel,
+			hint,
+		)))
+	})
+
 	It("maps an invalid auth token to status code 401, which is not retried", func() {
 		_, poolErr := testApiClientPool().Get(ApiEndpointStandardizedTest, "dash0_pk_abc123")
 		err := convertApiClientError(poolErr, actionLabel, false)
