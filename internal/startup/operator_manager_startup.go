@@ -3285,7 +3285,6 @@ func setupResourceWebhooks(
 ) error {
 	if err := webhooks.NewOperatorConfigurationMutatingWebhookHandler(
 		k8sClient,
-		instrumentationEnabled,
 	).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create the operator configuration mutating webhook: %w", err)
 	}

@@ -715,9 +715,10 @@ func convertValuesToResource(
 		if monitoringTemplate != nil {
 			// The operator configuration validation webhook rejects a monitoring template with settings that collect
 			// telemetry while telemetry collection is disabled. The Helm chart rejects them as well, this is only a
-			// safeguard.
+			// safeguard. Unset settings get their defaults for disabled telemetry collection when the template is
+			// applied.
 			monitoringTemplate = monitoringTemplate.DeepCopy()
-			util.DisableTelemetryRelatedMonitoringSettings(&monitoringTemplate.Spec)
+			util.ClearTelemetryRelatedMonitoringSettings(&monitoringTemplate.Spec)
 		}
 		operatorConfigurationValues.KubernetesInfrastructureMetricsCollectionEnabled = false
 		operatorConfigurationValues.KubernetesObjectCollectionEnabled = false

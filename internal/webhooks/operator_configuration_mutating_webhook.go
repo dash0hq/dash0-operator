@@ -19,44 +19,21 @@ import (
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
-	"github.com/dash0hq/dash0-operator/internal/util/pointers"
-)
-
-var (
-	monitoringTemplateDefaults = dash0v1beta1.Dash0MonitoringSpec{
-		InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
-			Mode:          dash0common.InstrumentWorkloadsModeCreatedAndUpdated,
-			LabelSelector: "dash0.com/enable!=false",
-		},
-		LogCollection: dash0common.LogCollection{
-			Enabled: new(true),
-		},
-		EventCollection: dash0common.EventCollection{
-			Enabled: new(true),
-		},
-		PrometheusScraping: dash0common.PrometheusScraping{
-			Enabled: new(true),
-		},
-	}
 )
 
 type OperatorConfigurationMutatingWebhookHandler struct {
-	Client                        client.Client
-	instrumentationEnabledViaHelm bool
+	Client client.Client
 }
 
 // NewOperatorConfigurationMutatingWebhookHandler creates the mutating webhook handler for operator configuration
-// resources, which sets defaults for unset fields. If instrumentationEnabledViaHelm is false, instrumentWorkloads.mode
-// of the monitoring template defaults to none.
+// resources, which sets defaults for unset fields. The fields of the monitoring template are not defaulted, their
+// defaults are applied when the monitoring template is applied.
 func NewOperatorConfigurationMutatingWebhookHandler(
 	k8sClient client.Client,
-	instrumentationEnabledViaHelm bool,
 ) *OperatorConfigurationMutatingWebhookHandler {
 	return &OperatorConfigurationMutatingWebhookHandler{
-		Client:                        k8sClient,
-		instrumentationEnabledViaHelm: instrumentationEnabledViaHelm,
+		Client: k8sClient,
 	}
 }
 
@@ -189,7 +166,7 @@ func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigura
 	// Agent0Connector#IsEnabled resolves against the Helm value the operator holds for the lifetime of the process.
 	// Persisting that Helm value here would keep a later helm upgrade from changing it.
 
-	patchRequiredForMonitoringTemplate := h.setMonitoringTemplateDefaults(spec)
+	patchRequiredForMonitoringTemplate := addMonitoringTemplate(spec)
 	patchRequired = patchRequired || patchRequiredForMonitoringTemplate
 
 	// Normalize spec.transform to the transform processors "advanced" config format.
@@ -254,54 +231,15 @@ func defaultSyntheticsWorkerNodeAffinity() *corev1.NodeAffinity {
 	}
 }
 
-func (h *OperatorConfigurationMutatingWebhookHandler) setMonitoringTemplateDefaults(
-	spec *dash0v1alpha1.Dash0OperatorConfigurationSpec,
-) bool {
-	if !spec.AutoMonitorNamespaces.IsEnabled() && spec.MonitoringTemplate == nil {
-		// If AutoMonitorNamespaces is not enabled and there is no monitoring template at all, we do not need to set
-		// defaults for the monitoring template. However, if at least a partial monitoring template has been provided,
-		// defaults should be set, hence the " && spec.MonitoringTemplate == nil" in the condition.
+// addMonitoringTemplate adds an empty monitoring template if automatic namespace monitoring is enabled and there is no
+// monitoring template. The fields of the monitoring template are deliberately not defaulted, since their defaults depend
+// on whether telemetry collection is enabled, see util.ApplyMonitoringTemplateDefaults.
+func addMonitoringTemplate(spec *dash0v1alpha1.Dash0OperatorConfigurationSpec) bool {
+	if !spec.AutoMonitorNamespaces.IsEnabled() || spec.MonitoringTemplate != nil {
 		return false
 	}
-
-	patchRequired := false
-
-	if spec.MonitoringTemplate == nil {
-		spec.MonitoringTemplate = new(dash0v1alpha1.MonitoringTemplate{})
-		patchRequired = true
-	}
-	// Settings that collect telemetry default to off while telemetry collection is disabled; the monitoring validation
-	// webhook would reject the monitoring resources created from the template otherwise.
-	telemetryCollectionEnabled := pointers.ReadBoolPointerWithDefault(spec.TelemetryCollection.Enabled, true)
-	monitoringTemplateSpec := &spec.MonitoringTemplate.Spec
-	if monitoringTemplateSpec.InstrumentWorkloads.Mode == "" {
-		if h.instrumentationEnabledViaHelm && telemetryCollectionEnabled {
-			monitoringTemplateSpec.InstrumentWorkloads.Mode = monitoringTemplateDefaults.InstrumentWorkloads.Mode
-		} else {
-			monitoringTemplateSpec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone
-		}
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.InstrumentWorkloads.LabelSelector == "" {
-		monitoringTemplateSpec.InstrumentWorkloads.LabelSelector = monitoringTemplateDefaults.InstrumentWorkloads.LabelSelector
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.LogCollection.Enabled == nil {
-		monitoringTemplateSpec.LogCollection.Enabled =
-			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.LogCollection.Enabled)
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.EventCollection.Enabled == nil {
-		monitoringTemplateSpec.EventCollection.Enabled =
-			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.EventCollection.Enabled)
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.PrometheusScraping.Enabled == nil {
-		monitoringTemplateSpec.PrometheusScraping.Enabled =
-			new(telemetryCollectionEnabled && *monitoringTemplateDefaults.PrometheusScraping.Enabled)
-		patchRequired = true
-	}
-	return patchRequired
+	spec.MonitoringTemplate = new(dash0v1alpha1.MonitoringTemplate{})
+	return true
 }
 
 // isExportsUnchangedFromOldOperatorConfigurationResource checks whether the incoming exports slice matches the
