@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -43,6 +44,10 @@ const (
 	sloOriginPattern            = "dash0-operator_%s_test-dataset_test-namespace_test-slo"
 	sloOriginPatternAlternative = "dash0-operator_%s_test-dataset-alt_test-namespace_test-slo"
 	sloManagedByLabel           = "dash0.com/managed-by-operator"
+
+	sloEnableDefaultCheckRulesAnnotation = "dash0.com/enable-default-check-rules"
+	sloBuiltInAlertEnabledAnnotation     = "dash0.com/built-in-alert-enabled"
+	sloWindowStartAnnotation             = "dash0.com/window-start"
 
 	sloFailedCheckoutRequestsQuery = `http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code=~"5.."}`
 	sloCheckoutLatencyQuery        = `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))`
@@ -350,6 +355,136 @@ var _ = Describe(
 						)
 						Expect(gock.IsDone()).To(BeTrue())
 					},
+				)
+
+				DescribeTable(
+					"sends the dash0.com/enable-default-check-rules annotation to Dash0 unchanged",
+					func(enableDefaultCheckRules string) {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+
+						sloResource := createSLOResource()
+						sloResource.Annotations[sloEnableDefaultCheckRulesAnnotation] = enableDefaultCheckRules
+						expectedAnnotations := maps.Clone(sloResource.Annotations)
+
+						var sentAnnotations map[string]string
+						gock.New(ApiEndpointTest).
+							Put(defaultExpectedPathSLO).
+							MatchHeader("Authorization", AuthorizationHeaderTest).
+							MatchParam("dataset", DatasetCustomTest).
+							AddMatcher(recordSLORequestAnnotations(&sentAnnotations)).
+							Times(1).
+							Reply(200).
+							JSON(sloPutResponse(clusterId, sloOriginPattern, DatasetCustomTest))
+						defer gock.Off()
+
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						result, err := sloReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{
+									Namespace: TestNamespaceName,
+									Name:      sloName,
+								},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+
+						verifySLOSynchronizationStatus(
+							ctx,
+							k8sClient,
+							dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+							testStartedAt,
+							sloId,
+							fmt.Sprintf(sloOriginPattern, clusterId),
+							ApiEndpointStandardizedTest,
+							DatasetCustomTest,
+							"",
+						)
+						Expect(gock.IsDone()).To(BeTrue())
+						Expect(sentAnnotations).To(Equal(expectedAnnotations))
+					},
+					Entry("set to false", "false"),
+					Entry("set to true", "true"),
+				)
+
+				DescribeTable(
+					"does not write the server-managed annotations of the Dash0 response back to the SLO resource",
+					func(resourceAnnotations map[string]string, responseAnnotations map[string]any) {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+
+						response := sloPutResponse(clusterId, sloOriginPattern, DatasetCustomTest)
+						response["metadata"].(map[string]any)["annotations"] = responseAnnotations
+						gock.New(ApiEndpointTest).
+							Put(defaultExpectedPathSLO).
+							MatchHeader("Authorization", AuthorizationHeaderTest).
+							MatchParam("dataset", DatasetCustomTest).
+							Times(1).
+							Reply(200).
+							JSON(response)
+						defer gock.Off()
+
+						sloResource := createSLOResource()
+						maps.Copy(sloResource.Annotations, resourceAnnotations)
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+						beforeSynchronization := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), beforeSynchronization)).
+							To(Succeed())
+
+						result, err := sloReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{
+									Namespace: TestNamespaceName,
+									Name:      sloName,
+								},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+
+						verifySLOSynchronizationStatus(
+							ctx,
+							k8sClient,
+							dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+							testStartedAt,
+							sloId,
+							fmt.Sprintf(sloOriginPattern, clusterId),
+							ApiEndpointStandardizedTest,
+							DatasetCustomTest,
+							"",
+						)
+						Expect(gock.IsDone()).To(BeTrue())
+
+						afterSynchronization := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), afterSynchronization)).
+							To(Succeed())
+						Expect(afterSynchronization.Annotations).To(Equal(beforeSynchronization.Annotations))
+						Expect(afterSynchronization.Annotations).ToNot(HaveKey(sloBuiltInAlertEnabledAnnotation))
+						Expect(afterSynchronization.Annotations).ToNot(HaveKey(sloWindowStartAnnotation))
+						Expect(afterSynchronization.Generation).To(Equal(beforeSynchronization.Generation))
+						Expect(
+							sloPredicate{}.Update(
+								event.UpdateEvent{ObjectOld: beforeSynchronization, ObjectNew: afterSynchronization},
+							),
+						).To(BeFalse(), "writing the synchronization status must not trigger another reconcile request")
+					},
+					Entry(
+						"the annotation set to false",
+						map[string]string{sloEnableDefaultCheckRulesAnnotation: "false"},
+						map[string]any{
+							sloEnableDefaultCheckRulesAnnotation: "false",
+							sloBuiltInAlertEnabledAnnotation:     "false",
+							sloWindowStartAnnotation:             "2026-12-01T00:00:00Z",
+						},
+					),
+					Entry(
+						"the annotation absent",
+						map[string]string{},
+						map[string]any{
+							sloBuiltInAlertEnabledAnnotation: "true",
+							sloWindowStartAnnotation:         "2026-12-01T00:00:00Z",
+						},
+					),
 				)
 
 				It(
@@ -1300,6 +1435,21 @@ func sloPutResponse(clusterId string, originPattern string, dataset string) map[
 				"dash0.com/dataset": dataset,
 			},
 		},
+	}
+}
+
+func recordSLORequestAnnotations(sentAnnotations *map[string]string) gock.MatchFunc {
+	return func(req *http.Request, _ *gock.Request) (bool, error) {
+		body := struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		}{}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			return false, err
+		}
+		*sentAnnotations = body.Metadata.Annotations
+		return true, nil
 	}
 }
 
