@@ -700,5 +700,13 @@ var _ = Describe("The Prometheus rule API client calls", func() {
 			http.StatusUnauthorized,
 			"^unable to fetch existing origins: GET .*: dash0: public tokens \\(dash0_pk_\\) only send Web SDK data",
 		),
+		Entry(
+			"the auth token is empty",
+			nil,
+			"",
+			0,
+			http.StatusUnauthorized,
+			"^unable to fetch existing origins: GET .*: dash0: invalid auth token: it is empty",
+		),
 	)
 })

@@ -755,6 +755,16 @@ var _ = Describe("Converting API client errors", func() {
 		Expect(err.Error()).To(Equal("unable to " + actionLabel + ": " + dash0apiclient.ErrPublicAuthToken.Error()))
 	})
 
+	It("maps a malformed auth token to status code 401, which is not retried", func() {
+		_, poolErr := testApiClientPool().Get(ApiEndpointStandardizedTest, "dash0_sk_abc123\n")
+		err := convertApiClientError(poolErr, actionLabel, false)
+		Expect(err).To(HaveOccurred())
+		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
+		Expect(isRetryableHttpStatusCode(httpStatusCodeFromError(err))).To(BeFalse())
+		Expect(err).To(MatchError(dash0apiclient.ErrInvalidAuthToken))
+		Expect(err.Error()).To(HavePrefix("unable to " + actionLabel + ": dash0: invalid auth token: it has leading or trailing whitespace"))
+	})
+
 	It("maps errors without an HTTP response to status code 0", func() {
 		transportErr := errors.New("connection refused")
 		err := convertApiClientError(transportErr, actionLabel, false)

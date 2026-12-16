@@ -24,8 +24,9 @@ type pooledApiClient struct {
 	apiClient dash0apiclient.Client
 }
 
-// invalidAuthTokenError is returned for a token the Dash0 API never accepts, a public token. The Dash0 API would reject
-// such a token anyway, so it is treated like an HTTP 401 response.
+// invalidAuthTokenError is returned for a token the Dash0 API never accepts: a public token, or a malformed one (empty,
+// surrounding whitespace, a leading "Bearer "). The Dash0 API would reject such a token anyway, so it is treated like an
+// HTTP 401 response.
 type invalidAuthTokenError struct {
 	err error
 }
@@ -76,7 +77,7 @@ func (p *ApiClientPool) Get(endpoint string, token string) (dash0apiclient.Clien
 		dash0apiclient.WithTransport(p.transport),
 		dash0apiclient.WithUserAgent(p.userAgent),
 	)
-	if errors.Is(err, dash0apiclient.ErrPublicAuthToken) {
+	if errors.Is(err, dash0apiclient.ErrPublicAuthToken) || errors.Is(err, dash0apiclient.ErrInvalidAuthToken) {
 		return nil, &invalidAuthTokenError{err: err}
 	}
 	if err != nil {

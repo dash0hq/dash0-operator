@@ -127,6 +127,22 @@ var _ = Describe("The API client pool", func() {
 		Expect(pool.lru.Len()).To(BeZero())
 	})
 
+	DescribeTable("rejects a malformed token with the API client's error and does not cache it",
+		func(token string) {
+			pool := testApiClientPool()
+			_, err := pool.Get(ApiEndpointStandardizedTest, token)
+			Expect(err).To(MatchError(dash0apiclient.ErrInvalidAuthToken))
+			var invalidTokenErr *invalidAuthTokenError
+			Expect(errors.As(err, &invalidTokenErr)).To(BeTrue())
+			Expect(pool.clients).To(BeEmpty())
+			Expect(pool.lru.Len()).To(BeZero())
+		},
+		Entry("empty token", ""),
+		Entry("token with a trailing newline", "dash0_sk_abc123\n"),
+		Entry("token with leading whitespace", " dash0_sk_abc123"),
+		Entry("token with a Bearer scheme", "Bearer dash0_sk_abc123"),
+	)
+
 	It("evicts the least recently used client when the pool is full", func() {
 		pool := testApiClientPool()
 		first, err := pool.Get(ApiEndpointStandardizedTest, AuthorizationTokenTest)
