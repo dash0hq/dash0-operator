@@ -132,6 +132,24 @@ var _ = Describe("Converting an SLO to the API client's SloDefinition", func() {
 			},
 		}))
 	})
+
+	DescribeTable("loses no field of an SLO spec that the Dash0 API runs as a threshold SLO with Timeslices budgeting",
+		func(slo *openslov1.SLO) {
+			unstructuredSLO, err := structToMap(slo)
+			Expect(err).ToNot(HaveOccurred())
+
+			sloDefinition, err := mapToSLODefinition(unstructuredSLO.Object)
+			Expect(err).ToNot(HaveOccurred())
+			serialized, err := json.Marshal(sloDefinition)
+			Expect(err).ToNot(HaveOccurred())
+			roundTripped := map[string]any{}
+			Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+
+			Expect(roundTripped["spec"]).To(Equal(unstructuredSLO.Object["spec"]))
+		},
+		Entry("a ratioMetric with Timeslices budgeting", fullyPopulatedRatioTimeslicesSLO()),
+		Entry("a thresholdMetric with Occurrences budgeting", fullyPopulatedThresholdOccurrencesSLO()),
+	)
 })
 
 func fullyPopulatedSLO() *openslov1.SLO {
@@ -226,5 +244,28 @@ func fullyPopulatedThresholdSLO() *openslov1.SLO {
 			TimeSliceTarget: ptr.To[float32](1),
 		},
 	}
+	return slo
+}
+
+func fullyPopulatedRatioTimeslicesSLO() *openslov1.SLO {
+	slo := fullyPopulatedSLO()
+	slo.Spec.BudgetingMethod = "Timeslices"
+	slo.Spec.Objectives = []openslov1.SLOObjective{
+		{
+			DisplayName:     "99% good minutes",
+			Target:          ptr.To[float32](0.99),
+			TargetPercent:   ptr.To[float32](99),
+			TimeSliceWindow: "1m",
+			TimeSliceTarget: ptr.To[float32](0.95),
+		},
+	}
+	return slo
+}
+
+func fullyPopulatedThresholdOccurrencesSLO() *openslov1.SLO {
+	slo := fullyPopulatedThresholdSLO()
+	slo.Spec.BudgetingMethod = "Occurrences"
+	slo.Spec.Objectives[0].TimeSliceWindow = ""
+	slo.Spec.Objectives[0].TimeSliceTarget = nil
 	return slo
 }
