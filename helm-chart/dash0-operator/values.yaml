@@ -175,7 +175,7 @@ operator:
   # longer than that.
   # The chart limits the resource prefix to the following values, depending on the features that are enabled:
   # - 24 characters if operator.prometheusCrdSupportEnabled is true (the target allocator service),
-  # - 30 characters if operator.signalControl.enabled is true (the Signal Control collector service),
+  # - 30 characters if operator.signalControl.enabled is true (the SignalControl collector service),
   # - 31 characters otherwise (the OpenTelemetry collector service).
   #
   # Rendering the chart fails if the prefix is too long for the enabled features. If you enable Prometheus CRD support
@@ -293,7 +293,7 @@ operator:
   # independently).
   #
   # If this is set to false and operator.signalControl.enabled is set to true, the operator runs in SCE-only mode: it
-  # only deploys the Signal Control collector and the Edge Proxy, see operator.signalControl.enabled.
+  # only deploys the SignalControl collector and the Edge Proxy, see operator.signalControl.enabled.
   #
   # This setting is optional, it defaults to true.
   #
@@ -375,7 +375,7 @@ operator:
     # - create a SecurityContextConstraints object plus RBAC that lets the OpenTelemetry collector DaemonSet run with
     #   its required UID and host access
     # - drop the hard-coded pod-level runAsUser from the agent0-connector, the target-allocator, the synthetics-worker,
-    #   the cluster-metrics collector, the Signal Control collector, the Signal Control edge-proxy and the
+    #   the cluster-metrics collector, the SignalControl collector, the SignalControl edge-proxy and the
     #   debuginfo-proxy, and the runAsUser/runAsGroup from the injected instrumentation init container, so the
     #   namespace's SecurityContextConstraints can assign an in-range UID instead of a pinned one the default
     #   MustRunAsRange strategy would reject
@@ -648,10 +648,10 @@ operator:
     # override the default image pull policy
     pullPolicy:
 
-  # the container image to use for the Signal Control collector (there should usually be no reason to override this)
+  # the container image to use for the SignalControl collector (there should usually be no reason to override this)
   signalControlCollectorImage:
     repository: "ghcr.io/dash0hq/signal-control-collector"
-    # The Signal Control collector is versioned independently of the operator, so this tag is pinned to that component
+    # The SignalControl collector is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
     tag: "1.7.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
@@ -1257,14 +1257,14 @@ operator:
         timeoutSeconds: 1
         failureThreshold: 30
 
-    # The number of replicas of the Signal Control collector Deployment managed by the operator. This collector only
-    # exists when Signal Control is enabled (see operator.signalControl.enabled); it receives the Dash0-bound telemetry
-    # of the other two collectors, applies Signal Control and exports to Dash0. More replicas spread the tail-sampling
+    # The number of replicas of the SignalControl collector Deployment managed by the operator. This collector only
+    # exists when SignalControl is enabled (see operator.signalControl.enabled); it receives the Dash0-bound telemetry
+    # of the other two collectors, applies SignalControl and exports to Dash0. More replicas spread the tail-sampling
     # reservoir and the RED-metrics cardinality tracking over more processes; fewer replicas use less memory. Must be
     # at least 1.
     signalControlCollectorReplicas: 2
 
-    # Resource settings for the collector container of the Signal Control collector pod managed by the operator. This
+    # Resource settings for the collector container of the SignalControl collector pod managed by the operator. This
     # collector processes the Dash0-bound telemetry of the whole cluster, so it needs more memory than the per-node
     # collector.
     signalControlCollectorContainerResources:
@@ -1286,7 +1286,7 @@ operator:
         # ephemeral-storage: (no ephemeral-storage request by default; one is derived automatically when the
         # tail-sampling reservoir uses the disk type)
 
-    # Resource settings for the configuration reloader container of the Signal Control collector pod managed by the
+    # Resource settings for the configuration reloader container of the SignalControl collector pod managed by the
     # operator. There should usually be no reason to override this.
     signalControlCollectorConfigurationReloaderContainerResources:
       limits:
@@ -1302,7 +1302,7 @@ operator:
         memory: 12Mi
         # ephemeral-storage: (no ephemeral-storage request by default)
 
-    # An array of pod-level sysctls applied to the Signal Control collector pod, see spec.securityContext.sysctls.
+    # An array of pod-level sysctls applied to the SignalControl collector pod, see spec.securityContext.sysctls.
     # Disabled by default. See daemonSetSysctls above for the use case and the Kubernetes >= 1.29 / Pod Security
     # Admission caveats.
     # Example:
@@ -1310,23 +1310,23 @@ operator:
     #   - name: net.ipv4.tcp_keepalive_time
     #     value: "240"
 
-    # The priority class name for the Signal Control collector pod. If set, this pod will be scheduled with the
+    # The priority class name for the SignalControl collector pod. If set, this pod will be scheduled with the
     # specified priority class. See https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/.
     # signalControlCollectorPriorityClassName:
 
-    # Additional labels to be set on the Signal Control collector Deployment managed by the operator.
+    # Additional labels to be set on the SignalControl collector Deployment managed by the operator.
     signalControlCollectorLabels: {}
 
-    # Additional annotations to be set on the Signal Control collector Deployment managed by the operator.
+    # Additional annotations to be set on the SignalControl collector Deployment managed by the operator.
     signalControlCollectorAnnotations: {}
 
-    # Additional labels to be set on the Signal Control collector pod managed by the operator.
+    # Additional labels to be set on the SignalControl collector pod managed by the operator.
     signalControlCollectorPodLabels: {}
 
-    # Additional annotations to be set on the Signal Control collector pod managed by the operator.
+    # Additional annotations to be set on the SignalControl collector pod managed by the operator.
     signalControlCollectorPodAnnotations: {}
 
-    # An array of tolerations for the Signal Control collector pod managed by the operator. This can be used to make
+    # An array of tolerations for the SignalControl collector pod managed by the operator. This can be used to make
     # sure that the collector pod can be scheduled on nodes where it would not be scheduled otherwise due to Kubernetes
     # taints.
     # Example:
@@ -1337,7 +1337,7 @@ operator:
     #     effect: "NoSchedule"
     signalControlCollectorTolerations: []
 
-    # The nodeAffinity for the Signal Control collector pod managed by the operator. This can be used to constrain
+    # The nodeAffinity for the SignalControl collector pod managed by the operator. This can be used to constrain
     # which nodes the collector pod will be scheduled on.
     #
     # See https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
@@ -1352,7 +1352,7 @@ operator:
                 operator: "In"
                 values: ["linux"]
 
-    # Parameters for the liveness, readiness and startup probes of the Signal Control collector Deployment.
+    # Parameters for the liveness, readiness and startup probes of the SignalControl collector Deployment.
     # See https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
     signalControlCollectorProbes:
       liveness:
@@ -1635,12 +1635,12 @@ operator:
   #      statements:
   #        - truncate_all(attributes, 128)
 
-  # Settings related to Signal Control.
+  # Settings related to SignalControl.
   signalControl:
-    # Whether to enable Signal Control features for this operator install.
+    # Whether to enable SignalControl features for this operator install.
     #
     # If this is set to true and operator.telemetryCollectionEnabled is set to false, the operator only deploys the
-    # Signal Control collector and the Edge Proxy (SCE-only mode), and applications send OTLP directly to the Signal
+    # SignalControl collector and the Edge Proxy (SCE-only mode), and applications send OTLP directly to the Signal
     # Control collector. Switching an existing installation to this mode requires a re-install. See
     # https://www.dash0.com/docs/dash0/monitoring/kubernetes/dash0-operator/signal-control-edge#sce-only-mode.
     enabled: false

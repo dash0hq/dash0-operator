@@ -2791,7 +2791,7 @@ spec:
                   The default connections to the Dash0 API, which the operator uses to manage dashboards, check rules, synthetic
                   checks, views and other Dash0 resources defined as Kubernetes resources. Resources are synchronized to every
                   connection. These settings are independent of `exports`; managing Dash0 resources does not require an export.
-                  Collector edge settings and Signal Control use the endpoint of the first connection. Monitoring resources can
+                  Collector edge settings and SignalControl use the endpoint of the first connection. Monitoring resources can
                   override these settings for their namespace. If omitted, the deprecated `exports[].dash0.apiEndpoint` settings are
                   used.
                 items:
