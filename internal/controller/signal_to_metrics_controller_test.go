@@ -674,6 +674,42 @@ spec:
 						},
 						"spec.output.count: Invalid value",
 					),
+					Entry(
+						"accepts a gauge with gaugeAggregation",
+						func(output *dash0v1alpha1.Dash0SignalToMetricsOutput) {
+							output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeGauge)
+							output.Value = ptr.To("1")
+							output.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregationAvg)
+						},
+						"",
+					),
+					Entry(
+						"rejects gaugeAggregation on a sum",
+						func(output *dash0v1alpha1.Dash0SignalToMetricsOutput) {
+							output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeSum)
+							output.Value = ptr.To("1")
+							output.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregationSum)
+						},
+						"gaugeAggregation is only allowed when type is 'gauge'",
+					),
+					Entry(
+						"rejects gaugeAggregation on an exponential histogram",
+						func(output *dash0v1alpha1.Dash0SignalToMetricsOutput) {
+							output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeExponentialHistogram)
+							output.Value = ptr.To("1")
+							output.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregationMin)
+						},
+						"gaugeAggregation is only allowed when type is 'gauge'",
+					),
+					Entry(
+						"rejects an unknown gaugeAggregation",
+						func(output *dash0v1alpha1.Dash0SignalToMetricsOutput) {
+							output.Type = ptr.To(dash0v1alpha1.Dash0SignalToMetricsOutputTypeGauge)
+							output.Value = ptr.To("1")
+							output.GaugeAggregation = ptr.To(dash0v1alpha1.Dash0GaugeAggregation("median"))
+						},
+						"spec.output.gaugeAggregation: Unsupported value",
+					),
 				)
 
 				DescribeTable(

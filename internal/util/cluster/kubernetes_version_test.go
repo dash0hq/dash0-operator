@@ -31,22 +31,25 @@ var _ = Describe("Kubernetes Version", func() {
 		type parseVersionTest struct {
 			major                  string
 			minor                  string
+			gitVersion             string
 			expectedMajor          int
 			expectedMinor          int
 			expectedString         string
 			expectedOriginalString string
 			expectedDetected       bool
+			expectedGkeVersion     *GkeVersion
 		}
 
 		DescribeTable("should parse the major/minor of a Kubernetes API server version",
 			func(testConfig parseVersionTest) {
 				info := parseKubernetesApiServerVersion(
-					&version.Info{Major: testConfig.major, Minor: testConfig.minor},
+					&version.Info{Major: testConfig.major, Minor: testConfig.minor, GitVersion: testConfig.gitVersion},
 					logd.Discard(),
 				)
 				Expect(info.Detected).To(Equal(testConfig.expectedDetected))
 				Expect(info.String()).To(Equal(testConfig.expectedString))
 				Expect(info.OriginalVersionString).To(Equal(testConfig.expectedOriginalString))
+				Expect(info.GkeVersion).To(Equal(testConfig.expectedGkeVersion))
 				if testConfig.expectedDetected {
 					Expect(info.Version.Major).To(Equal(testConfig.expectedMajor))
 					Expect(info.Version.Minor).To(Equal(testConfig.expectedMinor))
@@ -80,6 +83,27 @@ var _ = Describe("Kubernetes Version", func() {
 				expectedMinor:          31,
 				expectedString:         "1.31",
 				expectedOriginalString: "1.31+",
+				expectedDetected:       true,
+			}),
+			Entry("GKE git version", parseVersionTest{
+				major:                  "1",
+				minor:                  "37+",
+				gitVersion:             "v1.37.2-gke.1042000",
+				expectedMajor:          1,
+				expectedMinor:          37,
+				expectedString:         "1.37",
+				expectedOriginalString: "1.37+",
+				expectedDetected:       true,
+				expectedGkeVersion:     &GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000},
+			}),
+			Entry("git version without GKE suffix", parseVersionTest{
+				major:                  "1",
+				minor:                  "37",
+				gitVersion:             "v1.37.2",
+				expectedMajor:          1,
+				expectedMinor:          37,
+				expectedString:         "1.37",
+				expectedOriginalString: "1.37",
 				expectedDetected:       true,
 			}),
 			Entry("EKS-style minor with text suffix", parseVersionTest{
@@ -269,6 +293,41 @@ var _ = Describe("Kubernetes Version", func() {
 		)
 	})
 
+	Describe("parseGkeVersion", func() {
+		DescribeTable("should parse a GKE version",
+			func(versionString string, expected *GkeVersion) {
+				Expect(parseGkeVersion(versionString)).To(Equal(expected))
+			},
+			Entry("with v prefix", "v1.37.2-gke.1042000", &GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}),
+			Entry("without v prefix", "1.37.2-gke.1042000", &GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}),
+			Entry("surrounding whitespace", " v1.36.6-gke.1000 ", &GkeVersion{Major: 1, Minor: 36, Patch: 6, Build: 1000}),
+			Entry("no GKE suffix", "v1.37.2", nil),
+			Entry("EKS-style vendor suffix", "v1.30.14-eks-3abbec1", nil),
+			Entry("no patch version", "v1.37-gke.1000", nil),
+			Entry("non-numeric GKE patch version number", "v1.37.2-gke.abc", nil),
+			Entry("empty string", "", nil),
+		)
+	})
+
+	Describe("GkeVersion.IsAtLeast", func() {
+		minimum := GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}
+		DescribeTable("should compare the GKE version",
+			func(actual GkeVersion, expected bool) {
+				Expect(actual.IsAtLeast(minimum)).To(Equal(expected))
+			},
+			Entry("same version", GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}, true),
+			Entry("higher GKE patch version number", GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042001}, true),
+			Entry("lower GKE patch version number", GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1041999}, false),
+			Entry("higher patch version with lower GKE patch version number",
+				GkeVersion{Major: 1, Minor: 37, Patch: 3, Build: 1000}, true),
+			Entry("lower patch version with higher GKE patch version number",
+				GkeVersion{Major: 1, Minor: 37, Patch: 1, Build: 9999999}, false),
+			Entry("higher minor version", GkeVersion{Major: 1, Minor: 38, Patch: 0, Build: 1}, true),
+			Entry("lower minor version", GkeVersion{Major: 1, Minor: 36, Patch: 99, Build: 9999999}, false),
+			Entry("higher major version", GkeVersion{Major: 2, Minor: 0, Patch: 0, Build: 1}, true),
+		)
+	})
+
 	Describe("parseKubeletVersion", func() {
 		type parseKubeletVersionTest struct {
 			kubeletVersion         string
@@ -276,6 +335,7 @@ var _ = Describe("Kubernetes Version", func() {
 			expectedMinor          int
 			expectedString         string
 			expectedOriginalString string
+			expectedGkeVersion     *GkeVersion
 			expectError            bool
 		}
 
@@ -295,6 +355,7 @@ var _ = Describe("Kubernetes Version", func() {
 				}
 				Expect(versionInfo.String()).To(Equal(testConfig.expectedString))
 				Expect(versionInfo.OriginalVersionString).To(Equal(testConfig.expectedOriginalString))
+				Expect(versionInfo.GkeVersion).To(Equal(testConfig.expectedGkeVersion))
 			},
 			Entry("plain version", parseKubeletVersionTest{
 				kubeletVersion:         "v1.36.0",
@@ -316,6 +377,7 @@ var _ = Describe("Kubernetes Version", func() {
 				expectedMinor:          31,
 				expectedString:         "1.31",
 				expectedOriginalString: "v1.31.5-gke.1000",
+				expectedGkeVersion:     &GkeVersion{Major: 1, Minor: 31, Patch: 5, Build: 1000},
 			}),
 			Entry("EKS-style vendor suffix", parseKubeletVersionTest{
 				kubeletVersion:         "v1.30.14-eks-3abbec1",
@@ -379,6 +441,7 @@ var _ = Describe("Kubernetes Version", func() {
 			expectedMajor          int
 			expectedMinor          int
 			expectedOriginalString string
+			expectedGkeVersion     *GkeVersion
 			expectedRetryable      bool
 		}
 
@@ -399,6 +462,7 @@ var _ = Describe("Kubernetes Version", func() {
 				Expect(minimumKubeletVersion.Version.Major).To(Equal(testConfig.expectedMajor))
 				Expect(minimumKubeletVersion.Version.Minor).To(Equal(testConfig.expectedMinor))
 				Expect(minimumKubeletVersion.OriginalVersionString).To(Equal(testConfig.expectedOriginalString))
+				Expect(minimumKubeletVersion.GkeVersion).To(Equal(testConfig.expectedGkeVersion))
 			},
 			Entry("single node", detectMinimumKubeletVersionTest{
 				kubeletVersions:        []string{"v1.36.0"},
@@ -429,6 +493,21 @@ var _ = Describe("Kubernetes Version", func() {
 				expectedMajor:          1,
 				expectedMinor:          30,
 				expectedOriginalString: "v1.30.14-eks-3abbec1",
+			}),
+			Entry("GKE nodes with different GKE versions of the same minor version", detectMinimumKubeletVersionTest{
+				kubeletVersions:        []string{"v1.37.3-gke.1000", "v1.37.2-gke.1042000", "v1.37.2-gke.1050000"},
+				expectedDetected:       true,
+				expectedMajor:          1,
+				expectedMinor:          37,
+				expectedOriginalString: "v1.37.3-gke.1000",
+				expectedGkeVersion:     &GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000},
+			}),
+			Entry("GKE nodes and a node without a GKE version", detectMinimumKubeletVersionTest{
+				kubeletVersions:        []string{"v1.37.2-gke.1042000", "v1.37.2"},
+				expectedDetected:       true,
+				expectedMajor:          1,
+				expectedMinor:          37,
+				expectedOriginalString: "v1.37.2-gke.1042000",
 			}),
 			Entry("nodes across major versions", detectMinimumKubeletVersionTest{
 				kubeletVersions:        []string{"v2.0.0", "v1.99.0"},

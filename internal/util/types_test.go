@@ -66,6 +66,35 @@ var _ = Describe("the cluster instrumentation config", func() {
 				Should(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
 		})
 
+		It("should resolve auto to image volume on GKE Autopilot once all kubelets have the minimum GKE version", func() {
+			config := newTestGkeAutopilotClusterInstrumentationConfig(
+				cluster.GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000},
+				startDetection("v1.37.2-gke.1042000", "v1.37.3-gke.1000"),
+			)
+			Eventually(config.ResolveInstrumentationDelivery).
+				Should(Equal(cluster.ResolvedInstrumentationDeliveryImageVolume))
+		})
+
+		It("should keep resolving auto to init container on GKE Autopilot when one kubelet is below the minimum GKE "+
+			"version", func() {
+			config := newTestGkeAutopilotClusterInstrumentationConfig(
+				cluster.GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000},
+				startDetection("v1.37.2-gke.1042000", "v1.37.2-gke.1041999"),
+			)
+			Consistently(config.ResolveInstrumentationDelivery).
+				Should(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
+		})
+
+		It("should keep resolving auto to init container on GKE Autopilot when the API server is below the minimum "+
+			"GKE version", func() {
+			config := newTestGkeAutopilotClusterInstrumentationConfig(
+				cluster.GkeVersion{Major: 1, Minor: 36, Patch: 6, Build: 1000},
+				startDetection("v1.37.2-gke.1042000"),
+			)
+			Consistently(config.ResolveInstrumentationDelivery).
+				Should(Equal(cluster.ResolvedInstrumentationDeliveryInitContainer))
+		})
+
 		It("should resolve an explicitly requested image volume delivery immediately", func() {
 			config := newTestClusterInstrumentationConfig(
 				dash0v1alpha1.InstrumentationDeliveryImageVolume,
@@ -215,6 +244,20 @@ func newTestClusterInstrumentationConfig(
 		cluster.KubernetesVersionInfo{Version: apiServerVersion, Detected: true},
 		minimumKubeletVersionDetector,
 	)
+	return config
+}
+
+func newTestGkeAutopilotClusterInstrumentationConfig(
+	apiServerGkeVersion cluster.GkeVersion,
+	minimumKubeletVersionDetector *cluster.MinimumKubeletVersionDetector,
+) *ClusterInstrumentationConfig {
+	config := newTestClusterInstrumentationConfig(
+		dash0v1alpha1.InstrumentationDeliveryAuto,
+		cluster.KubernetesVersion{Major: apiServerGkeVersion.Major, Minor: apiServerGkeVersion.Minor},
+		minimumKubeletVersionDetector,
+	)
+	config.IsGkeAutopilot = true
+	config.kubernetesApiServerVersion.GkeVersion = &apiServerGkeVersion
 	return config
 }
 

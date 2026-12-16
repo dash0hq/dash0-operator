@@ -6,21 +6,29 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 )
 
 const (
-	collectedLogsBaseDir = "test-resources/e2e/logs"
+	// maxCollectedLogsDirNameBytes is the maximum length of a file name on Linux and macOS.
+	maxCollectedLogsDirNameBytes = 255
+	// charactersReplacedInCollectedLogsDirName are the path separator and the characters that actions/upload-artifact
+	// rejects in file paths, which would fail the upload of all collected logs.
+	charactersReplacedInCollectedLogsDirName = "/\":<>|*?\r\n"
 )
 
 var (
-	collectionIssueLog = "_collection-issues.log"
+	// collectedLogsBaseDir is relative to the root of the repository, E2E_LOGS_DIR overrides it.
+	collectedLogsBaseDir = "test-resources/e2e/logs"
+	collectionIssueLog   = "_collection-issues.log"
 )
 
 func createDirAndDeleteOldCollectedLogs() {
@@ -29,18 +37,45 @@ func createDirAndDeleteOldCollectedLogs() {
 	_ = os.MkdirAll(collectedLogsBaseDir, 0755)
 }
 
-func collectPodInfoAndLogs(specReport SpecReport) {
+// collectedLogsDirName returns the texts of the spec and all its containers, with "_" in place of characters that a
+// file name or an artifact upload does not allow. A name that is too long for a file name starts with a hash of the
+// full name instead of its beginning, which keeps it unique.
+func collectedLogsDirName(specReport SpecReport) string {
 	allTestNodeTexts := append(specReport.ContainerHierarchyTexts, specReport.LeafNodeText)
 	fullyQualifiedTestName := strings.Join(allTestNodeTexts, " - ")
-	outputPath := path.Join(collectedLogsBaseDir, fullyQualifiedTestName)
+	dirName := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(charactersReplacedInCollectedLogsDirName, r) {
+			return '_'
+		}
+		return r
+	}, fullyQualifiedTestName)
+	if len(dirName) <= maxCollectedLogsDirNameBytes {
+		return dirName
+	}
+
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(fullyQualifiedTestName))
+	prefix := fmt.Sprintf("%08x - ", hash.Sum32())
+	tail := dirName[len(dirName)-(maxCollectedLogsDirNameBytes-len(prefix)):]
+	if separatorIndex := strings.Index(tail, " - "); separatorIndex >= 0 {
+		tail = tail[separatorIndex+len(" - "):]
+	}
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return prefix + tail
+}
+
+func collectPodInfoAndLogs(specReport SpecReport) {
+	outputPath := path.Join(collectedLogsBaseDir, collectedLogsDirName(specReport))
 	By(
 		fmt.Sprintf(
 			"!! A failure has occurred. Collecting information about pods and their logs in \"%s\"",
 			outputPath,
 		))
 	if err := os.MkdirAll(outputPath, 0755); err != nil {
-		logCollectionIssue(
-			"Error in collectPodInfoAndLogs, cannot create directory \"%s\": %s",
+		e2ePrint(
+			"Error in collectPodInfoAndLogs, cannot create directory \"%s\": %s\n",
 			outputPath,
 			err.Error(),
 		)
@@ -178,7 +213,7 @@ func getPodNames(namespace string, outputPath string) []string {
 		podNameRaw := podMetadata["name"]
 		if podNameRaw == nil {
 			logCollectionIssue(
-				"Pod metadate for item %d does not have a name attribute:\n%s",
+				"Pod metadata for item %d does not have a name attribute:\n%s",
 				outputPath,
 				podIdx,
 				podsJson,
@@ -225,7 +260,7 @@ func executeCommandAndStoreOutput(fullCommandLine string, outputPath string) {
 func serializeToFile(value any, outputPath string, filename string) {
 	if content, err := json.Marshal(value); err != nil {
 		e2ePrint(
-			"Error in collectPodInfoAndLogs when serializing content for file \"%s\": %s",
+			"Error in collectPodInfoAndLogs when serializing content for file \"%s\": %s\n",
 			filename,
 			err.Error(),
 		)
@@ -236,7 +271,7 @@ func serializeToFile(value any, outputPath string, filename string) {
 
 func logCollectionIssue(format string, outputPath string, a ...any) {
 	appendToFile(
-		[]byte(fmt.Sprintf(format, a...)),
+		[]byte(strings.TrimSuffix(fmt.Sprintf(format, a...), "\n")+"\n"),
 		outputPath,
 		collectionIssueLog,
 	)
@@ -246,7 +281,7 @@ func writeToFile(content []byte, outputPath string, filename string) {
 	fullFileName := path.Join(outputPath, filename)
 	if err := os.WriteFile(fullFileName, content, 0644); err != nil {
 		e2ePrint(
-			"Error in collectPodInfoAndLogs when writing to file \"%s\": %s",
+			"Error in collectPodInfoAndLogs when writing to file \"%s\": %s\n",
 			fullFileName,
 			err.Error(),
 		)
@@ -258,16 +293,16 @@ func appendToFile(content []byte, outputPath string, filename string) {
 	f, err := os.OpenFile(fullFileName, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
 	if err != nil {
 		e2ePrint(
-			"Error in collectPodInfoAndLogs when opening the file \"%s\" for appending: %s",
+			"Error in collectPodInfoAndLogs when opening the file \"%s\" for appending: %s\n",
 			fullFileName,
 			err.Error(),
 		)
 		return
 	}
 	defer func() {
-		if err := f.Close(); err != nil && err == nil {
+		if err := f.Close(); err != nil {
 			e2ePrint(
-				"Error in collectPodInfoAndLogs when closing the file \"%s\" after appending: %s",
+				"Error in collectPodInfoAndLogs when closing the file \"%s\" after appending: %s\n",
 				fullFileName,
 				err.Error(),
 			)
@@ -275,7 +310,7 @@ func appendToFile(content []byte, outputPath string, filename string) {
 	}()
 	if _, err = f.Write(content); err != nil {
 		e2ePrint(
-			"Error in collectPodInfoAndLogs when appending to file \"%s\": %s",
+			"Error in collectPodInfoAndLogs when appending to file \"%s\": %s\n",
 			fullFileName,
 			err.Error(),
 		)

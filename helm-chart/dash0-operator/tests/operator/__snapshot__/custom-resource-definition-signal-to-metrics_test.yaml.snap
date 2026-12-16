@@ -132,6 +132,18 @@ custom resource definition for signal-to-metrics should match snapshot:
                         description:
                           description: Optional description used as metadata on the generated metric.
                           type: string
+                        gaugeAggregation:
+                          description: |-
+                            How the copies of a gauge reported by several collectors are merged into one time series. Only for type gauge.
+                            Defaults to last. With sum, avg, min or max, a collector that stops reporting (for example after a restart) keeps
+                            contributing its latest value for up to 10 minutes.
+                          enum:
+                            - avg
+                            - sum
+                            - min
+                            - max
+                            - last
+                          type: string
                         interval:
                           description: 'Interval at which a data point is emitted for matched signals. Backend bounds: 5s..10m.'
                           pattern: ^(\d+(ms|s|m|h|d|w|M|Q|y))+$
@@ -236,7 +248,7 @@ custom resource definition for signal-to-metrics should match snapshot:
                         type:
                           description: |-
                             The kind of metric computed from value (sum, gauge or exponential-histogram). The fields value, monotonic,
-                            maxSize and count are only allowed when type is set.
+                            maxSize, count and gaugeAggregation are only allowed when type is set.
                           enum:
                             - sum
                             - gauge
@@ -259,6 +271,8 @@ custom resource definition for signal-to-metrics should match snapshot:
                           rule: '!has(self.maxSize) || (has(self.type) && self.type == ''exponential-histogram'')'
                         - message: count is only allowed when type is 'exponential-histogram'
                           rule: '!has(self.count) || (has(self.type) && self.type == ''exponential-histogram'')'
+                        - message: gaugeAggregation is only allowed when type is 'gauge'
+                          rule: '!has(self.gaugeAggregation) || (has(self.type) && self.type == ''gauge'')'
                   required:
                     - display
                     - enabled

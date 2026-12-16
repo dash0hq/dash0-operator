@@ -49,9 +49,12 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SyntheticCheckSpec](),
 		allowedDifferences: map[string]string{
-			"only in client: annotations":                        notSupportedByDash0SyntheticCheckYet,
-			"only in client: notifications.onlyCriticalChannels": notSupportedByDash0SyntheticCheckYet,
-			"only in client: permissions":                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: annotations":                              notSupportedByDash0SyntheticCheckYet,
+			"only in client: notifications.onlyCriticalChannels":       notSupportedByDash0SyntheticCheckYet,
+			"only in client: permissions":                              notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.bearerAuthentication": notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.clientCertificate":    notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.request.oauth2Authentication": notSupportedByDash0SyntheticCheckYet,
 			"required only in CRD: display": "stricter in the custom resource, every synthetic check managed by the " +
 				"operator has a name",
 			"enum only in some union variants: plugin.spec.assertions.criticalAssertions.spec.value": errorAssertionValueReason,
@@ -142,11 +145,27 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
 	}},
+	{"Dash0Dataset", crdSchemaDriftCheck{
+		crdFile:    "dash0.com_dash0datasets.yaml",
+		version:    "v1alpha1",
+		schemaPath: "spec",
+		clientType: reflect.TypeFor[dash0apiclient.DatasetSpec](),
+		allowedDifferences: map[string]string{
+			"only in CRD: display": "sent as metadata.name, like spec.display.name of Dash0Team",
+			"required only in CRD: slug": "stricter in the custom resource, the slug identifies the dataset and " +
+				"cannot change",
+			"enum only in CRD: permissions.role": "stricter in the custom resource, basic_member is the only role the " +
+				"Dash0 API accepts in a dataset grant",
+		},
+	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0generativeaievaluations.yaml",
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.GenerativeAiEvaluationSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: judge.output.spec.levels": "not supported by Dash0GenerativeAiEvaluation yet",
+		},
 	}},
 	{"Dash0Team", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0teams.yaml",

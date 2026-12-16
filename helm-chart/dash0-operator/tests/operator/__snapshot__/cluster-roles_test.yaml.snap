@@ -310,6 +310,22 @@ cluster roles should match snapshot:
           - patch
           - update
       - apiGroups:
+          - dash0.com
+        resources:
+          - dash0datasets
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - dash0.com
+        resources:
+          - dash0datasets/status
+        verbs:
+          - get
+          - patch
+          - update
+      - apiGroups:
           - operator.dash0.com
         resources:
           - dash0spamfilters
@@ -986,6 +1002,22 @@ cluster roles should match snapshot with agent0-connector enabled:
           - patch
           - update
       - apiGroups:
+          - dash0.com
+        resources:
+          - dash0datasets
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - dash0.com
+        resources:
+          - dash0datasets/status
+        verbs:
+          - get
+          - patch
+          - update
+      - apiGroups:
           - operator.dash0.com
         resources:
           - dash0spamfilters
@@ -1546,6 +1578,7 @@ cluster roles should match snapshot with agent0-connector enabled:
       - apiGroups:
           - dash0.com
         resources:
+          - dash0datasets
           - dash0generativeaievaluations
           - dash0teams
         verbs:

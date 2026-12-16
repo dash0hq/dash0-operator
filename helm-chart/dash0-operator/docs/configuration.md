@@ -185,6 +185,10 @@ Here is a list of configuration options for this resource:
     Note that if you are using Kubernetes 1.34 or earlier, and you want to use this setting, you need to enable image volumes when configuring your cluster, since image volumes are disabled by default in versions older than 1.35.
   - `init-container`: always use the init container approach, regardless of the Kubernetes version.
 
+  GKE Autopilot allows image volumes from GKE version 1.37.2-gke.1042000 on.
+  On GKE Autopilot, `auto` uses image volumes only if the GKE version of the Kubernetes API server and of all nodes is 1.37.2-gke.1042000 or later.
+  With `image-volume`, the operator logs a warning and falls back to the init container approach if it has detected an older GKE version for the API server or a node.
+
 * <a href="#operatorconfigurationresource.spec.autoMonitorNamespaces.enabled"><span id="operatorconfigurationresource.spec.autoMonitorNamespaces.enabled">**`spec.autoMonitorNamespaces.enabled`**</span></a>: Controls whether monitoring is set up for namespaces automatically.
   By default, a Dash0Monitoring resource has to be added to each namespace that you want to monitor.
   With automatic namespace monitoring, you can let the Dash0 operator automate this.
@@ -271,6 +275,7 @@ Use it to configure `http` or `grpc` exports, or a combination of exports, which
 Both settings can be combined: the Dash0 export derived from `operator.dash0Export.*` becomes the first entry of `spec.exports`, the entries of `operator.exports` follow.
 However, for any setup with more than one export, we recommend configuring all exports via `operator.exports`, including the `dash0` export(s), instead of spreading them over two different Helm values.
 Note that the entries of `operator.exports` are transported to the operator manager via a Kubernetes ConfigMap, that is, unlike the `operator.dash0Export.*` values, they are applied without restarting the operator manager pod when you change them via `helm upgrade`.
+The same applies to `operator.syntheticsWorker.instances`, which the operator manager writes to `spec.syntheticsWorker.instances`, see [Dash0 Synthetics Worker](synthetics-worker.md).
 
 If an operator configuration resource with any other name already exists in the cluster (e.g. a manually created operator configuration resource), the operator will treat this as an error and refuse to overwrite the existing operator configuration resource with the values provided via Helm.
 
@@ -815,6 +820,10 @@ Allowed values for the instrumentation delivery setting:
   That fallback is best-effort: it does not cover workloads instrumented before the operator manager has inspected the cluster's nodes, nor nodes that join the cluster later on.
   Note that if you are using Kubernetes 1.34 or earlier, and you want to use this setting, you need to enable image volumes when configuring your cluster, since image volumes are disabled by default in versions older than 1.35.
 - `init-container`: always use the init container approach, regardless of the Kubernetes version.
+
+GKE Autopilot allows image volumes from GKE version 1.37.2-gke.1042000 on.
+On GKE Autopilot (`operator.gke.autopilot.enabled=true`), `auto` uses image volumes only if the GKE version of the Kubernetes API server and of all nodes is 1.37.2-gke.1042000 or later.
+With `image-volume`, the operator logs a warning and falls back to the init container approach if it has detected an older GKE version for the API server or a node.
 
 Note: Changing the instrumentation delivery setting for an existing operator installation will not trigger a bulk re-instrumentation of all existing workloads, even for namespaces that are set to `instrumentWorkloadsMode=all`.
 Once a workload has been successfully instrumented, there is no benefit in re-instrumenting it with a different delivery mechanism.

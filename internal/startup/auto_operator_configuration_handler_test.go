@@ -1349,6 +1349,102 @@ var _ = Describe(
 		)
 
 		It(
+			"should create the resource with synthetics-worker instances and update them via UpdateExtraConfig",
+			func() {
+				instancesJSON := json.RawMessage(
+					`[{"locationId":"install-local","authorization":{"secretRef":` +
+						`{"name":"dash0-synthetics-worker-token","key":"token"}},"replicas":2}]`)
+				handler := NewAutoOperatorConfigurationResourceHandler(
+					k8sClient,
+					readyCheckExecuter,
+					operatorConfigurationValuesWithToken,
+					util.ExtraConfig{SyntheticsWorkerInstancesRaw: &instancesJSON},
+				)
+				handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+				_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+				Expect(err).ToNot(HaveOccurred())
+
+				Eventually(
+					func(g Gomega) {
+						operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+						err := k8sClient.Get(
+							ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+							&operatorConfiguration,
+						)
+						g.Expect(err).ToNot(HaveOccurred())
+						instances := operatorConfiguration.Spec.SyntheticsWorker.Instances
+						g.Expect(instances).To(HaveLen(1))
+						g.Expect(instances[0].LocationID).To(Equal("install-local"))
+						g.Expect(instances[0].Authorization).ToNot(BeNil())
+						g.Expect(instances[0].Authorization.Token).To(BeNil())
+						g.Expect(instances[0].Authorization.SecretRef).To(Equal(
+							&dash0common.SecretRef{Name: "dash0-synthetics-worker-token", Key: "token"}))
+						g.Expect(*instances[0].Replicas).To(Equal(int32(2)))
+					}, 5*time.Second, 100*time.Millisecond,
+				).Should(Succeed())
+
+				updatedInstancesJSON := json.RawMessage(
+					`[{"locationId":"install-local","authorization":{"token":"token-1"}},` +
+						`{"locationId":"install-local-2","authorization":{"token":"token-2"}}]`)
+				handler.UpdateExtraConfig(
+					ctx,
+					util.ExtraConfig{SyntheticsWorkerInstancesRaw: &updatedInstancesJSON},
+					logger,
+				)
+
+				Eventually(
+					func(g Gomega) {
+						operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+						err := k8sClient.Get(
+							ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+							&operatorConfiguration,
+						)
+						g.Expect(err).ToNot(HaveOccurred())
+						instances := operatorConfiguration.Spec.SyntheticsWorker.Instances
+						g.Expect(instances).To(HaveLen(2))
+						g.Expect(instances[0].LocationID).To(Equal("install-local"))
+						g.Expect(*instances[0].Authorization.Token).To(Equal("token-1"))
+						g.Expect(instances[1].LocationID).To(Equal("install-local-2"))
+					}, 5*time.Second, 100*time.Millisecond,
+				).Should(Succeed())
+
+				handler.UpdateExtraConfig(ctx, util.ExtraConfig{}, logger)
+
+				Eventually(
+					func(g Gomega) {
+						operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+						err := k8sClient.Get(
+							ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+							&operatorConfiguration,
+						)
+						g.Expect(err).ToNot(HaveOccurred())
+						g.Expect(operatorConfiguration.Spec.SyntheticsWorker.Instances).To(BeEmpty())
+					}, 5*time.Second, 100*time.Millisecond,
+				).Should(Succeed())
+			},
+		)
+
+		It(
+			"should fail to create the resource if the synthetics-worker instances are invalid JSON", func() {
+				invalid := json.RawMessage(`{"locationId":"not-a-list"}`)
+				handler := NewAutoOperatorConfigurationResourceHandler(
+					k8sClient,
+					readyCheckExecuter,
+					operatorConfigurationValuesWithToken,
+					util.ExtraConfig{SyntheticsWorkerInstancesRaw: &invalid},
+				)
+				handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+				_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+				Expect(err).To(
+					MatchError(
+						ContainSubstring(
+							"invalid operator configuration: the synthetics-worker instances cannot be parsed"),
+					),
+				)
+			},
+		)
+
+		It(
 			"should update the existing resource if there already is an auto-operator-configuration-resource", func() {
 				handler1 := NewAutoOperatorConfigurationResourceHandler(
 					k8sClient,

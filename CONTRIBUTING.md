@@ -190,6 +190,10 @@ Moving beyond the quickstart instructions, here are more details on the test scr
 * `test-resources/bin/test-scenario-02-operator-cr-aum.sh`: Deploys the operator to `operator-namespace`, then the
   Dash0 monitoring resource to namespace `test-namespace`, and finally an application under monitoring to the namespace
   `test-namespace`. This is a test scenario for instrumenting _new_ workloads at deploy time via the admission webhook.
+* `test-resources/bin/test-scenario-10-signal-control.sh`: Deploys the operator with Signal Control
+  (`FEATURE_SIGNAL_CONTROL_ENABLED=true`) and the Signal Control resource
+  `test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml`. Use `DEPLOY_SAMPLING_RULE` to also
+  deploy one of the example sampling rules.
 * `test-resources/bin/test-scenario-12-component-settings.sh`: Deploys the operator with Signal Control and the
   agent0-connector, then sets the component settings via `spec.components` of the operator configuration resource and
   of the Signal Control resource (see `test-resources/component-settings`). Some of them are also set to different
@@ -307,11 +311,22 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     `test-resources/customresources/dash0signaltometrics` to deploy a signal-to-metrics resource that will be
     synchronized to Dash0 via the Dash0 API. E.g. `DEPLOY_SIGNAL_TO_METRICS=spans` will deploy `spans.yaml`.
     This defaults to being empty, which means no resource will be deployed.
+    * `DEPLOY_SAMPLING_RULE`: Set to the name of one of the example files in
+      `test-resources/customresources/dash0samplingrule` to deploy a sampling rule resource. E.g.
+      `DEPLOY_SAMPLING_RULE=probabilistic` will deploy `probabilistic.yaml`. This requires
+      `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when Signal Control is
+      enabled.
+      This defaults to being empty, which means no resource will be deployed.
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
       corresponds to the Helm setting `operator.instrumentation.enablePythonAutoInstrumentation=false`. This defaults
       to "true".
     * `ENABLE_RUBY_AUTO_INSTRUMENTATION`: Set this to "false" to disable Ruby auto-instrumentation. This corresponds to
       the Helm setting `operator.instrumentation.enableRubyAutoInstrumentation=false`. This defaults to "true".
+    * `FEATURE_SIGNAL_CONTROL_ENABLED`: Set this to "true" to enable Signal Control. This corresponds to the Helm
+      setting `operator.signalControl.enabled=true`. Test scenarios that deploy a Signal Control resource only do so
+      when this is "true".
+      This defaults to "false", except in test scenario 16, where it defaults to "true". Test scenarios 10, 12 and 15
+      always set it to "true".
     * `FILELOG_OFFSETS_PVC`: Use a persistent volume claim to store filelog offsets, instead of letting the operator
       choose the storage. Possible values:
         * `FILELOG_OFFSETS_PVC=kind`: deploy a PersistentVolume and PersistentVolumeClaim suitable for kind clusters
@@ -467,6 +482,17 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_DIGEST`
     * `FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_PULL_POLICY`
+* The Signal Control collector and Edge Proxy images are not built in this repository, so `IMAGE_REPOSITORY_PREFIX`,
+  `IMAGE_TAG` and `PULL_POLICY` do not apply to them. By default, the scripts use the published images that
+  `helm-chart/dash0-operator/values.yaml` pins. Use these variables to override them:
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_REPOSITORY`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_TAG`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_DIGEST`
+    * `SIGNAL_CONTROL_COLLECTOR_IMAGE_PULL_POLICY`
+    * `EDGE_PROXY_IMAGE_REPOSITORY`
+    * `EDGE_PROXY_IMAGE_TAG`
+    * `EDGE_PROXY_IMAGE_DIGEST`
+    * `EDGE_PROXY_IMAGE_PULL_POLICY`
 * Similar environment variables are available for the test applications:
     * `TEST_IMAGE_REPOSITORY_PREFIX`: container registry for all test applications (defaults to "").
     * `TEST_IMAGE_TAG`: image tag for all test applications (defaults to "latest").
@@ -528,6 +554,13 @@ In general, the end-to-end tests can be run via `make test-e2e`.
 The make target `test-e2e` assumes that all required images have been built beforehand and are available in the target
 Kubernetes cluster (the one associated with the kubectl context determined by `E2E_KUBECTX`).
 
+In CI, the end-to-end tests run in three shards in parallel, each shard against its own kind cluster, all clusters on the same runner (see `test-resources/bin/e2e-shards.sh`).
+A run with a focus (for example `/run-e2e operator upgrade`) uses a single cluster instead.
+The shards are defined by the Ginkgo labels `e2e-shard-1`, `e2e-shard-2` and `e2e-shard-3` on the containers in `test/e2e/e2e_test.go`.
+Tests without a shard label on any of their containers run in the third shard.
+`GINKGO_LABEL_FILTER` runs only the tests that match a Ginkgo label filter, for example `make test-e2e GINKGO_LABEL_FILTER=e2e-shard-1` runs the tests of the first shard.
+The label filters of the other shards are defined in `test-resources/bin/e2e-shards.sh`.
+
 The tests can also be run with images from any registry, like this:
 ```
 IMAGE_REPOSITORY_PREFIX=ghcr.io/dash0hq/ \
@@ -556,6 +589,9 @@ When an end-to-end test case fails, the test suite automatically collects pod de
 from the Kubernetes cluster at the time of the failure.
 The collected data can be found in `test-resources/e2e/logs`.
 It is often helpful to understand why the test case has failed.
+`E2E_LOGS_DIR` sets a different directory for the collected data, relative to the root of the repository.
+The test suite deletes this directory when it starts.
+In CI, each shard writes its collected data to `test-resources/e2e/logs/shard-<n>`, and its complete output to `test-resources/e2e/logs/shard-output`.
 In addition, the data that the OpenTelemetry collectors emitted during the test suite can be reviewed in a couple of
 places:
 - While the test suite is running: Via the logs of the `otlp-sink` pod's `otelcol` container (the collector
@@ -566,7 +602,7 @@ places:
   `docker run -it --rm --privileged --pid=host justincormack/nsenter1` or a similar mechanism to get access.)
   The volume contains three files, `logs.jsonl`, `metrics.jsonl`, and `traces.jsonl`, which are newline delimited JSON
   files of the collected telemetry.
-- After a failed test: In `test-resources/e2e/logs/kubectl_-n_otlp-sink_logs_otlp-sink-.*_--all-containers=true`.
+- After a failed test: In `test-resources/e2e/logs/<test name>/kubectl_-n_otlp-sink_logs_otlp-sink-.*_--all-containers=true.txt`.
 
 ### Installing Basic Infrastructure for End-to-End Tests
 
@@ -634,6 +670,28 @@ E2E_KUBECTX=$kubectx_for_your_test_cluster \
   make all-auxiliary-images push-all-auxiliary-images test-e2e
 ```
 
+## Triggering CI Checks via Pull Request Comments
+
+The end-to-end tests and the GKE Autopilot WorkloadAllowlist check do not run automatically for pull requests.
+A comment on a pull request that starts with one of the following commands triggers them:
+
+* `/run-e2e`: Runs the end-to-end tests on a kind cluster.
+* `/run-e2e-then-review`: Runs the end-to-end tests, and marks the pull request as ready for review if they pass.
+* `/run-e2e-then-merge`: Runs the end-to-end tests, and enables auto-merge if they pass.
+  This is refused for draft pull requests, and when the head of the pull request has moved since the tests started.
+* `/run-allowlist-check`: Deploys the Helm chart and the images built from the branch to a GKE Autopilot cluster, to
+  check whether the change requires updating the GKE Autopilot WorkloadAllowlists.
+
+`/run-e2e`, `/run-e2e-then-review` and `/run-e2e-then-merge` accept a Ginkgo focus on the same line to run a subset
+of the tests, for example `/run-e2e operator upgrade`.
+The focus is a case-insensitive regular expression, and a focus that matches no test fails the run.
+
+Only users with write access to the repository can trigger the checks.
+The commands only work for pull requests from branches of this repository, not for pull requests from forks.
+Every comment starts a separate run of the end-to-end tests, a newer comment does not cancel a running one.
+The GKE Autopilot WorkloadAllowlist check uses a shared cluster, so only one check runs at a time.
+A check that is triggered while another one is already waiting replaces the waiting one, which then posts no result.
+
 ## Migration Strategy When Updating Instrumentation Values
 
 When a new release of the operator changes the instrumentation values (new or changed environment variables, new labels,
@@ -641,25 +699,6 @@ new volumes etc.), we need to make sure that previously instrumented workloads a
 be accompanied by corresponding tests (for example new test cases in `workload_modifier_test.go`, see the test suite
 `"when updating instrumentation from 0.5.1 to 0.6.0"` in commit 300a765a64a42d98dcc6d9a66dccc534b610ab65 for an
 example).
-
-## Signal Control Development
-
-### Prerequisites
-
-- Signal Control images are currently not publicly available, for this reason, access to a private container registry that
-serves these images is required.
-
-### Testing
-
-- Set `IMAGE_REPOSITORY_PREFIX` to a repo containing the images or set the individual images explicitly via helm values.
-- Install the operator helm chart with `operator.signalControl.enabled=true`
-  - This will instruct helm to set the right collector image and also install the Signal Control CRDs.
-- You can now create a `Dash0SignalControl` CR and add `Dash0SamplingRule`s.
-
-A test scenario is available in [test-resources/bin/test-scenario-10-signal-control.sh](test-resources/bin/test-scenario-10-signal-control.sh)
-and example sampling rules can be found in [test-resources/customresources/dash0samplingrule](test-resources/customresources/dash0samplingrule).
-SCE-only mode can be tested with
-[test-resources/bin/test-scenario-15-signal-control-only.sh](test-resources/bin/test-scenario-15-signal-control-only.sh).
 
 ## OLM Bundle
 

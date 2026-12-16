@@ -9,6 +9,12 @@ metadata:
       OpenTelemetry and send them to Dash0.
     repository: https://github.com/dash0hq/dash0-operator
     support: Dash0
+  # The platforms that every image of the bundle is built for. Without arch labels, OLM assumes amd64 only, and the
+  # OpenShift web console hides the operator on clusters without amd64 nodes.
+  labels:
+    operatorframework.io/arch.amd64: supported
+    operatorframework.io/arch.arm64: supported
+    operatorframework.io/os.linux: supported
   name: dash0-operator.v0.0.0
 spec:
   apiservicedefinitions: {}

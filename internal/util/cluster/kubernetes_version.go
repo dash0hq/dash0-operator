@@ -53,12 +53,17 @@ var (
 	// (1.31), via a feature gate.
 	imageVolumesHardMinimumVersion = KubernetesVersion{Major: 1, Minor: 31}
 
+	// imageVolumesGkeAutopilotMinimumVersion is the lowest GKE version in which GKE Autopilot allows image volumes.
+	imageVolumesGkeAutopilotMinimumVersion = GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}
+
 	// trafficDistributionMinimumVersion is the lowest Kubernetes version that enables the service field
 	// spec.trafficDistribution by default (1.31, beta; GA in 1.33). 1.30 has the field but its feature gate defaults to
 	// false, so the API server prunes it.
 	trafficDistributionMinimumVersion = KubernetesVersion{Major: 1, Minor: 31}
 
 	leadingDigitsRegex = regexp.MustCompile(`^[0-9]+`)
+
+	gkeVersionRegex = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)-gke\.([0-9]+)`)
 )
 
 // KubernetesVersion holds the major and minor version of a Kubernetes component.
@@ -79,6 +84,51 @@ func (v KubernetesVersion) String() string {
 	return fmt.Sprintf("%d.%d", v.Major, v.Minor)
 }
 
+// GkeVersion holds a GKE version like 1.37.2-gke.1042000, that is, the Kubernetes major, minor and patch version plus
+// the GKE patch version number.
+type GkeVersion struct {
+	Major int
+	Minor int
+	Patch int
+	Build int
+}
+
+// IsAtLeast reports whether this GKE version is at least the given GKE version.
+func (v GkeVersion) IsAtLeast(min GkeVersion) bool {
+	if v.Major != min.Major {
+		return v.Major > min.Major
+	}
+	if v.Minor != min.Minor {
+		return v.Minor > min.Minor
+	}
+	if v.Patch != min.Patch {
+		return v.Patch > min.Patch
+	}
+	return v.Build >= min.Build
+}
+
+func (v GkeVersion) String() string {
+	return fmt.Sprintf("%d.%d.%d-gke.%d", v.Major, v.Minor, v.Patch, v.Build)
+}
+
+// parseGkeVersion parses a GKE version like "v1.37.2-gke.1042000", as reported by the Kubernetes API server and the
+// kubelets of a GKE cluster. It returns nil for a version without the GKE suffix.
+func parseGkeVersion(versionString string) *GkeVersion {
+	match := gkeVersionRegex.FindStringSubmatch(strings.TrimSpace(versionString))
+	if match == nil {
+		return nil
+	}
+	numbers := make([]int, 4)
+	for i := range numbers {
+		number, err := strconv.Atoi(match[i+1])
+		if err != nil {
+			return nil
+		}
+		numbers[i] = number
+	}
+	return &GkeVersion{Major: numbers[0], Minor: numbers[1], Patch: numbers[2], Build: numbers[3]}
+}
+
 // KubernetesVersionInfo holds KubernetesVersion (e.g. the major and minor version of a Kubernetes component), with all
 // vendor-specific suffixes (like "+" on GKE or "-eks-abc1234" on EKS) removed from the numeric fields, plus the version
 // string it was originally parsed from. Depending on the context, the value can refer to the Kubernetes API server
@@ -94,6 +144,10 @@ type KubernetesVersionInfo struct {
 	// yet), and then Version is the zero value. Callers must check Detected before acting on Version, and fall back to
 	// behavior that is safe for old Kubernetes versions if it is false.
 	Detected bool
+
+	// GkeVersion is the full GKE version if the version has the GKE suffix "-gke.N", otherwise nil. For the minimum
+	// kubelet version, it is the minimum GKE version among all nodes, and nil unless all nodes have a GKE version.
+	GkeVersion *GkeVersion
 }
 
 // IsAtLeast reports whether the version from this KubernetesVersionInfo is at least the given major.minor version. It
@@ -250,6 +304,8 @@ func detectMinimumKubeletVersion(
 	pgr.PageSize = nodeListPageSize
 
 	var minimumKubeletVersion *KubernetesVersionInfo
+	var minimumGkeVersion *GkeVersion
+	allNodesHaveGkeVersion := true
 	if err := pgr.EachListItem(ctx, metav1.ListOptions{}, func(object runtime.Object) error {
 		node, isNode := object.(*corev1.Node)
 		if !isNode {
@@ -263,6 +319,11 @@ func detectMinimumKubeletVersion(
 		if minimumKubeletVersion == nil || !kubeletVersionInfo.IsAtLeast(minimumKubeletVersion.Version) {
 			minimumKubeletVersion = &kubeletVersionInfo
 		}
+		if kubeletVersionInfo.GkeVersion == nil {
+			allNodesHaveGkeVersion = false
+		} else if minimumGkeVersion == nil || !kubeletVersionInfo.GkeVersion.IsAtLeast(*minimumGkeVersion) {
+			minimumGkeVersion = kubeletVersionInfo.GkeVersion
+		}
 		return nil
 	}); err != nil {
 		return KubernetesVersionInfo{}, err
@@ -270,7 +331,12 @@ func detectMinimumKubeletVersion(
 	if minimumKubeletVersion == nil {
 		return KubernetesVersionInfo{}, fmt.Errorf("the cluster has no nodes")
 	}
-	return *minimumKubeletVersion, nil
+	result := *minimumKubeletVersion
+	result.GkeVersion = nil
+	if allNodesHaveGkeVersion {
+		result.GkeVersion = minimumGkeVersion
+	}
+	return result, nil
 }
 
 func parseKubernetesApiServerVersion(apiServerVersion *version.Info, logger logd.Logger) KubernetesVersionInfo {
@@ -292,12 +358,13 @@ func parseKubernetesApiServerVersion(apiServerVersion *version.Info, logger logd
 		Version:               KubernetesVersion{Major: major, Minor: minor},
 		OriginalVersionString: versionString,
 		Detected:              true,
+		GkeVersion:            parseGkeVersion(apiServerVersion.GitVersion),
 	}
 }
 
 // parseKubeletVersion parses the kubelet version reported in a node's status.nodeInfo.kubeletVersion, for example
 // "v1.36.0", "v1.31.5-gke.1000" or "v1.30.14-eks-3abbec1". Only the major and minor version are retained, the patch
-// version and any vendor suffix are discarded.
+// version and any vendor suffix are discarded, except for the full GKE version (see KubernetesVersionInfo.GkeVersion).
 func parseKubeletVersion(kubeletVersion string, logger logd.Logger) (KubernetesVersionInfo, error) {
 	logger.Debug("kubelet version", "version", kubeletVersion)
 	segments := strings.SplitN(strings.TrimPrefix(strings.TrimSpace(kubeletVersion), "v"), ".", 3)
@@ -317,6 +384,7 @@ func parseKubeletVersion(kubeletVersion string, logger logd.Logger) (KubernetesV
 		Version:               KubernetesVersion{Major: major, Minor: minor},
 		Detected:              true,
 		OriginalVersionString: kubeletVersion,
+		GkeVersion:            parseGkeVersion(kubeletVersion),
 	}, nil
 }
 

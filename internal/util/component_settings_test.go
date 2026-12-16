@@ -1762,6 +1762,8 @@ var helmOnlyExtraConfigKeys = map[string]string{
 		"which has spec.filter",
 	"transform": "only used for the operator configuration resource that the operator creates from the Helm values, " +
 		"which has spec.transform",
+	"syntheticsWorkerInstances": "only used for the operator configuration resource that the operator creates from the " +
+		"Helm values, which has spec.syntheticsWorker.instances",
 }
 
 // componentSettingPrerequisites are the settings in spec.components that only take effect if other settings are set to

@@ -193,7 +193,9 @@ processors:
     # Never overwrite resource attributes already set by the receivers (e.g. per-object k8s.* attributes from the
     # k8s_cluster receiver); the detected node identity must not clobber cluster-scoped attributes.
     override: false
-    timeout: 2s
+    # The timeout bounds each detection run, including the sequential metadata lookups of the gcp detector, which take
+    # several seconds while the metadata server responds slowly.
+    timeout: 3s
     eks:
       node_from_env_var: K8S_NODE_NAME
     ec2:

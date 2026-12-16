@@ -635,7 +635,9 @@ processors:
     - aks
     - k8s_api
     - system
-    timeout: 2s
+    # The timeout bounds each detection run, including the sequential metadata lookups of the gcp detector, which take
+    # several seconds while the metadata server responds slowly.
+    timeout: 3s
     eks:
       node_from_env_var: K8S_NODE_NAME
     k8s_api:
