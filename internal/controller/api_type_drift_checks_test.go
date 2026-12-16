@@ -99,8 +99,14 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 	notificationChannelConfigCheck("pagerdutyConfig", reflect.TypeFor[dash0apiclient.PagerDutyConfig]()),
 	notificationChannelConfigCheck("teamsWebhookConfig", reflect.TypeFor[dash0apiclient.TeamsWebhookConfig]()),
 	notificationChannelConfigCheck("discordWebhookConfig", reflect.TypeFor[dash0apiclient.DiscordWebhookConfig]()),
-	notificationChannelConfigCheck("googleChatWebhookConfig",
-		reflect.TypeFor[dash0apiclient.GoogleChatWebhookConfig]()),
+	func() namedCrdSchemaDriftCheck {
+		check := notificationChannelConfigCheck("googleChatWebhookConfig",
+			reflect.TypeFor[dash0apiclient.GoogleChatWebhookConfig]())
+		check.check.allowedDifferences = map[string]string{
+			"only in client: threadByAlert": "not supported by Dash0NotificationChannel yet",
+		}
+		return check
+	}(),
 	notificationChannelConfigCheck("ilertConfig", reflect.TypeFor[dash0apiclient.IlertConfig]()),
 	notificationChannelConfigCheck("allQuietConfig", reflect.TypeFor[dash0apiclient.AllQuietConfig]()),
 	notificationChannelConfigCheck("mattermostWebhookConfig",
@@ -156,6 +162,8 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 				"cannot change",
 			"enum only in CRD: permissions.role": "stricter in the custom resource, basic_member is the only role the " +
 				"Dash0 API accepts in a dataset grant",
+			"only in client: processing.tracesSamplingFloor": "not supported by Dash0Dataset yet",
+			"only in client: retention.sessionReplays":       "not supported by Dash0Dataset yet",
 		},
 	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{

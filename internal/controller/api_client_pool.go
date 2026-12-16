@@ -5,8 +5,7 @@ package controller
 
 import (
 	"container/list"
-	"fmt"
-	"strings"
+	"errors"
 	"sync"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
@@ -25,8 +24,9 @@ type pooledApiClient struct {
 	apiClient dash0apiclient.Client
 }
 
-// invalidAuthTokenError is returned for a token that the Dash0 API client refuses to use. The Dash0 API would reject
-// such a token anyway, so it is treated like an HTTP 401 response.
+// invalidAuthTokenError is returned for a token the Dash0 API never accepts: a public token, or a malformed one (empty,
+// surrounding whitespace, a leading "Bearer "). The Dash0 API would reject such a token anyway, so it is treated like an
+// HTTP 401 response.
 type invalidAuthTokenError struct {
 	err error
 }
@@ -62,7 +62,7 @@ func NewApiClientPool(transport *dash0apiclient.Transport, userAgent string) *Ap
 }
 
 // Get returns the client for the given endpoint and token, creating it on first use. It returns an error if the
-// client cannot be created, for example because the endpoint is not a valid URL or the token is malformed.
+// client cannot be created, for example because the endpoint is not a valid URL or the token is malformed or public.
 func (p *ApiClientPool) Get(endpoint string, token string) (dash0apiclient.Client, error) {
 	key := apiClientKey{endpoint: endpoint, token: token}
 	p.mutex.Lock()
@@ -71,21 +71,15 @@ func (p *ApiClientPool) Get(endpoint string, token string) (dash0apiclient.Clien
 		p.lru.MoveToFront(element)
 		return element.Value.(*pooledApiClient).apiClient, nil
 	}
-	if !strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixStatic) && !strings.HasPrefix(token, dash0apiclient.AuthTokenPrefixOAuth) {
-		return nil, &invalidAuthTokenError{
-			err: fmt.Errorf(
-				"the Dash0 auth token is invalid, it must start with %q or %q",
-				dash0apiclient.AuthTokenPrefixStatic,
-				dash0apiclient.AuthTokenPrefixOAuth,
-			),
-		}
-	}
 	apiClient, err := dash0apiclient.NewClient(
 		dash0apiclient.WithApiUrl(endpoint),
 		dash0apiclient.WithAuthToken(token),
 		dash0apiclient.WithTransport(p.transport),
 		dash0apiclient.WithUserAgent(p.userAgent),
 	)
+	if errors.Is(err, dash0apiclient.ErrPublicAuthToken) || errors.Is(err, dash0apiclient.ErrInvalidAuthToken) {
+		return nil, &invalidAuthTokenError{err: err}
+	}
 	if err != nil {
 		return nil, err
 	}
