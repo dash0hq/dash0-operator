@@ -287,10 +287,11 @@ All processing that the per-node collector and the cluster metrics collector add
 - non-Dash0 exports
 - profiles
 - log collection (including the logs of the operator's own pods), Kubernetes event collection, Prometheus scraping and infrastructure metrics (kubelet stats, cluster metrics)
-- automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`)
 
 As with `operator.telemetryCollectionEnabled=false` without Signal Control, most settings of the `Dash0OperatorConfiguration` and `Dash0Monitoring` resources that enable these features are rejected.
 The others have no effect.
+
+Automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`) is available in SCE-only mode, but the Dash0Monitoring resources it creates do not collect telemetry; they only synchronize Dash0 resources like dashboards, check rules, views or synthetic checks, see [Automatic Namespace Monitoring](configuration.md#automatic-namespace-monitoring).
 
 The Edge Proxy sends its self-monitoring telemetry directly to the export of the operator configuration, unless that export is not a Dash0 export.
 On GKE Autopilot, the Edge Proxy does not send self-monitoring telemetry until its GKE Autopilot allowlist has been updated.
