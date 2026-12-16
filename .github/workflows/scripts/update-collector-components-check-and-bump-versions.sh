@@ -36,6 +36,7 @@ core_versions_yaml=core_versions.yaml
 contrib_versions_yaml=contrib_versions.yaml
 builder_config=images/collector/src/builder/config.yaml
 telemetry_module_dir=images/collector/src/telemetry
+file_provider_module_dir=images/collector/src/fileprovider
 watch_stall_test_module_dir=images/collector/src/watchstalltest
 patched_k8sinventory_dir=images/collector/src/k8sinventory
 prepare_patched_k8sinventory=images/collector/src/k8sinventory-patch/prepare-patched-k8sinventory.sh
@@ -112,10 +113,11 @@ function update_components {
   local new_version_for_this_module
 
   for component_type in "${component_types[@]}"; do
+    # Local modules (the ones with a path, like the file provider) have no upstream version to update them to.
     modules=$( \
       type=".$component_type" \
       yq \
-      'eval(strenv(type))[] | .gomod | sub(" v\d+\.\d+\.\d+", "")' "$builder_config"
+      'eval(strenv(type))[] | select(has("path") | not) | .gomod | sub(" v\d+\.\d+\.\d+", "")' "$builder_config"
     )
 
     while IFS= read -r module; do
@@ -293,8 +295,8 @@ function update_module_requirements {
   # Every indirect requirement of the module comes from one of its direct requirements, so the whole set is dropped and
   # re-derived by go mod tidy below. Without that, an indirect version that ended up above what the components require -
   # a stray "go get -u", a hand edit - would stay there forever: go mod tidy raises versions but never lowers them, and
-  # the telemetry module takes part in the module resolution of the collector binary, so that version would silently
-  # become the minimum for the whole binary.
+  # the telemetry and file provider modules take part in the module resolution of the collector binary, so that version
+  # would silently become the minimum for the whole binary.
   local indirect_requirements
   indirect_requirements=$( \
     go mod edit -json "$module_dir/go.mod" \
@@ -326,11 +328,13 @@ function update_module_requirements {
   return 0
 }
 
-# The module versions of the telemetry module and the watch stall test module are aligned with the builder config:
+# The module versions of the telemetry module, the file provider module and the watch stall test module are aligned
+# with the builder config:
 # - when the collector components have just been updated, the modules' dependency versions are updated with them
 # - when the collector components were already up to date, but the modules' dependency versions are not aligned, this
 #   will be reconciled
 update_module_requirements "$telemetry_module_dir"
+update_module_requirements "$file_provider_module_dir"
 
 # The watch stall test module uses the patched copy of internal/k8sinventory, which has to be generated for the contrib
 # version of the builder config before the module's requirements can be resolved. When the patch does not apply to that

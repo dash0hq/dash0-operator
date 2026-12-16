@@ -347,6 +347,8 @@ const (
 	appKubernetesIoManagedByValue = "dash0-operator"
 
 	// config paths / config volume mount paths
+	// The file provider of the collector image (images/collector/src/fileprovider/provider.go) and the image's
+	// entrypoint.sh hard-code collectorConfigurationFilePath, the collector only loads its configuration from that path.
 	collectorConfigurationYaml        = "config.yaml"
 	collectorConfigDirPath            = "/etc/otelcol/conf"
 	collectorConfigurationFilePath    = collectorConfigDirPath + "/" + collectorConfigurationYaml

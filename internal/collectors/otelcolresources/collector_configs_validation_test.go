@@ -278,9 +278,13 @@ func validateCollectorConfiguration(collectorImage string, configuration rendere
 
 	// Some components require existing directories. In a cluster, these directories are volume mounts of the collector
 	// pod. We use tmpfs mounts here. The container runtime creates them before the container starts, which the
-	// collector's unprivileged user cannot do itself. The service account directory holds the files the script below
-	// writes.
-	directories := append(collectorConfigurationRequiredDirectories(configuration.content), serviceAccountDirectory)
+	// collector's unprivileged user cannot do itself. The service account directory and the configuration directory hold
+	// the files the script below writes.
+	directories := append(
+		collectorConfigurationRequiredDirectories(configuration.content),
+		serviceAccountDirectory,
+		collectorConfigDirPath,
+	)
 
 	arguments := make([]string, 0, len(baseArguments)+2*len(environment)+2*len(directories)+3)
 	arguments = append(arguments, baseArguments...)
@@ -300,13 +304,15 @@ func validateCollectorConfiguration(collectorImage string, configuration rendere
 	script += fmt.Sprintf("cat > %s/ca.crt <<'DASH0_CA_CERTIFICATE_EOF'\n%sDASH0_CA_CERTIFICATE_EOF\n",
 		serviceAccountDirectory, validationCaCertificate())
 
-	validateCommand := "exec /otelcol validate --config=/tmp/config.yaml"
+	// The file provider of the operator's collector image only reads the configuration file at the path the operator
+	// passes to the collector in a cluster, see images/collector/src/fileprovider.
+	validateCommand := "exec /otelcol validate --config=file:" + collectorConfigurationFilePath
 	if len(configuration.featureGates) > 0 {
 		validateCommand += " --feature-gates=" + strings.Join(configuration.featureGates, ",")
 	}
 	// The configuration is piped into the container instead of being mounted, so that the test does not depend on the
 	// container runtime being allowed to bind-mount the directory the test writes to.
-	script += "cat > /tmp/config.yaml\n" + validateCommand + "\n"
+	script += "cat > " + collectorConfigurationFilePath + "\n" + validateCommand + "\n"
 
 	arguments = append(arguments, collectorImage, "-c", script)
 

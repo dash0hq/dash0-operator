@@ -14,10 +14,17 @@ branch_name="update-dash0-collector-components"
 config_file="images/collector/src/builder/config.yaml"
 telemetry_go_mod="images/collector/src/telemetry/go.mod"
 telemetry_module_files=("$telemetry_go_mod" "images/collector/src/telemetry/go.sum")
+file_provider_go_mod="images/collector/src/fileprovider/go.mod"
+file_provider_module_files=("$file_provider_go_mod" "images/collector/src/fileprovider/go.sum")
 watch_stall_test_go_mod="images/collector/src/watchstalltest/go.mod"
 watch_stall_test_module_files=("$watch_stall_test_go_mod" "images/collector/src/watchstalltest/go.sum")
 # All files that update-collector-components-check-and-bump-versions.sh can modify.
-changed_files=("$config_file" "${telemetry_module_files[@]}" "${watch_stall_test_module_files[@]}")
+changed_files=(
+  "$config_file"
+  "${telemetry_module_files[@]}"
+  "${file_provider_module_files[@]}"
+  "${watch_stall_test_module_files[@]}"
+)
 
 # Base commit that the new branch will be based on.
 base_sha=$(git rev-parse HEAD)
@@ -44,16 +51,16 @@ if [[ "${components_updated:-false}" == "true" ]]; then
   commit_message="chore(deps): bump Dash0 collector components (${new_core_stable_version}/${new_core_beta_version}/${new_contrib_stable_version}/${new_contrib_beta_version})"
   pr_body=$(printf 'Update to:\n- core stable version: %s\n- core beta version: v%s\n- contrib stable version: v%s\n- contrib beta version: v%s' \
     "$new_core_stable_version" "$new_core_beta_version" "$new_contrib_stable_version" "$new_contrib_beta_version")
-  for go_mod in "$telemetry_go_mod" "$watch_stall_test_go_mod"; do
+  for go_mod in "$telemetry_go_mod" "$file_provider_go_mod" "$watch_stall_test_go_mod"; do
     if ! git diff-files --quiet -- "$go_mod" "$(dirname "$go_mod")/go.sum"; then
       pr_body="${pr_body}"$'\n\n'$(printf 'Also aligns the collector modules required by %s with these versions.' "$go_mod")
     fi
   done
 else
-  commit_message="chore(deps): align the collector telemetry and test modules with the builder config"
+  commit_message="chore(deps): align the collector telemetry, file provider and test modules with the builder config"
   pr_body=$(printf \
-    'The collector modules required by %s or %s had drifted from the component versions in %s. No component was updated.' \
-    "$telemetry_go_mod" "$watch_stall_test_go_mod" "$config_file")
+    'The collector modules required by %s, %s or %s had drifted from the component versions in %s. No component was updated.' \
+    "$telemetry_go_mod" "$file_provider_go_mod" "$watch_stall_test_go_mod" "$config_file")
 fi
 
 # shellcheck disable=SC2154

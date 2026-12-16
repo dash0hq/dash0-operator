@@ -13,6 +13,9 @@ COPY collector/src/builder /src/builder
 # builder/config.yaml.
 COPY collector/src/telemetry /src/telemetry
 COPY pkg/nodeuid /src/pkg/nodeuid
+# File provider that only serves the collector configuration file, see collector/src/fileprovider/provider.go. The
+# layout has to match the path in builder/config.yaml.
+COPY collector/src/fileprovider /src/fileprovider
 
 # Patch for the contrib module internal/k8sinventory, see collector/src/k8sinventory-patch/README.md.
 COPY collector/src/k8sinventory-patch /src/k8sinventory-patch
