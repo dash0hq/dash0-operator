@@ -82,6 +82,56 @@ var _ = Describe("Converting an SLO to the API client's SloDefinition", func() {
 		}))
 		Expect(roundTripped).ToNot(HaveKey("status"))
 	})
+
+	It("loses no field of a threshold SLO spec", func() {
+		unstructuredSLO, err := structToMap(fullyPopulatedThresholdSLO())
+		Expect(err).ToNot(HaveOccurred())
+
+		sloDefinition, err := mapToSLODefinition(unstructuredSLO.Object)
+		Expect(err).ToNot(HaveOccurred())
+		serialized, err := json.Marshal(sloDefinition)
+		Expect(err).ToNot(HaveOccurred())
+		roundTripped := map[string]any{}
+		Expect(json.Unmarshal(serialized, &roundTripped)).To(Succeed())
+
+		Expect(roundTripped["spec"]).To(Equal(map[string]any{
+			"description":     "The p95 checkout latency stays below 500ms in 99 percent of all minutes.",
+			"service":         "shop/checkout",
+			"budgetingMethod": "Timeslices",
+			"timeWindow": []any{
+				map[string]any{
+					"duration":  "28d",
+					"isRolling": true,
+				},
+			},
+			"indicator": map[string]any{
+				"metadata": map[string]any{
+					"name":        "checkout-p95-latency",
+					"displayName": "Checkout p95 latency",
+				},
+				"spec": map[string]any{
+					"description": "The p95 latency of checkout requests per minute.",
+					"thresholdMetric": map[string]any{
+						"metricSource": map[string]any{
+							"type": "Prometheus",
+							"spec": map[string]any{"query": "checkout_p95_latency_seconds"},
+						},
+					},
+				},
+			},
+			"objectives": []any{
+				map[string]any{
+					"displayName":     "p95 latency below 500ms",
+					"target":          0.99,
+					"targetPercent":   float64(99),
+					"op":              "lt",
+					"value":           0.5,
+					"timeSliceWindow": "1m",
+					"timeSliceTarget": float64(1),
+				},
+			},
+		}))
+	})
 })
 
 func fullyPopulatedSLO() *openslov1.SLO {
@@ -115,7 +165,7 @@ func fullyPopulatedSLO() *openslov1.SLO {
 				},
 				Spec: openslov1.SLOIndicatorSpec{
 					Description: "Share of checkout requests that succeed.",
-					RatioMetric: openslov1.SLORatioMetric{
+					RatioMetric: &openslov1.SLORatioMetric{
 						Counter: ptr.To(true),
 						Good: &openslov1.SLOMetricSourceWrapper{
 							MetricSource: openslov1.SLOMetricSource{
@@ -144,4 +194,37 @@ func fullyPopulatedSLO() *openslov1.SLO {
 			SynchronizationStatus: "successful",
 		},
 	}
+}
+
+func fullyPopulatedThresholdSLO() *openslov1.SLO {
+	slo := fullyPopulatedSLO()
+	slo.Spec.Description = "The p95 checkout latency stays below 500ms in 99 percent of all minutes."
+	slo.Spec.BudgetingMethod = "Timeslices"
+	slo.Spec.Indicator = openslov1.SLOIndicator{
+		Metadata: &openslov1.SLOIndicatorMetadata{
+			Name:        "checkout-p95-latency",
+			DisplayName: "Checkout p95 latency",
+		},
+		Spec: openslov1.SLOIndicatorSpec{
+			Description: "The p95 latency of checkout requests per minute.",
+			ThresholdMetric: &openslov1.SLOThresholdMetric{
+				MetricSource: openslov1.SLOMetricSource{
+					Type: "Prometheus",
+					Spec: openslov1.SLOMetricSourceSpec{Query: "checkout_p95_latency_seconds"},
+				},
+			},
+		},
+	}
+	slo.Spec.Objectives = []openslov1.SLOObjective{
+		{
+			DisplayName:     "p95 latency below 500ms",
+			Target:          ptr.To[float32](0.99),
+			TargetPercent:   ptr.To[float32](99),
+			Op:              "lt",
+			Value:           ptr.To[float32](0.5),
+			TimeSliceWindow: "1m",
+			TimeSliceTarget: ptr.To[float32](1),
+		},
+	}
+	return slo
 }

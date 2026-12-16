@@ -1495,9 +1495,16 @@ The SLOs created by the operator will be in read-only mode in Dash0.
 
 The custom resource definition for SLOs can be found
 [here](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/templates/operator/custom-resource-definition-slos.yaml).
-The operator supports the Dash0 subset of [OpenSLO](https://openslo.com) v1: a single objective, an inline
-`ratioMetric` indicator over Prometheus sources, `Occurrences` budgeting, and a rolling `28d` window, which is also the
-default when `timeWindow` is omitted.
+The operator supports the Dash0 subset of [OpenSLO](https://openslo.com) v1: a single objective, an inline indicator
+over Prometheus sources, and a rolling `28d` window, which is also the default when `timeWindow` is omitted.
+The indicator and the budgeting method go together:
+
+* A `ratioMetric` indicator with `budgetingMethod: Occurrences` counts good events against all events.
+* A `thresholdMetric` indicator with `budgetingMethod: Timeslices` judges minutes against a limit, see
+  [Threshold SLOs](#threshold-slos).
+
+The CRD rejects a `thresholdMetric` with `Occurrences`, a `ratioMetric` with `Timeslices`, and an indicator that sets
+both or neither.
 The `ratioMetric` has exactly one of these shapes:
 
 * `good` and `total`: the share of good events.
@@ -1557,6 +1564,50 @@ spec:
     - displayName: 99% availability
       target: 0.99
 ```
+
+#### Threshold SLOs
+
+A `thresholdMetric` indicator has a single query, which Dash0 evaluates once per minute (a time slice).
+The objective sets `op` (`lt`, `lte`, `gt` or `gte`) and `value`, the limit in the unit of the query result.
+A minute is good when the comparison of the query result with `value` holds, and `target` (or `targetPercent`) is the
+share of good minutes in the window.
+When the query returns several series, the worst one decides, which is the highest value for `lt` and `lte` and the
+lowest value for `gt` and `gte`.
+`timeSliceWindow` and `timeSliceTarget` are optional, and if you set them, they must be `1m` and `1`.
+The CRD requires `op` and `value` with `Timeslices`, and rejects `op`, `value`, `timeSliceWindow` and `timeSliceTarget`
+with `Occurrences`.
+The query has to return an instant vector and can read ranges of at most `1m`, such as `rate(...[1m])`.
+See [Threshold SLIs with time slices](https://dash0.com/docs/dash0/monitoring/alerting/create-slos#threshold-slis-with-time-slices)
+for all rules of the query, which the Dash0 API checks when the operator synchronizes the SLO.
+
+```yaml
+apiVersion: openslo.com/v1
+kind: SLO
+metadata:
+  name: checkout-latency
+  annotations:
+    dash0.com/display-name: Checkout latency
+spec:
+  description: The p95 latency of checkout HTTP requests stays below 500 ms in 99 percent of all minutes.
+  service: checkout
+  budgetingMethod: Timeslices
+  indicator:
+    metadata:
+      name: checkout-p95-latency
+    spec:
+      thresholdMetric:
+        metricSource:
+          type: Prometheus
+          spec:
+            query: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))'
+  objectives:
+    - displayName: p95 latency below 500 ms
+      op: lt
+      value: 0.5
+      target: 0.99
+```
+
+The histogram records seconds, so `value: 0.5` is 500 ms.
 
 The operator creates the SLOs in the dataset of the Dash0 API connection that applies to their namespace,
 see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).

@@ -645,13 +645,15 @@ spec:
       - description: The service that the SLO belongs to.
         displayName: Service
         path: service
-      - description: How the error budget is calculated, only Occurrences is supported.
+      - description: How the error budget is calculated, Occurrences for a ratioMetric
+          indicator or Timeslices for a thresholdMetric indicator.
         displayName: Budgeting Method
         path: budgetingMethod
       - description: The time window of the SLO, only a rolling 28d window is supported.
         displayName: Time Window
         path: timeWindow
-      - description: The service level indicator, a ratio of good to total events.
+      - description: The service level indicator, either a ratio of good to total
+          events or a query that is compared with a limit once per minute.
         displayName: Indicator
         path: indicator
       - description: The target of the SLO, exactly one objective is supported.

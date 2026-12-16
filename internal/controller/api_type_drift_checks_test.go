@@ -23,11 +23,11 @@ const (
 	movedToConfigReason        = "assembled into spec.config by prepareNotificationChannelApiPayload"
 	sloMetricSourceSpecReason  = "an untyped map in the API client, see slo_definition_roundtrip_test.go"
 	sloNotSupportedByApiReason = "accepted for OpenSLO compatibility, but ignored or rejected by the Dash0 API"
-	sloThresholdReason         = "threshold SLOs, which the API client documents as not supported yet"
-	sloOnlyRatioMetricReason   = "the custom resource only supports an inline ratioMetric indicator, the only " +
-		"kind of indicator the API client documents as supported"
+	sloInlineIndicatorReason   = "the custom resource only supports an inline indicator, the only kind of " +
+		"indicator the API client documents as supported"
 	sloPrometheusOnlyReason = "the API client documents Prometheus as the only supported metric source"
 	sloTimeWindowReason     = "the API client documents a rolling 28d (4w) window as the only supported time window"
+	sloTimeSliceReason      = "the API client documents 1m as the only supported time slice size"
 )
 
 var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
@@ -191,36 +191,34 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 			"only in CRD: indicator.spec.ratioMetric.bad.metricSource.spec.query":           sloMetricSourceSpecReason,
 			"only in CRD: indicator.spec.ratioMetric.total.metricSource.spec.query":         sloMetricSourceSpecReason,
 			"only in CRD: indicator.spec.ratioMetric.raw.metricSource.spec.query":           sloMetricSourceSpecReason,
+			"only in CRD: indicator.spec.thresholdMetric.metricSource.spec.query":           sloMetricSourceSpecReason,
 			"only in client: alertPolicies":                                                 sloNotSupportedByApiReason,
 			"only in client: indicatorRef":                                                  sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.good.metricSource.metricSourceRef":  sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.bad.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.total.metricSource.metricSourceRef": sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.raw.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
+			"only in client: indicator.spec.thresholdMetric.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
 			"only in client: objectives.compositeWeight":                                    sloNotSupportedByApiReason,
 			"only in client: objectives.indicator":                                          sloNotSupportedByApiReason,
 			"only in client: objectives.indicatorRef":                                       sloNotSupportedByApiReason,
 			"only in client: timeWindow.calendar":                                           sloNotSupportedByApiReason,
 			"enum value only in client: budgetingMethod = RatioTimeslices":                  sloNotSupportedByApiReason,
-			"only in client: indicator.spec.thresholdMetric":                                sloThresholdReason,
-			"only in client: objectives.op":                                                 sloThresholdReason,
-			"only in client: objectives.value":                                              sloThresholdReason,
-			"only in client: objectives.timeSliceTarget":                                    sloThresholdReason,
-			"only in client: objectives.timeSliceWindow":                                    sloThresholdReason,
-			"enum value only in client: budgetingMethod = Timeslices":                       sloThresholdReason,
-			"required only in CRD: indicator":                                               sloOnlyRatioMetricReason,
-			"required only in CRD: indicator.spec.ratioMetric":                              sloOnlyRatioMetricReason,
+			"required only in CRD: indicator":                                               sloInlineIndicatorReason,
 			"enum only in CRD: indicator.spec.ratioMetric.good.metricSource.type":           sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.bad.metricSource.type":            sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.total.metricSource.type":          sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.raw.metricSource.type":            sloPrometheusOnlyReason,
+			"enum only in CRD: indicator.spec.thresholdMetric.metricSource.type":            sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.good.metricSource.type":       sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.bad.metricSource.type":        sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.total.metricSource.type":      sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.raw.metricSource.type":        sloPrometheusOnlyReason,
+			"required only in CRD: indicator.spec.thresholdMetric.metricSource.type":        sloPrometheusOnlyReason,
 			"enum only in CRD: timeWindow.duration":                                         sloTimeWindowReason,
 			"enum only in CRD: timeWindow.isRolling":                                        sloTimeWindowReason,
 			"required only in CRD: timeWindow.isRolling":                                    sloTimeWindowReason,
+			"enum only in CRD: objectives.timeSliceWindow":                                  sloTimeSliceReason,
 		},
 	}},
 }
