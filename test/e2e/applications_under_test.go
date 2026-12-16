@@ -212,7 +212,7 @@ func installRubyDeployment(namespace string) error {
 	)
 }
 
-// sendMetricToSignalControlCollector sends a gauge with the given name via OTLP/HTTP directly to the Signal Control
+// sendMetricToSignalControlCollector sends a gauge with the given name via OTLP/HTTP directly to the SignalControl
 // collector service, from a short-lived pod that runs the Node.js test app image.
 func sendMetricToSignalControlCollector(namespace string, metricName string) error {
 	script := fmt.Sprintf(`

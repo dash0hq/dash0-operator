@@ -54,10 +54,10 @@ func (m *SignalControlManager) UpdateExtraConfig(ctx context.Context, newConfig 
 	if previousConfig == nil || !reflect.DeepEqual(*previousConfig, newConfig) {
 		hasBeenReconciled, err := m.Reconcile(ctx)
 		if err != nil {
-			logger.ErrorTelemetryCollectionIssue(err, "Failed to create/update Signal Control resources after extra config map update.")
+			logger.ErrorTelemetryCollectionIssue(err, "Failed to create/update SignalControl resources after extra config map update.")
 		}
 		if hasBeenReconciled {
-			logger.Info("successfully reconciled Signal Control resources after extra config map update")
+			logger.Info("successfully reconciled SignalControl resources after extra config map update")
 		}
 	} else {
 		logger.Info("ignoring extra config map update, both the new and the old extra config map have the same content")
@@ -65,8 +65,8 @@ func (m *SignalControlManager) UpdateExtraConfig(ctx context.Context, newConfig 
 }
 
 // Reconcile looks up the Dash0SignalControl singleton and reconciles it. Intended for callers that react to changes
-// in resources other than the Signal Control resource itself (e.g. OperatorConfigurationReconciler on self-monitoring toggles). If
-// no Signal Control resource exists, this is a no-op. The Signal Control controller uses ReconcileSignalControl directly with the resource
+// in resources other than the SignalControl resource itself (e.g. OperatorConfigurationReconciler on self-monitoring toggles). If
+// no SignalControl resource exists, this is a no-op. The SignalControl controller uses ReconcileSignalControl directly with the resource
 // that triggered its reconcile request.
 func (m *SignalControlManager) Reconcile(ctx context.Context) (bool, error) {
 	logger := logd.FromContext(ctx)
@@ -91,10 +91,10 @@ func (m *SignalControlManager) ReconcileSignalControl(
 	signalControlResource *dash0v1alpha1.Dash0SignalControl,
 ) (bool, error) {
 	logger := logd.FromContext(ctx)
-	logger.Info("Reconciling Signal Control.")
+	logger.Info("Reconciling SignalControl.")
 
 	if !m.updateInProgress.CompareAndSwap(false, true) {
-		logger.Info("Reconciliation of Signal Control resources is already in progress, skipping.")
+		logger.Info("Reconciliation of SignalControl resources is already in progress, skipping.")
 		return false, nil
 	}
 	defer func() {
@@ -102,31 +102,31 @@ func (m *SignalControlManager) ReconcileSignalControl(
 	}()
 
 	if signalControlResource == nil {
-		logger.Info("The Signal Control resource has been deleted, removing Signal Control components.")
+		logger.Info("The SignalControl resource has been deleted, removing SignalControl components.")
 		return m.removeSignalControl(ctx)
 	}
 
 	if signalControlResource.Spec.Enabled != nil && !*signalControlResource.Spec.Enabled {
-		logger.Info("Signal Control is disabled, removing Signal Control components.")
+		logger.Info("SignalControl is disabled, removing SignalControl components.")
 		return m.removeSignalControl(ctx)
 	}
 
-	// Gate the Signal Control components (in particular the Edge Proxy) on a Dash0 export in the operator
-	// configuration. Signal Control requires a Dash0 export with an auth token for the Decision Maker connection;
+	// Gate the SignalControl components (in particular the Edge Proxy) on a Dash0 export in the operator
+	// configuration. SignalControl requires a Dash0 export with an auth token for the Decision Maker connection;
 	// without it, callers that react to unrelated changes (e.g. the extra config map watcher via Reconcile) must not
-	// deploy the Edge Proxy. The Signal Control controller marks the resource degraded in the same situation.
+	// deploy the Edge Proxy. The SignalControl controller marks the resource degraded in the same situation.
 	operatorConfig, err := m.findOperatorConfigurationResource(ctx)
 	if err != nil {
 		logger.Error(err, "failed to find operator configuration resource")
 		return false, err
 	}
 	if operatorConfig == nil || !operatorConfig.HasDash0ExportConfigured() {
-		logger.Info("Signal Control is enabled, but the operator configuration has no Dash0 export; removing Signal " +
+		logger.Info("SignalControl is enabled, but the operator configuration has no Dash0 export; removing Signal " +
 			"Control components.")
 		return m.removeSignalControl(ctx)
 	}
 
-	logger.Info("Signal Control is enabled, reconciling Signal Control components.")
+	logger.Info("SignalControl is enabled, reconciling SignalControl components.")
 	return m.createOrUpdateSignalControl(ctx, signalControlResource, operatorConfig)
 }
 
@@ -152,15 +152,15 @@ func (m *SignalControlManager) createOrUpdateSignalControl(
 	resourcesHaveBeenCreated, resourcesHaveBeenUpdated, err :=
 		m.resourceManager.CreateOrUpdateResources(ctx, signalControlResource, operatorConfig, extraConfig, logger)
 	if err != nil {
-		logger.Error(err, "failed to create/update Signal Control resources")
+		logger.Error(err, "failed to create/update SignalControl resources")
 		return false, err
 	}
 	if resourcesHaveBeenCreated && resourcesHaveBeenUpdated {
-		logger.Info("Signal Control resources have been created and updated.")
+		logger.Info("SignalControl resources have been created and updated.")
 	} else if resourcesHaveBeenCreated {
-		logger.Info("Signal Control resources have been created.")
+		logger.Info("SignalControl resources have been created.")
 	} else if resourcesHaveBeenUpdated {
-		logger.Info("Signal Control resources have been updated.")
+		logger.Info("SignalControl resources have been updated.")
 	}
 	return true, nil
 }
@@ -170,7 +170,7 @@ func (m *SignalControlManager) createOrUpdateSignalControl(
 // zones that actually have a ready endpoint; collectors in the remaining zones fall back to the full endpoint set and
 // their decision stream to the Edge Proxy crosses zones.
 //
-// Like the Signal Control collector's check, this deliberately only warns and never derives the replica count from the
+// Like the SignalControl collector's check, this deliberately only warns and never derives the replica count from the
 // zone count: writing spec.replicas from the reconciler that also watches that deployment would turn any
 // nondeterminism in the zone count into replica churn.
 func (m *SignalControlManager) warnAboutInsufficientZoneCoverage(
@@ -204,11 +204,11 @@ func (m *SignalControlManager) removeSignalControl(ctx context.Context) (bool, e
 	logger := logd.FromContext(ctx)
 	resourcesHaveBeenDeleted, err := m.resourceManager.DeleteResources(ctx, logger)
 	if err != nil {
-		logger.Error(err, "Failed to delete Signal Control resources.")
+		logger.Error(err, "Failed to delete SignalControl resources.")
 		return false, err
 	}
 	if resourcesHaveBeenDeleted {
-		logger.Info("Signal Control resources have been deleted")
+		logger.Info("SignalControl resources have been deleted")
 	}
 	return true, nil
 }

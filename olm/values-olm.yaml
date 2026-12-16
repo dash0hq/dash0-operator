@@ -23,7 +23,7 @@ operator:
   # transformer sets DASH0_EBPF_PROFILER_ENABLED=false; it is switched on via the env settings of the Subscription.
   ebpfProfilerEnabled: true
 
-  # Signal Control is switched on and off at runtime via a Dash0SignalControl resource.
+  # SignalControl is switched on and off at runtime via a Dash0SignalControl resource.
   signalControl:
     enabled: true
 

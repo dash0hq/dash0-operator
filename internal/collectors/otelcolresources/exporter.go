@@ -32,7 +32,7 @@ type otlpExporter struct {
 	BalancerName string
 	// Dataset is the Dash0 dataset this exporter targets. It is only meaningful for Dash0 exporters
 	// (IsDash0 == true); for generic gRPC/HTTP exporters it is empty. An empty value on a Dash0 exporter
-	// means no Dash0-Dataset header is sent; Signal Control treats it as the default dataset.
+	// means no Dash0-Dataset header is sent; SignalControl treats it as the default dataset.
 	Dataset string
 }
 
@@ -79,12 +79,12 @@ func (t *exporterTls) files() []exporterTlsFile {
 }
 
 // IsDash0 reports whether this is a Dash0 exporter (as opposed to a generic gRPC/HTTP exporter). Only Dash0
-// exporters carry a dataset and receive Signal Control processing; generic exporters are exported raw.
+// exporters carry a dataset and receive SignalControl processing; generic exporters are exported raw.
 func (e *otlpExporter) IsDash0() bool {
 	return e.Authorization != nil
 }
 
-// datasetBranch is one Signal Control dataset branch within a namespace: all of the namespace's Dash0 exporters
+// datasetBranch is one SignalControl dataset branch within a namespace: all of the namespace's Dash0 exporters
 // that share Dataset. Branches are ordered by the dataset's first appearance in the namespace's exporter list.
 // DatasetIndex (an integer) is used in the ID-safe pipeline/component names, while Dataset is emitted only as a
 // rendered value (unquoted, consistent with the existing default path's .SignalControl.Dataset). Tail sampling
@@ -95,7 +95,7 @@ type datasetBranch struct {
 	Exporters    []otlpExporter
 }
 
-// namespaceSC is the per-namespace Signal Control grouping consumed by the collector config templates. The
+// namespaceSC is the per-namespace SignalControl grouping consumed by the collector config templates. The
 // namespace's Dash0 exporters are grouped into one datasetBranch per distinct dataset (DatasetBranches, ordered by
 // first appearance). Every branch runs the non-sampling SC components (resource/operation, spam filter, RED, s2m)
 // against its own dataset. Tail sampling is applied ONLY to the first branch (DatasetIndex 0), because a single
@@ -148,8 +148,8 @@ func (e *otlpExporters) HasNamespacedDash0Exporters() bool {
 	return false
 }
 
-// DefaultDash0Exporters returns the default-path Dash0 exporters, i.e. the ones that receive Signal Control
-// (Signal Control is only supported for Dash0 exporters). The SC dataset for the default path remains the
+// DefaultDash0Exporters returns the default-path Dash0 exporters, i.e. the ones that receive SignalControl
+// (SignalControl is only supported for Dash0 exporters). The SC dataset for the default path remains the
 // cluster-wide .SignalControl.Dataset (first default export's dataset).
 func (e *otlpExporters) DefaultDash0Exporters() []otlpExporter {
 	out := make([]otlpExporter, 0, len(e.Default))
@@ -180,7 +180,7 @@ func (e *otlpExporters) DefaultDash0ExportersShareDataset() bool {
 	return true
 }
 
-// DefaultCounterExporter returns the single default-path exporter that must carry the Signal Control counters, or
+// DefaultCounterExporter returns the single default-path exporter that must carry the SignalControl counters, or
 // nil when there is no default Dash0 exporter.
 func (e *otlpExporters) DefaultCounterExporter() *otlpExporter {
 	for _, exp := range e.Default {
@@ -191,7 +191,7 @@ func (e *otlpExporters) DefaultCounterExporter() *otlpExporter {
 	return nil
 }
 
-// CounterExporter returns the single exporter of this dataset branch that carries the branch's Signal Control
+// CounterExporter returns the single exporter of this dataset branch that carries the branch's SignalControl
 // counters, or nil when the branch has none. All of a branch's exporters target the branch's dataset, so any one
 // of them carries the correct Dash0-Dataset header; exactly one is used for the same reason as on the default
 // path, see DefaultCounterExporter.
@@ -203,7 +203,7 @@ func (b datasetBranch) CounterExporter() *otlpExporter {
 }
 
 // DefaultPassthrough returns the default-path non-Dash0 exporters (generic gRPC/HTTP). They receive the raw
-// telemetry without any Signal Control, mirroring the per-namespace passthrough behavior.
+// telemetry without any SignalControl, mirroring the per-namespace passthrough behavior.
 func (e *otlpExporters) DefaultPassthrough() []otlpExporter {
 	out := make([]otlpExporter, 0, len(e.Default))
 	for _, exp := range e.Default {

@@ -561,11 +561,11 @@ func (r *OperatorConfigurationReconciler) reconcileSignalControl(
 	logger logd.Logger,
 ) error {
 	if r.signalControlManager == nil {
-		// Signal Control feature is disabled via Helm, skip.
+		// SignalControl feature is disabled via Helm, skip.
 		return nil
 	}
 	if _, err := r.signalControlManager.Reconcile(ctx); err != nil {
-		logger.Error(err, "Failed to reconcile Signal Control, requeuing reconcile request.")
+		logger.Error(err, "Failed to reconcile SignalControl, requeuing reconcile request.")
 		return err
 	}
 	return nil

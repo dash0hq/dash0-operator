@@ -113,9 +113,9 @@ const ErrorMessageOperatorConfigurationMonitoringTemplateInstrumentationDisabled
 const ErrorMessageOperatorConfigurationMonitoringTemplateWithExport = "The provided Dash0 operator configuration resource has a monitoring template with `export`. Please use the " +
 	"`exports` field in the operator configuration and remove the `export` from the monitoringTemplate.spec."
 
-const ErrorMessageOperatorConfigurationDash0ExportRequiredBySignalControl = "The provided Dash0 operator configuration resource has no Dash0 export, but Signal Control is " +
-	"enabled. Signal Control requires a Dash0 export with an auth token for the Decision Maker connection. " +
-	"Either keep a Dash0 export in the operator configuration, or disable/remove the Dash0 Signal Control " +
+const ErrorMessageOperatorConfigurationDash0ExportRequiredBySignalControl = "The provided Dash0 operator configuration resource has no Dash0 export, but SignalControl is " +
+	"enabled. SignalControl requires a Dash0 export with an auth token for the Decision Maker connection. " +
+	"Either keep a Dash0 export in the operator configuration, or disable/remove the Dash0 SignalControl " +
 	"resource before removing the Dash0 export."
 
 type OperatorConfigurationValidationWebhookHandler struct {
@@ -733,17 +733,17 @@ func validateOttlOfOperatorConfiguration(
 }
 
 // hasEnabledSignalControl reports whether an enabled Dash0SignalControl resource exists in the cluster. It returns the
-// name of the first such resource for logging. Signal Control requires a Dash0 export, so the operator configuration
-// must not drop its Dash0 export while Signal Control is enabled.
+// name of the first such resource for logging. SignalControl requires a Dash0 export, so the operator configuration
+// must not drop its Dash0 export while SignalControl is enabled.
 func (h *OperatorConfigurationValidationWebhookHandler) hasEnabledSignalControl(ctx context.Context) (bool, string, error) {
 	allSignalControlResources := &dash0v1alpha1.Dash0SignalControlList{}
 	if err := h.Client.List(ctx, allSignalControlResources); err != nil {
 		// The Dash0SignalControl CRD is only installed when operator.signalControl.enabled is true. Without it, listing
-		// fails with a no-match error, which means no Signal Control resource can exist, not that the check failed.
+		// fails with a no-match error, which means no SignalControl resource can exist, not that the check failed.
 		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
 			return false, "", nil
 		}
-		return false, "", fmt.Errorf("failed to list all Dash0 Signal Control resources: %w", err)
+		return false, "", fmt.Errorf("failed to list all Dash0 SignalControl resources: %w", err)
 	}
 	for _, signalControlResource := range allSignalControlResources.Items {
 		if pointers.ReadBoolPointerWithDefault(signalControlResource.Spec.Enabled, true) {

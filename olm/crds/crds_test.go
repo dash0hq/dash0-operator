@@ -62,7 +62,7 @@ func readGeneratedCrds() map[string]*unstructured.Unstructured {
 }
 
 func renderChartCrds() map[string]*unstructured.Unstructured {
-	// Some CRDs are only rendered with Signal Control enabled.
+	// Some CRDs are only rendered with SignalControl enabled.
 	cmd := exec.Command(
 		"helm", "template", "dash0-operator", filepath.Join("..", "..", "helm-chart", "dash0-operator"),
 		"--set", "operator.signalControl.enabled=true",

@@ -251,7 +251,7 @@ var (
 				corev1.ResourceMemory: resource.MustParse("12Mi"),
 			},
 		},
-		// The Signal Control collector aggregates the Dash0-bound telemetry of the whole cluster (tail-sampling
+		// The SignalControl collector aggregates the Dash0-bound telemetry of the whole cluster (tail-sampling
 		// reservoir, RED metrics, signal-to-metrics), so it needs considerably more memory than the per-node collector.
 		SignalControlCollectorContainerResources: ResourceRequirementsWithGoMemLimit{
 			Limits: corev1.ResourceList{

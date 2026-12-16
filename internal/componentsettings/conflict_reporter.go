@@ -21,7 +21,7 @@ import (
 )
 
 // ConflictReporter logs new, changed and resolved conflicts between Helm values and spec.components of the operator
-// configuration resource or the Signal Control resource (see util.ComponentSettingConflicts). It only logs on the
+// configuration resource or the SignalControl resource (see util.ComponentSettingConflicts). It only logs on the
 // leader, where the reconcilers that report on changes of the resources run.
 type ConflictReporter struct {
 	client               client.Client
@@ -69,7 +69,7 @@ func (r *ConflictReporter) UpdateExtraConfig(
 	r.Report(ctx, logger)
 }
 
-// Report looks up the operator configuration resource and the Signal Control resource and logs the changes of the
+// Report looks up the operator configuration resource and the SignalControl resource and logs the changes of the
 // settings that are configured both via the Helm chart and via one of these resources since the last report.
 func (r *ConflictReporter) Report(ctx context.Context, logger logd.Logger) {
 	if r == nil || !r.leaderElectionAware.IsLeader() {
@@ -95,10 +95,10 @@ func (r *ConflictReporter) Report(ctx context.Context, logger logd.Logger) {
 	if r.signalControlEnabled {
 		signalControlResource, err := resources.FindUniqueOrMostRecentResourceInScope(
 			ctx, r.client, "", &dash0v1alpha1.Dash0SignalControl{}, logger)
-		// Without the Dash0SignalControl CRD, listing fails with a no-match error, which means that no Signal Control
+		// Without the Dash0SignalControl CRD, listing fails with a no-match error, which means that no SignalControl
 		// resource can exist.
 		if err != nil && !meta.IsNoMatchError(err) && !apierrors.IsNotFound(err) {
-			logger.Debug("cannot look up the Signal Control resource to report component settings conflicts",
+			logger.Debug("cannot look up the SignalControl resource to report component settings conflicts",
 				"error", err.Error())
 			return
 		}

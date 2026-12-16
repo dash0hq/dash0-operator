@@ -89,7 +89,7 @@ var (
 	// operator.collectors.signalControlCollectorReplicas.
 	signalControlCollectorExpectedReplicas = 2
 
-	// signalControlComponentSnippets are the Signal Control components that must appear in the Signal Control
+	// signalControlComponentSnippets are the SignalControl components that must appear in the SignalControl
 	// collector's config map, and in none of the other two collectors' config maps.
 	signalControlComponentSnippets = []string{
 		"dash0settingsonedgeextension",

@@ -697,7 +697,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 				"the operator configuration and remove the `export` from the monitoringTemplate.spec.")))
 	})
 
-	Context("when Signal Control is enabled", func() {
+	Context("when SignalControl is enabled", func() {
 		const signalControlName = "dash0-signal-control-test"
 
 		createSignalControl := func(enabled *bool) {
@@ -777,7 +777,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			Expect(err).ToNot(HaveOccurred())
 		})
 
-		It("should allow an operator configuration resource without a Dash0 export when Signal Control is disabled", func() {
+		It("should allow an operator configuration resource without a Dash0 export when SignalControl is disabled", func() {
 			createSignalControl(new(false))
 			_, err := CreateOperatorConfigurationResource(
 				ctx,

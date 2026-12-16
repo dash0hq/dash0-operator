@@ -29,7 +29,7 @@ source "$scripts_lib/util"
 
 load_env_file
 
-# enable Signal Control in the Helm values and deploy the Signal Control resource
+# enable SignalControl in the Helm values and deploy the SignalControl resource
 export FEATURE_SIGNAL_CONTROL_ENABLED=true
 USE_CERT_MANAGER="true"
 COMPONENT_SETTINGS_VIA_HELM="${COMPONENT_SETTINGS_VIA_HELM:-true}"

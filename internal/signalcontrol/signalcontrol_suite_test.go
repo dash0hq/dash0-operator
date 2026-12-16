@@ -35,7 +35,7 @@ var (
 
 func TestSignalControlController(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Signal Control Controller Suite")
+	RunSpecs(t, "SignalControl Controller Suite")
 }
 
 var _ = BeforeSuite(func() {

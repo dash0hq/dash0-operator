@@ -5,8 +5,8 @@ pipelines that might result in no output, either start the pipeline with "{{-" o
 line without leading space characters.
 */}}
 
-{{- /* This is the configuration of the Signal Control collector, a deployment that receives the Dash0-bound telemetry
-of the daemonset collector and the cluster-metrics deployment collector via OTLP, applies Signal Control (SC) and
+{{- /* This is the configuration of the SignalControl collector, a deployment that receives the Dash0-bound telemetry
+of the daemonset collector and the cluster-metrics deployment collector via OTLP, applies SignalControl (SC) and
 exports to Dash0. It is the only collector workload that runs SC components and, whenever it exists, the only one that
 exports to Dash0; the two producer collectors keep only their non-SC components and export passthrough (non-Dash0)
 telemetry themselves. In SCE-only mode, no producer collectors are deployed and applications send their telemetry here
@@ -17,12 +17,12 @@ transform/cluster_and_operator_attributes, the custom filters and transforms fro
 Dash0Monitoring resources) is applied upstream (in SCE-only mode, not at all) and must NOT be repeated here:
 k8s_attributes' "from: connection" pod association would resolve every record to the sending collector's pod, and the
 resource_detection k8s_api/eks detectors would report this collector's node. The transformation rules configured in
-Dash0 are a Signal Control capability and are applied here, by dash0transform. Batching happens in the exporters
+Dash0 are a SignalControl capability and are applied here, by dash0transform. Batching happens in the exporters
 (sending_queue::batch), both here and in the producers.
 
 The producers route on k8s.namespace.name, keep the passthrough copies locally and forward one copy of the Dash0-bound
 telemetry here. This collector applies the same k8s.namespace.name routing again to pick the (namespace, dataset)
-branch, so the resulting fan-out is identical to applying Signal Control upstream. Passthrough exporters therefore
+branch, so the resulting fan-out is identical to applying SignalControl upstream. Passthrough exporters therefore
 never appear in any pipeline here. Variables:
 - $scDefault: the default path has at least one Dash0 exporter, so the default SC branch exists.
 - $hasNamespacedDash0: at least one namespace has a Dash0 exporter, hence per-namespace SC branches exist.
@@ -30,10 +30,10 @@ never appear in any pipeline here. Variables:
   table). Without it, everything received here belongs to the default branch.
 - $samplingActive: tail sampling is enabled and something feeds it.
 
-Metering: the mark a dash0metering processor stamps is what settles Signal Control usage for billing. Once Dash0 turns
-enforcement on for an organization it is also what every Signal Control component requires before it acts.
+Metering: the mark a dash0metering processor stamps is what settles SignalControl usage for billing. Once Dash0 turns
+enforcement on for an organization it is also what every SignalControl component requires before it acts.
 
-Processor order: every SC branch runs the Signal Control processors in the order Dash0 runs them: metering, the ingress
+Processor order: every SC branch runs the SignalControl processors in the order Dash0 runs them: metering, the ingress
 filter, redaction, transform, dash0resource, then signal-to-metrics; log enrichment and the egress filter follow in a
 post-filter pipeline, and RED metrics are derived from what the egress filter keeps. Two differences are intended.
 dash0resource runs before the metric-deriving connectors, not after them, because it stamps dash0.edge.origin and the
@@ -476,7 +476,7 @@ processors:
 {{- if .SignalControl.TransformEnabled }}
 {{- /* dash0transform applies the transformation rules of the dataset in dash0.dataset, which
 resource/signal_control_attributes sets per branch; default_dataset is the fallback when it is missing. It marks each
-resource it ran the rules on, so Dash0 does not run them again. Like every Signal Control component, it only acts on
+resource it ran the rules on, so Dash0 does not run them again. Like every SignalControl component, it only acts on
 resources a dash0metering processor marked, so metering runs before it in every pipeline. */}}
 {{- if and $scDefault $transformDefault }}
   dash0transform:
@@ -798,7 +798,7 @@ service:
         {{- end }}
       exporters:
         - forward/metrics-default-exporter
-{{- /* The Signal Control counters (metering and spam filter) get their own pipeline rather than riding
+{{- /* The SignalControl counters (metering and spam filter) get their own pipeline rather than riding
 metrics/derived, which has to reach every Dash0 exporter because the derived metrics belong in every dataset the
 telemetry reaches. A counter datapoint must reach Dash0 exactly once - the dataset comes from the export's
 Dash0-Dataset header and the accountant sums what arrives, so a second delivery charges the same usage twice. */}}

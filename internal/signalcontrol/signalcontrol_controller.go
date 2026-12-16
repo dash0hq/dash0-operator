@@ -20,15 +20,15 @@ import (
 )
 
 const (
-	updateStatusFailedMessageSignalControl = "Failed to update Dash0 Signal Control status conditions, requeuing reconcile request."
+	updateStatusFailedMessageSignalControl = "Failed to update Dash0 SignalControl status conditions, requeuing reconcile request."
 
 	reasonSignalControlNoDash0Export = "NoDash0ExportConfigured"
 )
 
-// errNoDash0Export is returned from verifyDash0ExportConfigured to requeue the reconcile request when Signal Control
+// errNoDash0Export is returned from verifyDash0ExportConfigured to requeue the reconcile request when SignalControl
 // is enabled but the operator configuration has no Dash0 export, so the resource recovers once a Dash0 export is
 // configured.
-var errNoDash0Export = errors.New("no Dash0 export configured in the operator configuration while Signal Control is enabled")
+var errNoDash0Export = errors.New("no Dash0 export configured in the operator configuration while SignalControl is enabled")
 
 type SignalControlReconciler struct {
 	client.Client
@@ -64,7 +64,7 @@ func (r *SignalControlReconciler) Reconcile(
 	req reconcile.Request,
 ) (reconcile.Result, error) {
 	logger := logd.FromContext(ctx)
-	logger.Info("reconciling Signal Control resource triggered by watch event", "request", req)
+	logger.Info("reconciling SignalControl resource triggered by watch event", "request", req)
 
 	checkResourceResult, err := resources.VerifyThatUniqueNonDegradedResourceExists(
 		ctx,
@@ -78,18 +78,18 @@ func (r *SignalControlReconciler) Reconcile(
 		// temporary error, requeue
 		return ctrl.Result{}, err
 	} else if checkResourceResult.ResourceDoesNotExist {
-		// Signal Control resource has been deleted: remove the Edge Proxy & reconcile the collector.
+		// SignalControl resource has been deleted: remove the Edge Proxy & reconcile the collector.
 		r.ComponentSettingsConflictReporter.Report(ctx, logger)
 		hasBeenReconciled, reconcileErr := r.signalControlManager.ReconcileSignalControl(ctx, nil)
 		if reconcileErr != nil {
-			logger.Error(reconcileErr, "failed to reconcile Signal Control deletion")
+			logger.Error(reconcileErr, "failed to reconcile SignalControl deletion")
 			return reconcile.Result{}, reconcileErr
 		}
 		if hasBeenReconciled {
-			logger.Info("successfully reconciled Signal Control resource deletion", "request", req)
+			logger.Info("successfully reconciled SignalControl resource deletion", "request", req)
 		}
 		if _, reconcileErr = r.collectorManager.ReconcileOpenTelemetryCollector(ctx); reconcileErr != nil {
-			logger.Error(reconcileErr, "failed to reconcile collector resources after Signal Control deletion")
+			logger.Error(reconcileErr, "failed to reconcile collector resources after SignalControl deletion")
 			return reconcile.Result{}, reconcileErr
 		}
 		return reconcile.Result{}, nil
@@ -111,7 +111,7 @@ func (r *SignalControlReconciler) Reconcile(
 		return ctrl.Result{}, err
 	}
 
-	// When Signal Control is enabled via the resource, verify a Dash0 export is configured before applying any Signal
+	// When SignalControl is enabled via the resource, verify a Dash0 export is configured before applying any Signal
 	// Control components to the collector or deploying the Edge Proxy.
 	if signalControlResource.Spec.Enabled == nil || *signalControlResource.Spec.Enabled {
 		if handled, err := r.verifyDash0ExportConfigured(ctx, signalControlResource, logger); handled {
@@ -123,27 +123,27 @@ func (r *SignalControlReconciler) Reconcile(
 	if err != nil {
 		signalControlResource.EnsureResourceIsMarkedAsDegraded(
 			"ReconcileFailed",
-			"Failed to reconcile Signal Control resource.",
+			"Failed to reconcile SignalControl resource.",
 		)
 		if statusErr := r.Status().Update(ctx, signalControlResource); statusErr != nil {
 			logger.Error(statusErr, updateStatusFailedMessageSignalControl)
 		}
-		logger.Error(err, "failed to reconcile Signal Control resource")
+		logger.Error(err, "failed to reconcile SignalControl resource")
 		return reconcile.Result{}, err
 	}
 	if hasBeenReconciled {
-		logger.Info("successfully reconciled Signal Control resource", "request", req)
+		logger.Info("successfully reconciled SignalControl resource", "request", req)
 	}
 
 	if _, err := r.collectorManager.ReconcileOpenTelemetryCollector(ctx); err != nil {
 		signalControlResource.EnsureResourceIsMarkedAsDegraded(
 			"CollectorReconcileFailed",
-			"Failed to reconcile collector resources after Signal Control change.",
+			"Failed to reconcile collector resources after SignalControl change.",
 		)
 		if statusErr := r.Status().Update(ctx, signalControlResource); statusErr != nil {
 			logger.Error(statusErr, updateStatusFailedMessageSignalControl)
 		}
-		logger.Error(err, "failed to reconcile collector resources after Signal Control change")
+		logger.Error(err, "failed to reconcile collector resources after SignalControl change")
 		return reconcile.Result{}, err
 	}
 
@@ -156,11 +156,11 @@ func (r *SignalControlReconciler) Reconcile(
 	return reconcile.Result{}, nil
 }
 
-// verifyDash0ExportConfigured checks the precondition for applying Signal Control: a Dash0 export must be configured
-// in the operator configuration, because Signal Control needs the export's auth token for the Decision Maker
+// verifyDash0ExportConfigured checks the precondition for applying SignalControl: a Dash0 export must be configured
+// in the operator configuration, because SignalControl needs the export's auth token for the Decision Maker
 // connection. It returns handled=false when the export is configured, so the caller proceeds with the normal reconcile
-// flow. It returns handled=true when Signal Control must not be applied (no Dash0 export); in that case it has already
-// removed the Signal Control components, reconciled the collector into a plain collector, and marked the resource as
+// flow. It returns handled=true when SignalControl must not be applied (no Dash0 export); in that case it has already
+// removed the SignalControl components, reconciled the collector into a plain collector, and marked the resource as
 // degraded, and the caller should stop reconciling and return the provided error. It returns a non-nil error so the
 // request is requeued and the resource recovers once the export is configured (the controller does not watch the
 // operator configuration).
@@ -174,19 +174,19 @@ func (r *SignalControlReconciler) verifyDash0ExportConfigured(
 		return true, err
 	}
 
-	// Signal Control requires a Dash0 export in the operator configuration for the Decision Maker auth token; without
-	// it, Signal Control cannot function. This covers cases the operator configuration validation webhook cannot
+	// SignalControl requires a Dash0 export in the operator configuration for the Decision Maker auth token; without
+	// it, SignalControl cannot function. This covers cases the operator configuration validation webhook cannot
 	// (webhook bypass, or the operator configuration being deleted entirely), the latter reaching here as a nil
 	// operator configuration.
 	if operatorConfig == nil || !operatorConfig.HasDash0ExportConfigured() {
-		message := "Signal Control is enabled, but the operator configuration has no Dash0 export. Signal Control " +
-			"requires a Dash0 export with an auth token for the Decision Maker connection. Signal Control components " +
+		message := "SignalControl is enabled, but the operator configuration has no Dash0 export. SignalControl " +
+			"requires a Dash0 export with an auth token for the Decision Maker connection. SignalControl components " +
 			"will not be added to the collector and the Edge Proxy will not be deployed until a Dash0 export is " +
 			"configured."
 		logger.WarnTelemetryCollectionIssue(message)
 		// Requeue (return a non-nil error) so the resource recovers once a Dash0 export is configured: the controller
-		// watches only the Signal Control resource, not the operator configuration, so without a requeue the resource
-		// would stay degraded until the next change to the Signal Control resource or an operator restart.
+		// watches only the SignalControl resource, not the operator configuration, so without a requeue the resource
+		// would stay degraded until the next change to the SignalControl resource or an operator restart.
 		return r.disableSignalControlAsDegraded(
 			ctx,
 			signalControlResource,
@@ -201,8 +201,8 @@ func (r *SignalControlReconciler) verifyDash0ExportConfigured(
 	return false, nil
 }
 
-// disableSignalControlAsDegraded removes the Edge Proxy and reconciles the collector so it drops the Signal Control
-// components (rendering a plain collector), then marks the Signal Control resource as degraded with the given reason
+// disableSignalControlAsDegraded removes the Edge Proxy and reconciles the collector so it drops the SignalControl
+// components (rendering a plain collector), then marks the SignalControl resource as degraded with the given reason
 // and message. It always returns handled=true. It returns any error from the teardown or status update; otherwise it
 // returns the provided requeueErr (nil for a definitive negative verdict, non-nil to trigger a retry).
 func (r *SignalControlReconciler) disableSignalControlAsDegraded(
@@ -213,11 +213,11 @@ func (r *SignalControlReconciler) disableSignalControlAsDegraded(
 	logger logd.Logger,
 ) (bool, error) {
 	if _, err := r.signalControlManager.ReconcileSignalControl(ctx, nil); err != nil {
-		logger.Error(err, "failed to remove Signal Control components while disabling Signal Control")
+		logger.Error(err, "failed to remove SignalControl components while disabling SignalControl")
 		return true, err
 	}
 	if _, err := r.collectorManager.ReconcileOpenTelemetryCollector(ctx); err != nil {
-		logger.Error(err, "failed to reconcile collector resources while disabling Signal Control")
+		logger.Error(err, "failed to reconcile collector resources while disabling SignalControl")
 		return true, err
 	}
 
