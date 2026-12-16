@@ -637,6 +637,9 @@ func (m *ResourceModifier) addMount(container *corev1.Container) {
 	volume := &corev1.VolumeMount{
 		Name:      dash0VolumeName,
 		MountPath: otelAutoInstrumentationBaseDirectory,
+		// Only the init container needs write access, a writable volume would let one container replace the
+		// injector or an agent that other containers of the pod load at their next process start.
+		ReadOnly: true,
 	}
 	if m.isInstrumentationDeliveryImageVolume() {
 		// Selecting the directory inside the init container image whose contents the legacy init container approach

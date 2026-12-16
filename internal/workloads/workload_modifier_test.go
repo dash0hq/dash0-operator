@@ -970,6 +970,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				Expect(mounts).To(HaveLen(1))
 				Expect(mounts[0].Name).To(Equal(dash0VolumeName))
 				Expect(mounts[0].MountPath).To(Equal(otelAutoInstrumentationBaseDirectory))
+				Expect(mounts[0].ReadOnly).To(BeTrue())
 
 				if testConfig.instrumentationDelivery == cluster.ResolvedInstrumentationDeliveryImageVolume {
 					Expect(volume.EmptyDir).To(BeNil())
