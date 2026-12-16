@@ -20,6 +20,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
@@ -719,10 +720,10 @@ func validateOttlOfOperatorConfiguration(
 	var errors error
 
 	if spec.Filter != nil {
-		errors = multierr.Append(errors, validateFilter(spec.Filter))
+		errors = multierr.Append(errors, otelcolresources.ValidateFilter(spec.Filter))
 	}
 	if spec.NormalizedTransformSpec != nil {
-		errors = multierr.Append(errors, validateTransform(spec.NormalizedTransformSpec))
+		errors = multierr.Append(errors, otelcolresources.ValidateTransform(spec.NormalizedTransformSpec))
 	}
 
 	if errors != nil {
