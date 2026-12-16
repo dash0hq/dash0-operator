@@ -2191,7 +2191,7 @@ log_statements:
 
 	}) // end of suite "with an existing operator deployment and operation configuration resource"
 
-	// SignalControl (SignalControl) tests need their own operator install since SignalControl swaps out the
+	// SignalControl tests need their own operator install since SignalControl swaps out the
 	// collector image.
 	Context("with the SignalControl feature enabled", Ordered, func() {
 		BeforeAll(func() {
