@@ -23,3 +23,10 @@ spec:
       kind: numeric
       spec:
         threshold: 0.7
+        levels:
+          - value: 0
+            label: The answer does not address the question.
+          - value: 0.5
+            label: The answer addresses only part of the question.
+          - value: 1
+            label: The answer fully addresses the question.
