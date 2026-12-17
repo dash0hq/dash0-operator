@@ -477,7 +477,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 		})
 	})
 
-	Describe("when checking availability zone coverage of the Signal Control collector", func() {
+	Describe("when checking availability zone coverage of the SignalControl collector", func() {
 		var warnings []string
 		var recordingLogger logd.Logger
 
@@ -488,7 +488,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			}, funcr.Options{}))
 		})
 
-		It("warns with the Signal Control collector wording, lists nodes at most once per interval, and re-checks on a "+
+		It("warns with the SignalControl collector wording, lists nodes at most once per interval, and re-checks on a "+
 			"replica change", func() {
 			for _, zone := range []string{"zone-a", "zone-b", "zone-c"} {
 				node := &corev1.Node{
@@ -547,7 +547,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 		})
 	})
 
-	Describe("when Signal Control is enabled", func() {
+	Describe("when SignalControl is enabled", func() {
 		BeforeEach(func() {
 			CreateDefaultOperatorConfigurationResource(ctx, k8sClient)
 			scResource := &dash0v1alpha1.Dash0SignalControl{
@@ -564,7 +564,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			DeleteAllOperatorConfigurationResources(ctx, k8sClient)
 		})
 
-		It("deploys the Signal Control collector when enabled", func() {
+		It("deploys the SignalControl collector when enabled", func() {
 			collectorManager = newCollectorManagerWithSignalControlEnabled()
 
 			_, err := collectorManager.ReconcileOpenTelemetryCollector(ctx)
@@ -573,13 +573,13 @@ var _ = Describe("The collector manager", Ordered, func() {
 			cm := GetSignalControlCollectorConfigMap(ctx, k8sClient, operatorNamespace)
 			Expect(cm.Data["config.yaml"]).To(ContainSubstring("dash0settingsonedgeextension"))
 
-			// The daemonset forwards to the Signal Control collector instead of applying Signal Control itself.
+			// The daemonset forwards to the SignalControl collector instead of applying SignalControl itself.
 			daemonSetConfig := GetOTelColDaemonSetConfigMap(ctx, k8sClient, operatorNamespace).Data["config.yaml"]
 			Expect(daemonSetConfig).ToNot(ContainSubstring("dash0settingsonedgeextension"))
 			Expect(daemonSetConfig).To(ContainSubstring("otlp/signal-control-collector"))
 		})
 
-		It("deploys no Signal Control collector when the operator configuration has no Dash0 export", func() {
+		It("deploys no SignalControl collector when the operator configuration has no Dash0 export", func() {
 			DeleteAllOperatorConfigurationResources(ctx, k8sClient)
 			CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, dash0v1alpha1.Dash0OperatorConfigurationSpec{
 				SelfMonitoring: dash0v1alpha1.SelfMonitoring{Enabled: ptr.To(false)},
@@ -632,7 +632,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			createdObjectsCollectorManagerTest = append(createdObjectsCollectorManagerTest, scResource)
 		}
 
-		It("removes the daemonset and deployment collectors and keeps the Signal Control collector", func() {
+		It("removes the daemonset and deployment collectors and keeps the SignalControl collector", func() {
 			createSignalControlResource()
 			collectorManager = newCollectorManagerWithSignalControlEnabled()
 			_, err := collectorManager.ReconcileOpenTelemetryCollector(ctx)
@@ -653,7 +653,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			Expect(cm.Data["config.yaml"]).To(ContainSubstring("dash0settingsonedgeextension"))
 		})
 
-		It("deploys no collector and warns when there is no Signal Control resource", func() {
+		It("deploys no collector and warns when there is no SignalControl resource", func() {
 			disableTelemetryCollection()
 			collectorManager = newCollectorManagerWithSceOnlyMode()
 			_, err := collectorManager.reconcileOpenTelemetryCollector(ctx, recordingLogger)
@@ -664,7 +664,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			Expect(warnings).To(ContainElement(ContainSubstring("SCE-only mode is active")))
 		})
 
-		It("does not warn when the Signal Control collector is deployed", func() {
+		It("does not warn when the SignalControl collector is deployed", func() {
 			createSignalControlResource()
 			disableTelemetryCollection()
 			collectorManager = newCollectorManagerWithSceOnlyMode()
@@ -905,7 +905,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 			Expect(countLogged(goMemLimitWarning)).To(Equal(1))
 		})
 
-		DescribeTable("an inversion in the Signal Control resource",
+		DescribeTable("an inversion in the SignalControl resource",
 			func(enabled bool, expectedWarnings int) {
 				CreateDefaultOperatorConfigurationResource(ctx, k8sClient)
 				scResource := &dash0v1alpha1.Dash0SignalControl{
@@ -932,8 +932,8 @@ var _ = Describe("The collector manager", Ordered, func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(countLogged(goMemLimitWarning)).To(Equal(expectedWarnings))
 			},
-			Entry("should be logged if Signal Control is enabled", true, 1),
-			Entry("should not be logged if Signal Control is disabled", false, 0),
+			Entry("should be logged if SignalControl is enabled", true, 1),
+			Entry("should not be logged if SignalControl is disabled", false, 0),
 		)
 
 		It("should reconcile again for an inversion in the extra config map", func() {

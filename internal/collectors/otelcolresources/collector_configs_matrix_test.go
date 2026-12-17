@@ -53,7 +53,7 @@ type renderedCollectorConfig struct {
 	name    string
 	content string
 
-	// signalControlCollector marks the configurations of the Signal Control collector deployment, which runs a
+	// signalControlCollector marks the configurations of the SignalControl collector deployment, which runs a
 	// different image than the daemonset and the cluster metrics collector.
 	signalControlCollector bool
 
@@ -150,10 +150,10 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 			ClientCertSecretName: "target-allocator-client-certs",
 		},
 	}
-	// The Signal Control collector is only rendered when the gateway is active, which additionally requires the
-	// Signal Control collector image to be set.
+	// The SignalControl collector is only rendered when the gateway is active, which additionally requires the
+	// SignalControl collector image to be set.
 	entry.config.Images.SignalControlCollectorImage = "dash0-signal-control-collector:1.2.3"
-	// Namespaced exporters can be combined with every other option, including profiling and Signal Control.
+	// Namespaced exporters can be combined with every other option, including profiling and SignalControl.
 	entry.config.Exporters.Namespaced = matrixNamespacedExporters().Namespaced
 	entry.config.Exporters.Default = append(entry.config.Exporters.Default, cmTestExportersWithTls().Default...)
 	return entry
@@ -772,7 +772,7 @@ func matrixSettings() []matrixSetting {
 				}
 			},
 		},
-		// A configuration with an empty signal control API endpoint is currently not rejected by any validation logic in
+		// A configuration with an empty SignalControl API endpoint is currently not rejected by any validation logic in
 		// the operator (validation webhook or similar.), but faithfully rendered as-is. More concretely,
 		// signalcontrol.config.yaml.template->dash0settingsonedgeextension picks proxy mode when EdgeProxyEnabled and
 		// the ApiEndpoint is truthy/non-empty, otherwise it falls through to direct mode and uses the empty endpoint.
@@ -825,8 +825,8 @@ func matrixSettings() []matrixSetting {
 	}
 }
 
-// enableSignalControl brings an entry into a state where Signal Control is active, so that a setting below Signal
-// Control has an effect regardless of the baseline it is applied to.
+// enableSignalControl brings an entry into a state where SignalControl is active, so that a setting below
+// SignalControl has an effect regardless of the baseline it is applied to.
 func enableSignalControl(e *collectorConfigMatrixEntry) {
 	if !e.config.SignalControl.Enabled {
 		e.config.SignalControl = maximalSignalControlConfig()
@@ -918,7 +918,7 @@ func (e *collectorConfigMatrixEntry) render() ([]renderedCollectorConfig, error)
 	if config.signalControlGatewayActive() {
 		signalControlConfigMap, err := assembleSignalControlCollectorConfigMap(&config, e.monitoredNamespaces, false)
 		if err != nil {
-			return nil, fmt.Errorf("cannot render the Signal Control collector configuration for %s: %w", e.name, err)
+			return nil, fmt.Errorf("cannot render the SignalControl collector configuration for %s: %w", e.name, err)
 		}
 		rendered = append(rendered, renderedCollectorConfig{
 			name:                   e.name + "__signalcontrol",

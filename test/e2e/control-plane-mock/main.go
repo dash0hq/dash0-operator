@@ -34,7 +34,7 @@ func main() {
 		ginCtx.Status(http.StatusNoContent)
 	})
 
-	// URL consumed by the dash0settingsonedgeextension in the Signal Control-enabled collector. The extension
+	// URL consumed by the dash0settingsonedgeextension in the SignalControl-enabled collector. The extension
 	// fetches all edge configuration (settings and log patterns) from the single GET /api/edge/settings endpoint
 	// on the region-bound Dash0 public API. See
 	// /components/collector/extension/dash0settingsonedgeextension/fetcher_http.go in the dash0 repo. Returning an

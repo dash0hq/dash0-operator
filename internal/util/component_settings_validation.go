@@ -122,7 +122,7 @@ func validateOperatorConfigurationComponents(
 	return errs
 }
 
-// validateSignalControlComponents validates spec.components of the Signal Control resource, which may be nil. The
+// validateSignalControlComponents validates spec.components of the SignalControl resource, which may be nil. The
 // defaults are the ones the settings are merged with.
 func validateSignalControlComponents(
 	components *dash0v1alpha1.SignalControlComponents,

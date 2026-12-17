@@ -33,7 +33,7 @@ var _ = Describe("the name prefix limits of the Helm chart", func() {
 		},
 		Entry("OpenTelemetry collector service (telemetry collection)",
 			otelcolresources.ServiceName, 31),
-		Entry("Signal Control collector service (operator.signalControl.enabled)",
+		Entry("SignalControl collector service (operator.signalControl.enabled)",
 			otelcolresources.SignalControlCollectorServiceName, 30),
 		Entry("target allocator service (operator.prometheusCrdSupportEnabled)",
 			taresources.ServiceName, 24),

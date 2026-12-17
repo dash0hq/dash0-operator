@@ -125,7 +125,7 @@ func createContainerImages(repositoryPrefix string, imageTag string, pullPolicy 
 			imageTag,
 			pullPolicy,
 		),
-		// Signal Control collector and the Edge Proxy are owned by a different team in a different
+		// SignalControl collector and the Edge Proxy are owned by a different team in a different
 		// repository and not built from this repo. Their images are pinned in the Helm chart's
 		// values.yaml. Leave repository/tag/digest/pullPolicy empty unless the caller explicitly
 		// overrides them via env vars; the empty fields are skipped by setIfNotEmpty in operator.go,
@@ -140,7 +140,7 @@ func createContainerImages(repositoryPrefix string, imageTag string, pullPolicy 
 			pullPolicy,
 		),
 		// The synthetics-worker is released independently (synthetics-worker-release.yaml, tags
-		// synthetics-worker-X.Y.Z), like the Signal Control collector and the Edge Proxy, so its default
+		// synthetics-worker-X.Y.Z), like the SignalControl collector and the Edge Proxy, so its default
 		// repository/tag comes from the Helm chart's pinned values.yaml, not from this run's IMAGE_TAG.
 		syntheticsWorker: determineExternalContainerImage("SYNTHETICS_WORKER"),
 		debuginfoProxy: determineContainerImage(

@@ -130,7 +130,7 @@ var _ = Describe("validateDurationBounds", func() {
 	})
 })
 
-var _ = Describe("The Signal Control validation webhook (cacheExpiration bounds)", func() {
+var _ = Describe("The SignalControl validation webhook (cacheExpiration bounds)", func() {
 
 	var handler *SignalControlValidationWebhookHandler
 
@@ -255,7 +255,7 @@ var _ = Describe("The Signal Control validation webhook (cacheExpiration bounds)
 	})
 })
 
-var _ = Describe("The Signal Control validation webhook (Dash0 export requirement)", func() {
+var _ = Describe("The SignalControl validation webhook (Dash0 export requirement)", func() {
 
 	var handler *SignalControlValidationWebhookHandler
 
@@ -296,7 +296,7 @@ var _ = Describe("The Signal Control validation webhook (Dash0 export requiremen
 	})
 })
 
-var _ = Describe("The Signal Control validation webhook (component settings)", func() {
+var _ = Describe("The SignalControl validation webhook (component settings)", func() {
 
 	componentsSpec := dash0v1alpha1.Dash0SignalControlSpec{
 		Components: &dash0v1alpha1.SignalControlComponents{
@@ -351,7 +351,7 @@ var _ = Describe("The Signal Control validation webhook (component settings)", f
 			response := handler.Handle(ctx, request)
 			Expect(response.Allowed).To(BeFalse())
 			Expect(response.Result.Message).To(Equal(
-				"The provided Signal Control resource has invalid component settings: " +
+				"The provided SignalControl resource has invalid component settings: " +
 					"spec.components.edgeProxy.containerResources.requests[cpu]: Invalid value: \"200m\": must be less " +
 					"than or equal to the cpu limit of 100m."))
 		}
@@ -408,7 +408,7 @@ var _ = Describe("The Signal Control validation webhook (component settings)", f
 				Limits: corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse(limit)},
 			}
 		}
-		const expectedMessage = "The provided Signal Control resource has invalid component settings: " +
+		const expectedMessage = "The provided SignalControl resource has invalid component settings: " +
 			"spec.components.collector.collectorContainerResources.limits[ephemeral-storage]: Invalid value: \"1Gi\": " +
 			"must be at least 1280Mi, the ephemeral-storage request derived from spec.sampling.reservoir.maxDiskBytes, " +
 			"since the trace reservoir counts towards the limit."
@@ -479,8 +479,8 @@ var _ = Describe("The Signal Control validation webhook (component settings)", f
 				withReservoir(dash0v1alpha1.ReservoirTypeDisk, nil)))
 			Expect(response.Allowed).To(BeFalse())
 			Expect(response.Result.Message).To(Equal(
-				"The provided Signal Control resource has invalid component settings: the ephemeral-storage limit 1Gi " +
-					"of the Signal Control collector, set via the Helm value " +
+				"The provided SignalControl resource has invalid component settings: the ephemeral-storage limit 1Gi " +
+					"of the SignalControl collector, set via the Helm value " +
 					"operator.collectors.signalControlCollectorContainerResources, must be at least 1280Mi, the " +
 					"ephemeral-storage request derived from spec.sampling.reservoir.maxDiskBytes, since the trace " +
 					"reservoir counts towards the limit; raise the limit via Helm or set " +

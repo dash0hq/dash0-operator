@@ -5,9 +5,10 @@
 
 set -euo pipefail
 
-# Sets the component settings via spec.components of the Dash0 operator configuration resource and of the Dash0 Signal
-# Control resource, and sets some of them to different values via Helm as well. The filelog offset volume is only set if
-# FILELOG_OFFSETS_PVC is set. Without it, the filelog offset sync containers use filelogOffsetSyncContainerResources.
+# Sets the component settings via spec.components of the Dash0 operator configuration resource and of the Dash0
+# SignalControl resource, and sets some of them to different values via Helm as well. The filelog offset volume is
+# only set if FILELOG_OFFSETS_PVC is set. Without it, the filelog offset sync containers use
+# filelogOffsetSyncContainerResources.
 # The agent0-connector is enabled with an unreachable server address, unless AGENT0_CONNECTOR_SERVER_ADDRESS is set.
 
 project_root="$(dirname "${BASH_SOURCE[0]}")"/../..
@@ -29,7 +30,7 @@ source "$scripts_lib/util"
 
 load_env_file
 
-# enable Signal Control in the Helm values and deploy the Signal Control resource
+# enable SignalControl in the Helm values and deploy the SignalControl resource
 export FEATURE_SIGNAL_CONTROL_ENABLED=true
 USE_CERT_MANAGER="true"
 COMPONENT_SETTINGS_VIA_HELM="${COMPONENT_SETTINGS_VIA_HELM:-true}"

@@ -9,7 +9,7 @@ This file applies when the update changes one of:
   These are compiled into the operator manager, which uses them to validate the filters and transforms that customers configure.
 * `images/target-allocator/Dockerfile`: a re-tag of `ghcr.io/open-telemetry/opentelemetry-operator/target-allocator`.
 
-The Signal Control collector (`signalcontrol.config.yaml.template`) is out of scope.
+The SignalControl collector (`signalcontrol.config.yaml.template`) is out of scope.
 It runs a different image.
 It does render `exporters.partial.yaml.template`, so a proposed fix in that partial changes its config as well.
 
@@ -152,7 +152,7 @@ Read these in the head copy:
     The files are named `<baseline>__<collector>.yaml` and `<baseline>__<setting>-<enabled|disabled>__<collector>.yaml`.
     A key that only some files contain depends on the setting in their names.
     `matrixSettings()` maps the setting to the field of the operator configuration.
-    Skip the `*__signalcontrol.yaml` files: the Signal Control collector is out of scope, and the exporters it shares with the other collectors are in their files as well.
+    Skip the `*__signalcontrol.yaml` files: the SignalControl collector is out of scope, and the exporters it shares with the other collectors are in their files as well.
   * Otherwise, read the templates in `internal/collectors/otelcolresources`: `daemonset.config.yaml.template`, `deployment.config.yaml.template` and `exporters.partial.yaml.template`.
     For each key inside a `{{ if ... }}` block, record the condition.
 * Go code in the same package that renders or extends the configs:

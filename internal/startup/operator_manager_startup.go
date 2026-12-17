@@ -771,7 +771,7 @@ func defineCommandLineArguments(fs *flag.FlagSet) *commandLineArguments {
 		&cliArgs.featureSignalControlEnabled,
 		"dash0-feature-signal-control-enabled",
 		false,
-		"Enable Signal Control features (sampling, RED metrics, Edge Proxy).",
+		"Enable SignalControl features (sampling, RED metrics, Edge Proxy).",
 	)
 	fs.StringVar(
 		&cliArgs.operatorConfigurationClusterName,
@@ -1058,9 +1058,9 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	}
 	collectorImagePullPolicy := readOptionalPullPolicyFromEnvironmentVariable(collectorImageImagePullPolicyEnvVarName)
 
-	// The Signal Control collector image is only passed by the Helm chart when the Signal Control feature is
+	// The SignalControl collector image is only passed by the Helm chart when the SignalControl feature is
 	// enabled, hence it is optional here. The operator picks it over the regular collector image at reconcile time, but
-	// only when Signal Control is also enabled via the Dash0SignalControl resource.
+	// only when SignalControl is also enabled via the Dash0SignalControl resource.
 	signalControlCollectorImage, _ := os.LookupEnv(signalControlCollectorImageEnvVarName)
 	signalControlCollectorImagePullPolicy :=
 		readOptionalPullPolicyFromEnvironmentVariable(signalControlCollectorImagePullPolicyEnvVarName)
@@ -1824,9 +1824,9 @@ func startOperatorManager(
 		"collector image pull policy override",
 		envVars.collectorImagePullPolicy,
 
-		"Signal Control collector image",
+		"SignalControl collector image",
 		envVars.signalControlCollectorImage,
-		"Signal Control collector image pull policy override",
+		"SignalControl collector image pull policy override",
 		envVars.signalControlCollectorImagePullPolicy,
 
 		"target-allocator image",
@@ -1892,9 +1892,9 @@ func startOperatorManager(
 		cliArgs.telemetryCollectionEnabled,
 		"instrumentation enabled",
 		cliArgs.instrumentationEnabled,
-		"feature Signal Control enabled",
+		"feature SignalControl enabled",
 		cliArgs.featureSignalControlEnabled,
-		"Signal Control SCE-only mode",
+		"SignalControl SCE-only mode",
 		cliArgs.signalControlSceOnlyMode,
 		"force-use OpenTelemetry collector service URL",
 		cliArgs.forceUseOpenTelemetryCollectorServiceUrl,
@@ -1991,7 +1991,7 @@ func startOperatorManager(
 }
 
 // appendSamplingRuleNamespacedApiClient appends the sampling rule reconciler to the given list of namespaced API
-// clients if it is present (it is only instantiated when the Signal Control feature is enabled).
+// clients if it is present (it is only instantiated when the SignalControl feature is enabled).
 func appendSamplingRuleNamespacedApiClient(
 	clients []controller.NamespacedApiClient,
 	samplingRuleReconciler *controller.SamplingRuleReconciler,
@@ -2290,9 +2290,9 @@ func startDash0Controllers(
 
 	var scManager *signalcontrol.SignalControlManager
 	if !cliArgs.featureSignalControlEnabled {
-		setupLog.Info("Signal Control features are disabled.")
+		setupLog.Info("SignalControl features are disabled.")
 	} else {
-		setupLog.Info("Signal Control features are enabled.")
+		setupLog.Info("SignalControl features are enabled.")
 		scResourceManager := scresources.NewSignalControlResourceManager(
 			k8sClient,
 			mgr.GetScheme(),
@@ -2316,8 +2316,8 @@ func startDash0Controllers(
 			extraConfig,
 			extraConfigDefaults,
 		)
-		// Update the extra config in the Signal Control manager when the extra config map changes, and also trigger a
-		// reconciliation of the Signal Control resources.
+		// Update the extra config in the SignalControl manager when the extra config map changes, and also trigger a
+		// reconciliation of the SignalControl resources.
 		extraConfigMapWatcher.AddClient(scManager)
 		scReconciler := signalcontrol.NewSignalControlReconciler(
 			k8sClient,
@@ -2326,10 +2326,10 @@ func startDash0Controllers(
 		)
 		scReconciler.ComponentSettingsConflictReporter = componentSettingsConflictReporter
 		if err := scReconciler.SetupWithManager(mgr); err != nil {
-			return fmt.Errorf("unable to set up the Signal Control reconciler: %w", err)
+			return fmt.Errorf("unable to set up the SignalControl reconciler: %w", err)
 		}
-		setupLog.Info("The Signal Control reconciler has been started.")
-	} // closes else (Signal Control enabled)
+		setupLog.Info("The SignalControl reconciler has been started.")
+	} // closes else (SignalControl enabled)
 
 	syntheticCheckReconciler, err := setupSyntheticCheckReconciler(
 		mgr,
@@ -3309,7 +3309,7 @@ func setupResourceWebhooks(
 			extraConfigDefaults,
 		)
 		if err := signalControlValidationWebhookHandler.SetupWebhookWithManager(mgr); err != nil {
-			return fmt.Errorf("unable to create the Signal Control validation webhook: %w", err)
+			return fmt.Errorf("unable to create the SignalControl validation webhook: %w", err)
 		}
 		extraConfigMapWatcher.AddClient(signalControlValidationWebhookHandler)
 	}

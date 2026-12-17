@@ -2191,9 +2191,9 @@ log_statements:
 
 	}) // end of suite "with an existing operator deployment and operation configuration resource"
 
-	// Signal Control (Signal Control) tests need their own operator install since Signal Control swaps out the
+	// SignalControl tests need their own operator install since SignalControl swaps out the
 	// collector image.
-	Context("with the Signal Control feature enabled", Ordered, func() {
+	Context("with the SignalControl feature enabled", Ordered, func() {
 		BeforeAll(func() {
 			By("deploying the Dash0 operator with the signal-control feature flag")
 			deployOperatorWithDefaultAutoOperationConfiguration(
@@ -2379,8 +2379,8 @@ log_statements:
 				}, 60*time.Second, pollingInterval).Should(Succeed())
 			})
 
-			It("deploys the Signal Control collector and reconfigures the daemonset to forward to it", func() {
-				By("verifying the Signal Control collector deployment and service have been created")
+			It("deploys the SignalControl collector and reconfigures the daemonset to forward to it", func() {
+				By("verifying the SignalControl collector deployment and service have been created")
 				Eventually(func(g Gomega) {
 					g.Expect(runAndIgnoreOutput(exec.Command(
 						"kubectl", "-n", operatorNamespace, "get", signalControlCollectorNameQualified,
@@ -2390,13 +2390,13 @@ log_statements:
 					))).To(Succeed())
 				}, 60*time.Second, pollingInterval).Should(Succeed())
 
-				By("verifying the Signal Control collector configmap contains the Signal Control components")
+				By("verifying the SignalControl collector configmap contains the SignalControl components")
 				for _, snippet := range signalControlComponentSnippets {
 					verifyConfigMapContainsString(
 						operatorNamespace, signalControlCollectorConfigMapNameQualified, snippet)
 				}
 
-				By("verifying the two producer collectors forward to the Signal Control collector instead")
+				By("verifying the two producer collectors forward to the SignalControl collector instead")
 				verifyDaemonSetCollectorConfigMapContainsString(operatorNamespace, "otlp/signal-control-collector")
 				verifyDeploymentCollectorConfigMapContainsString(operatorNamespace, "otlp/signal-control-collector")
 				for _, snippet := range signalControlComponentSnippets {
@@ -2406,7 +2406,7 @@ log_statements:
 						operatorNamespace, collectorDeploymentConfigMapNameQualified, snippet)
 				}
 
-				By("verifying the Signal Control collector rolls out cleanly")
+				By("verifying the SignalControl collector rolls out cleanly")
 				Expect(runAndIgnoreOutput(exec.Command(
 					"kubectl",
 					"-n", operatorNamespace,
@@ -2414,7 +2414,7 @@ log_statements:
 					"--timeout=120s",
 				))).To(Succeed())
 
-				By("verifying the collector daemonset rolls out cleanly after the Signal Control config change")
+				By("verifying the collector daemonset rolls out cleanly after the SignalControl config change")
 				Expect(runAndIgnoreOutput(exec.Command(
 					"kubectl",
 					"-n", operatorNamespace,
@@ -2422,7 +2422,7 @@ log_statements:
 					"--timeout=120s",
 				))).To(Succeed())
 
-				By("verifying zone-aware routing is configured on the Signal Control collector service")
+				By("verifying zone-aware routing is configured on the SignalControl collector service")
 				if kubernetesMajor == 1 && kubernetesMinor < 31 {
 					GinkgoWriter.Printf(
 						"skipping the spec.trafficDistribution assertions, the field is only enabled by default from "+
@@ -2556,7 +2556,7 @@ log_statements:
 				// applications after every spec, so a second It here would find the workload installed by BeforeAll
 				// gone. Reinstalling it would cost another full rollout and span-verification cycle for assertions
 				// that need exactly the traffic this one already drives.
-				It("emits RED metrics, meters the Signal Control pipelines, and marks everything the capabilities see", func() {
+				It("emits RED metrics, meters the SignalControl pipelines, and marks everything the capabilities see", func() {
 					timestampLowerBound := time.Now()
 					testId := generateNewTestId(runtimeTypeNodeJs, workloadTypeDeployment)
 
@@ -2573,7 +2573,7 @@ log_statements:
 					By("verifying the dash0redmetrics connector emitted dash0.spans.red_services")
 					// The connector aggregates in memory and exports only on its flush interval, which defaults to
 					// 60 seconds. The budget has to cover a full interval plus the lag until the first spans reach
-					// the Signal Control collector, whose ticker starts when its pod starts.
+					// the SignalControl collector, whose ticker starts when its pod starts.
 					Eventually(func(g Gomega) {
 						askTelemetryMatcherForMetricNames(
 							g,
@@ -2603,7 +2603,7 @@ log_statements:
 						)
 					}, 180*time.Second, pollingInterval).Should(Succeed())
 
-					By("verifying no Signal Control component acted on an unmarked resource")
+					By("verifying no SignalControl component acted on an unmarked resource")
 					// The gate publishes this counter only once it has skipped something, so its absence is the pass
 					// condition. It is only meaningful after the assertion above, which proves the pipelines ran and
 					// exported at all.
@@ -2638,7 +2638,7 @@ log_statements:
 					g.Expect(err).To(HaveOccurred())
 				}, 30*time.Second, pollingInterval).Should(Succeed())
 
-				By("verifying the Signal Control collector is removed")
+				By("verifying the SignalControl collector is removed")
 				Eventually(func(g Gomega) {
 					_, err := run(exec.Command(
 						"kubectl", "-n", operatorNamespace, "get", signalControlCollectorNameQualified,
@@ -2650,7 +2650,7 @@ log_statements:
 					g.Expect(err).To(HaveOccurred())
 				}, 60*time.Second, pollingInterval).Should(Succeed())
 
-				By("verifying the daemonset collector configmap no longer forwards to the Signal Control collector")
+				By("verifying the daemonset collector configmap no longer forwards to the SignalControl collector")
 				Eventually(func(g Gomega) {
 					verifyConfigMapDoesNotContainStrings(operatorNamespace,
 						collectorDaemonSetConfigMapNameQualified, "otlp/signal-control-collector")
@@ -2658,9 +2658,9 @@ log_statements:
 			})
 		})
 
-	}) // end of suite "with the Signal Control feature enabled"
+	}) // end of suite "with the SignalControl feature enabled"
 
-	Context("with Signal Control-only mode enabled", Ordered, func() {
+	Context("with SignalControl-only mode enabled", Ordered, func() {
 		BeforeAll(func() {
 			By("deploying the Dash0 operator in SCE-only mode")
 			Expect(deployOperator(
@@ -2702,8 +2702,8 @@ log_statements:
 			undeployOperator(operatorNamespace)
 		})
 
-		It("deploys only the Signal Control collector and the Edge Proxy", func() {
-			By("verifying the Signal Control collector deployment and service have been created")
+		It("deploys only the SignalControl collector and the Edge Proxy", func() {
+			By("verifying the SignalControl collector deployment and service have been created")
 			Eventually(func(g Gomega) {
 				g.Expect(runAndIgnoreOutput(exec.Command(
 					"kubectl", "-n", operatorNamespace, "get", signalControlCollectorNameQualified,
@@ -2738,11 +2738,11 @@ log_statements:
 			verifyThatTargetAllocatorIsNotDeployed(operatorNamespace)
 		})
 
-		It("exports telemetry that is sent directly to the Signal Control collector service", func() {
+		It("exports telemetry that is sent directly to the SignalControl collector service", func() {
 			timestampLowerBound := time.Now()
 			metricName := "e2e.sce_only.test_gauge"
 
-			By("sending a metric via OTLP/HTTP to the Signal Control collector service")
+			By("sending a metric via OTLP/HTTP to the SignalControl collector service")
 			Eventually(func(g Gomega) {
 				g.Expect(sendMetricToSignalControlCollector(applicationUnderTestNamespace, metricName)).To(Succeed())
 			}, 120*time.Second, 2*time.Second).Should(Succeed())
@@ -2784,7 +2784,7 @@ log_statements:
 			Expect(*req.Body).To(ContainSubstring("This is a test dashboard."))
 			verifyApiSyncRequest(req)
 		})
-	}) // end of suite "with Signal Control-only mode enabled"
+	}) // end of suite "with SignalControl-only mode enabled"
 
 	Context("with the agent0-connector enabled", Ordered, func() {
 		var pseudoClusterUid string

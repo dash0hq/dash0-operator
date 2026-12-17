@@ -17,7 +17,7 @@
 #   branch. This script does not build or push images.
 #   With a local Helm chart, all images built in this repository are deployed with the image pull policy Always, so that
 #   a node does not reuse an image it has cached for the same tag in an earlier run.
-#   The Signal Control collector, Edge Proxy and synthetics-worker images are not built in this repository, they are
+#   The SignalControl collector, Edge Proxy and synthetics-worker images are not built in this repository, they are
 #   always pulled from the official ghcr.io/dash0hq repositories. The same applies to the eBPF profiler image
 #   (ghcr.io/parca-dev/parca-agent).
 # - Use IMAGE_REPOSITORY_PREFIX to control the prefix of the container image repositories used with a local Helm chart
@@ -296,7 +296,7 @@ helm_command+=" --set operator.gke.autopilot.enabled=true"
 # Two replicas of the cluster metrics collector add the topology spread constraints, the pod disruption budget and the
 # k8s_leader_elector extension (with its lease role) to the cluster metrics collector.
 helm_command+=" --set operator.collectors.deploymentReplicas=2"
-# Signal Control: the pull policies add optional env vars to the operator manager, enablePprof adds the optional pprof
+# SignalControl: the pull policies add optional env vars to the operator manager, enablePprof adds the optional pprof
 # port to the Edge Proxy. A single replica is enough for the check and reduces the capacity GKE Autopilot has to add.
 helm_command+=" --set operator.signalControl.enabled=true"
 helm_command+=" --set operator.signalControl.edgeProxy.enablePprof=true"
@@ -539,10 +539,10 @@ done
 log "at least one synthetics-worker pod is running now"
 verify_matching_allowlist app.kubernetes.io/name=dash0-synthetics-worker "synthetics-worker"
 
-# The optional settings make the operator render the optional env vars and volumes of the Signal Control collector and
+# The optional settings make the operator render the optional env vars and volumes of the SignalControl collector and
 # the Edge Proxy, so that they are checked against the WorkloadAllowlists as well. This uses create instead of apply, so
 # that a leftover resource from an earlier run (e.g. with tail sampling disabled) fails the check instead of being reused.
-log "deploying a Signal Control resource to trigger deploying the Signal Control collector and the Edge Proxy"
+log "deploying a SignalControl resource to trigger deploying the SignalControl collector and the Edge Proxy"
 kubectl create -f - <<EOF
 apiVersion: operator.dash0.com/v1alpha1
 kind: Dash0SignalControl
@@ -561,12 +561,12 @@ spec:
     enabled: true
     patternRefreshInterval: 30s
 EOF
-log "waiting for the Signal Control resource to show up"
+log "waiting for the SignalControl resource to show up"
 retry_command kubectl get dash0signalcontrols.operator.dash0.com/dash0-signal-control-resource
-log "waiting for the Signal Control resource to become available"
+log "waiting for the SignalControl resource to become available"
 kubectl wait dash0signalcontrols.operator.dash0.com/dash0-signal-control-resource --for condition=Available --timeout 30s
 
-log "waiting for the Signal Control collector to be created"
+log "waiting for the SignalControl collector to be created"
 set -x
 kubectl wait \
   --for=create \
@@ -574,7 +574,7 @@ kubectl wait \
   --namespace "$operator_namespace" \
   --timeout=60s
 set +x
-log "waiting for the Signal Control collector rollout to finish"
+log "waiting for the SignalControl collector rollout to finish"
 set -x
 kubectl \
   rollout status \
@@ -582,8 +582,8 @@ kubectl \
   --namespace "$operator_namespace" \
   --timeout 120s
 set +x
-log "the Signal Control collector is ready now"
-verify_matching_allowlist app.kubernetes.io/component=signal-control-collector "Signal Control collector"
+log "the SignalControl collector is ready now"
+verify_matching_allowlist app.kubernetes.io/component=signal-control-collector "SignalControl collector"
 
 log "waiting for the Edge Proxy to be created"
 set -x
@@ -638,20 +638,20 @@ kubectl \
 set +x
 log "the Edge Proxy is ready now"
 
-# The patch also removes the trace reservoir volume from the Signal Control collector. Updating the deployment makes the
+# The patch also removes the trace reservoir volume from the SignalControl collector. Updating the deployment makes the
 # operator add the env var K8S_DEPLOYMENT_UID, which it cannot set when creating the deployment.
-log "waiting for the operator to update the Signal Control collector deployment"
+log "waiting for the operator to update the SignalControl collector deployment"
 deadline=$((SECONDS + 60))
 until [[ -z "$(kubectl get deployment "${helm_release_name}-signal-control-collector-deployment" \
   --namespace "$operator_namespace" \
   -o jsonpath='{.spec.template.spec.volumes[?(@.name=="trace-reservoir")].name}')" ]]; do
   if (( SECONDS >= deadline )); then
-    log "ERROR: the operator did not update the Signal Control collector deployment within 60 seconds"
+    log "ERROR: the operator did not update the SignalControl collector deployment within 60 seconds"
     exit 1
   fi
   sleep 5
 done
-log "waiting for the Signal Control collector rollout to finish"
+log "waiting for the SignalControl collector rollout to finish"
 set -x
 kubectl \
   rollout status \
@@ -659,7 +659,7 @@ kubectl \
   --namespace "$operator_namespace" \
   --timeout 120s
 set +x
-log "the Signal Control collector is ready now"
+log "the SignalControl collector is ready now"
 
 echo
 log "success: all checks have passed"
