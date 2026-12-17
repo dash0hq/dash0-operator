@@ -58,6 +58,9 @@ type SignalControlConfig struct {
 	LogParserCacheExpiration           string
 	LogGroupingCacheExpiration         string
 	CardholderDataRedactionEnabled     bool
+	LoadReportingEnabled               bool
+	LoadReportingTargetItemsPerSecond  int32
+	LoadReportingOutOfBandEnabled      bool
 	OperationPreferSpanName            bool
 	OperationCardinalityRules          []SignalControlCardinalityRule
 	Endpoint                           string
@@ -74,6 +77,12 @@ type SignalControlConfig struct {
 // SignalControl and tail-sampling are enabled and the reservoir type is "disk".
 func (c SignalControlConfig) UsesDiskReservoir() bool {
 	return c.Enabled && c.SamplingEnabled && c.SamplingReservoirType == "disk"
+}
+
+// ServesOrcaOutOfBand reports whether the Signal Control collector serves the out-of-band ORCA stream, which needs
+// a container port and a service port of its own.
+func (c SignalControlConfig) ServesOrcaOutOfBand() bool {
+	return c.Enabled && c.LoadReportingEnabled && c.LoadReportingOutOfBandEnabled
 }
 
 // durationStringOrEmpty renders a positive duration as a Go duration string, or "" for a nil or
@@ -310,6 +319,9 @@ const (
 
 	otlpGrpcPort = 4317
 	otlpHttpPort = 4318
+	// orcaOutOfBandPort serves the out-of-band ORCA stream of the Signal Control collector; Envoy's
+	// oob_reporting_config.port_value has to name the same port.
+	orcaOutOfBandPort = 4320
 
 	probesHttpPort = 13133
 
@@ -2303,7 +2315,7 @@ func assembleDeploymentCollectorContainer(
 // Unlike the daemonset's service, this one must not set InternalTrafficPolicy: Local, which would blackhole all
 // cross-node traffic.
 func assembleSignalControlCollectorService(config *oTelColConfig) *corev1.Service {
-	return &corev1.Service{
+	service := &corev1.Service{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "Service",
 			APIVersion: util.K8sApiVersionCoreV1,
@@ -2339,6 +2351,16 @@ func assembleSignalControlCollectorService(config *oTelColConfig) *corev1.Servic
 			Selector: signalControlMatchLabels,
 		},
 	}
+	if config.SignalControl.ServesOrcaOutOfBand() {
+		service.Spec.Ports = append(service.Spec.Ports, corev1.ServicePort{
+			Name:        "orca",
+			Port:        orcaOutOfBandPort,
+			TargetPort:  intstr.FromInt32(orcaOutOfBandPort),
+			Protocol:    corev1.ProtocolTCP,
+			AppProtocol: new("grpc"),
+		})
+	}
+	return service
 }
 
 func assembleSignalControlCollectorDeployment(
@@ -2614,6 +2636,13 @@ func assembleSignalControlCollectorContainer(
 		ReadinessProbe: WithProbeHandler(probes.Readiness),
 		Resources:      collectorResources,
 		VolumeMounts:   collectorVolumeMounts,
+	}
+	if config.SignalControl.ServesOrcaOutOfBand() {
+		collectorContainer.Ports = append(collectorContainer.Ports, corev1.ContainerPort{
+			Name:          "orca",
+			Protocol:      corev1.ProtocolTCP,
+			ContainerPort: orcaOutOfBandPort,
+		})
 	}
 	if pullPolicy := config.signalControlCollectorImagePullPolicy(); pullPolicy != "" {
 		collectorContainer.ImagePullPolicy = pullPolicy

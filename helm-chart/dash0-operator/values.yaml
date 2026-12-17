@@ -653,7 +653,7 @@ operator:
     repository: "ghcr.io/dash0hq/signal-control-collector"
     # The SignalControl collector is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
-    tag: "1.7.0"
+    tag: "1.8.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy
@@ -664,7 +664,7 @@ operator:
     repository: "ghcr.io/dash0hq/edge-proxy"
     # The Edge Proxy is versioned independently of the operator, so this tag is pinned to that component version; it
     # does not track the chart appVersion.
-    tag: "1.7.0"
+    tag: "1.8.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy
@@ -770,8 +770,8 @@ operator:
     # does not modify workloads at all while telemetry collection is disabled, it also does not remove the
     # instrumentation from workloads when the instrumentWorkloads.mode of a Dash0Monitoring resource is changed to none,
     # and it does not report Dash0Monitoring resources with a mode other than none in its log. A mode other than none in
-    # operator.monitoringTemplate does not fail the installation, the operator uses instrumentWorkloads.mode=none for
-    # the monitoring template instead.
+    # operator.monitoringTemplate fails the installation, set operator.monitoringTemplate.spec.instrumentWorkloads.mode
+    # to none or remove it.
     enabled: true
 
     # Controls how the Dash0 instrumentation files (the OpenTelemetry injector and the auto-instrumentation agents)
@@ -1551,6 +1551,10 @@ operator:
     #
     # Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of
     # operator.monitoringTemplate.
+    #
+    # Automatic namespace monitoring also works with operator.telemetryCollectionEnabled=false. The Dash0Monitoring
+    # resources it creates then only serve to synchronize Dash0 resources (dashboards, check rules etc.) in their
+    # namespaces, and have all settings that collect telemetry turned off.
     enabled: false
 
     # An optional configurable label selector for controlling which namespaces are automatically monitored. Namespaces
@@ -1576,7 +1580,9 @@ operator:
   # This setting has no effect if operator.dash0Export.enabled is false, as no Dash0OperatorConfiguration resource will
   # be created by the Helm chart then. This setting also has no effect if operator.autoMonitorNamespaces.enabled is
   # false. If omitted, the Dash0 operator will use default values for automatically created Dash0Monitoring resources.
-  # The commeted out monitoringTemplate below shows the default values.
+  # The same applies to settings that are omitted in the monitoring template. The commented out monitoringTemplate below
+  # shows the default values. With operator.telemetryCollectionEnabled=false, instrumentWorkloads.mode defaults to none,
+  # and logCollection, eventCollection and prometheusScraping default to enabled: false instead.
   #
   # NOTE: This is a top level value, e.g. it is **operator.monitoringTemplate**,
   #       _not_ **operator.autoMonitorNamespaces.monitoringTemplate**.

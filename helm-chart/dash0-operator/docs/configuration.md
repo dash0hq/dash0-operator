@@ -210,6 +210,7 @@ Here is a list of configuration options for this resource:
       Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.monitoringTemplate"><span id="operatorconfigurationresource.spec.monitoringTemplate">**`operatorconfigurationresource.spec.monitoringTemplate`**</span></a>: Specification of the desired settings for automatically monitoring namespaces.
+  Settings that are not specified get their default values when the operator creates or updates Dash0 monitoring resources from the template, see [Automatic Namespace Monitoring](#automatic-namespace-monitoring).
 
 After providing the required values (at least `endpoint` and `authorization`), save the file and apply the resource to the Kubernetes cluster you want to monitor:
 
@@ -719,6 +720,26 @@ operator:
 ```
 
 With the previous example, only logs and Kubernetes events would be collected in automatically monitored namespaces, no workload auto-instrumentation would happen, and Prometheus metrics would not be scraped.
+
+Automatic namespace monitoring also works with telemetry collection disabled, that is, with the Helm value `operator.telemetryCollectionEnabled=false` (see [Infrastructure-as-Code Only Mode](managing-dash0-resources.md#infrastructure-as-code-only-mode-disable-telemetry-collection)) or with [`spec.telemetryCollection.enabled=false`](#operatorconfigurationresource.spec.telemetryCollection.enabled) in the operator configuration resource.
+The automatically created Dash0Monitoring resources then serve to synchronize Dash0 resources like dashboards, check rules, views or synthetic checks in their namespaces, see [Managing Dash0 Resources](managing-dash0-resources.md).
+In this case, the defaults for the monitoring template are different:
+
+* `instrumentWorkloads.mode`: `none`
+* Log Collection: Disabled
+* Event Collection: Disabled
+* Prometheus Scraping: Disabled
+* Synchronize Perses Dashboards: Enabled
+* Synchronize Prometheus Rules: Enabled
+
+The monitoring template must not turn on settings that collect telemetry while telemetry collection is disabled: `instrumentWorkloads.mode` other than `none`, `logCollection.enabled=true`, `eventCollection.enabled=true`, `kubernetesObjectCollection.enabled=true`, `prometheusScraping.enabled=true`, `filter` or `transform`.
+The Helm chart refuses to render such a monitoring template, and the operator rejects an operator configuration resource that sets one of them.
+If an operator configuration resource has been stored with such a setting while telemetry collection was enabled, and telemetry collection is disabled later, the operator issues a warning and turns the setting off in the Dash0Monitoring resources it creates from the template.
+
+The defaults of `instrumentWorkloads.mode`, `logCollection.enabled`, `eventCollection.enabled` and `prometheusScraping.enabled` depend on whether telemetry collection and workload instrumentation are enabled.
+The operator does not store these defaults in the monitoring template, it applies them whenever it creates or updates Dash0Monitoring resources from the template.
+Settings that are not specified in the monitoring template therefore follow telemetry collection being disabled or enabled again, without changing the monitoring template.
+Settings that are specified explicitly are kept; for example, a monitoring template with `logCollection.enabled=false` does not collect logs after telemetry collection has been enabled again.
 
 All settings mentioned in [Additional Configuration Per Namespace](#additional-configuration-per-namespace)) can be set with the monitoring template, with the exception of per-namespace exports.
 (Use the `operator.dash0Export` to configure the export instead.)

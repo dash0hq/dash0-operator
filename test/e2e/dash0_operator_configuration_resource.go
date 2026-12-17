@@ -227,7 +227,7 @@ func updateOperatorConfigurationMonitoringTemplateInstrumentWorkloadsMode(
 	newInstrumentWorkloadsMode dash0common.InstrumentWorkloadsMode,
 ) {
 	jsonPatch := fmt.Sprintf(`[{
-   "op":"replace",
+   "op":"add",
    "path":"/spec/monitoringTemplate/spec/instrumentWorkloads/mode",
    "value":"%s"
 	}]`, newInstrumentWorkloadsMode)

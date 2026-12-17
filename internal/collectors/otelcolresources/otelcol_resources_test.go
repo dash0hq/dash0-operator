@@ -2388,6 +2388,35 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Entry("disabled", false),
 	)
 
+	DescribeTable("should map the load reporting settings",
+		func(loadReporting dash0v1alpha1.LoadReportingConfig, enabled bool, target int32, outOfBand bool) {
+			resource := &dash0v1alpha1.Dash0SignalControl{
+				Spec: dash0v1alpha1.Dash0SignalControlSpec{
+					Enabled:       boolPtr(true),
+					EdgeProxy:     dash0v1alpha1.EdgeProxyConfig{Enabled: boolPtr(false)},
+					LoadReporting: loadReporting,
+				},
+			}
+			config := signalControlConfigFromResource(resource, operatorConfig, operatorNamespace, namePrefix, logger)
+			Expect(config.LoadReportingEnabled).To(Equal(enabled))
+			Expect(config.LoadReportingTargetItemsPerSecond).To(Equal(target))
+			Expect(config.LoadReportingOutOfBandEnabled).To(Equal(outOfBand))
+		},
+		Entry("disabled by default", dash0v1alpha1.LoadReportingConfig{}, false, int32(0), false),
+		Entry("enabled with a target",
+			dash0v1alpha1.LoadReportingConfig{Enabled: boolPtr(true), TargetItemsPerSecond: new(int32(20000))},
+			true, int32(20000), false),
+		Entry("enabled with a target and the out-of-band stream",
+			dash0v1alpha1.LoadReportingConfig{
+				Enabled:              boolPtr(true),
+				TargetItemsPerSecond: new(int32(20000)),
+				OutOfBand:            dash0v1alpha1.LoadReportingOutOfBandConfig{Enabled: boolPtr(true)},
+			},
+			true, int32(20000), true),
+		Entry("enabled without a target stays disabled",
+			dash0v1alpha1.LoadReportingConfig{Enabled: boolPtr(true)}, false, int32(0), false),
+	)
+
 	It("should default sampling tunables to empty fallback ratio and debug off", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{

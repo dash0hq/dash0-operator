@@ -297,7 +297,7 @@ tests:
               - watch
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-collector
+          value: dash0-operator-manager-base
       - notContains:
           path: rules
           content:
@@ -334,6 +334,25 @@ tests:
         documentSelector:
           path: metadata.name
           value: dash0-operator-manager-collector
+
+  - it: should grant listing and watching namespaces for automatic namespace monitoring if telemetry collection is disabled
+    set:
+      operator:
+        telemetryCollectionEnabled: false
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - ""
+            resources:
+              - namespaces
+            verbs:
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-base
 
   - it: should not grant cluster-wide access to secrets if allowSecretAccessInNamespaces is set for the target-allocator
     set:
