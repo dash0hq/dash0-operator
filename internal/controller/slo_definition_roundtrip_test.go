@@ -76,8 +76,9 @@ var _ = Describe("Converting an SLO to the API client's SloDefinition", func() {
 				"app.kubernetes.io/name": "kept",
 			},
 			"annotations": map[string]any{
-				"dash0.com/display-name":          "Checkout availability",
-				"example.com/not-part-of-the-api": "kept",
+				"dash0.com/display-name":               "Checkout availability",
+				"dash0.com/enable-default-check-rules": "false",
+				"example.com/not-part-of-the-api":      "kept",
 			},
 		}))
 		Expect(roundTripped).ToNot(HaveKey("status"))
@@ -165,8 +166,9 @@ func fullyPopulatedSLO() *openslov1.SLO {
 				"app.kubernetes.io/name": "kept",
 			},
 			Annotations: map[string]string{
-				"dash0.com/display-name":          "Checkout availability",
-				"example.com/not-part-of-the-api": "kept",
+				"dash0.com/display-name":               "Checkout availability",
+				"dash0.com/enable-default-check-rules": "false",
+				"example.com/not-part-of-the-api":      "kept",
 			},
 		},
 		Spec: openslov1.SLOSpec{
