@@ -162,7 +162,7 @@ var _ = BeforeSuite(func() {
 	monitoringMutatingWebhookHandler = NewMonitoringMutatingWebhookHandler(k8sClient, OperatorNamespace, true, true)
 	Expect(monitoringMutatingWebhookHandler.SetupWebhookWithManager(manager)).To(Succeed())
 
-	Expect(NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).
+	Expect(NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false).
 		SetupWebhookWithManager(manager)).To(Succeed())
 
 	//+kubebuilder:scaffold:webhook

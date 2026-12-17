@@ -244,7 +244,7 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 			rawNew, err := json.Marshal(newMonitoringResource)
 			Expect(err).ToNot(HaveOccurred())
 
-			response := NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).Handle(ctx, admission.Request{
+			response := NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false).Handle(ctx, admission.Request{
 				AdmissionRequest: admissionv1.AdmissionRequest{
 					Operation: admissionv1.Update,
 					Namespace: namespace,
@@ -283,7 +283,7 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 				Expect(err).ToNot(HaveOccurred())
 				rawNew, err := json.Marshal(newMonitoringResource)
 				Expect(err).ToNot(HaveOccurred())
-				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).Handle(ctx, admission.Request{
+				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false).Handle(ctx, admission.Request{
 					AdmissionRequest: admissionv1.AdmissionRequest{
 						Operation: admissionv1.Update,
 						Namespace: TestNamespaceName,
@@ -410,7 +410,7 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 					Expect(err).ToNot(HaveOccurred())
 					request.OldObject = runtime.RawExtension{Raw: rawOld}
 				}
-				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, false).Handle(ctx, request)
+				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, false, false).Handle(ctx, request)
 			}
 
 			DescribeTable("should reject creating a monitoring resource with a mode other than none", func(
@@ -774,7 +774,7 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 
 			handleRequest := func(request admission.Request) admission.Response {
 				// Disabling telemetry collection via Helm implies operator.instrumentation.enabled=false.
-				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, false, false).Handle(ctx, request)
+				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, false, false, false).Handle(ctx, request)
 			}
 
 			handle := func(spec dash0v1beta1.Dash0MonitoringSpec) admission.Response {
@@ -1124,7 +1124,7 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 			raw, err := json.Marshal(monitoringResource)
 			Expect(err).ToNot(HaveOccurred())
 
-			response := NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).Handle(ctx, admission.Request{
+			response := NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false).Handle(ctx, admission.Request{
 				AdmissionRequest: admissionv1.AdmissionRequest{
 					Operation: admissionv1.Create,
 					Namespace: monitoringResource.Namespace,
@@ -1665,8 +1665,11 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 				return raw
 			}
 
-			handleCreate := func(spec dash0v1beta1.Dash0MonitoringSpec) admission.Response {
-				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).Handle(
+			handleCreateWith := func(
+				handler *MonitoringValidationWebhookHandler,
+				spec dash0v1beta1.Dash0MonitoringSpec,
+			) admission.Response {
+				return handler.Handle(
 					ctx, admission.Request{
 						AdmissionRequest: admissionv1.AdmissionRequest{
 							Operation: admissionv1.Create,
@@ -1677,8 +1680,15 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 					})
 			}
 
+			handleCreate := func(spec dash0v1beta1.Dash0MonitoringSpec) admission.Response {
+				return handleCreateWith(
+					NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false),
+					spec,
+				)
+			}
+
 			handleUpdate := func(oldSpec, newSpec dash0v1beta1.Dash0MonitoringSpec) admission.Response {
-				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true).Handle(
+				return NewMonitoringValidationWebhookHandler(k8sClient, OperatorNamespace, true, true, false).Handle(
 					ctx, admission.Request{
 						AdmissionRequest: admissionv1.AdmissionRequest{
 							Operation: admissionv1.Update,
@@ -1789,6 +1799,136 @@ var _ = Describe("The validation webhook for the monitoring resource", Ordered, 
 				Expect(response.Allowed).To(BeTrue())
 				Expect(response.Warnings).To(Equal([]string{WarningMonitoringExportsWithTelemetryCollectionDisabled}))
 			})
+
+			type exportWarningsTestConfig struct {
+				signalControlSceOnlyMode     bool
+				noOperatorConfiguration      bool
+				operatorConfigurationExports []dash0common.Export
+				// signalControlEnabled is the spec.enabled value of the Dash0SignalControl resource, nil creates none.
+				signalControlEnabled *bool
+				exports              []dash0common.Export
+				expectedWarnings     []string
+			}
+
+			DescribeTable("export warnings when telemetry collection is disabled via Helm",
+				func(testConfig exportWarningsTestConfig) {
+					if !testConfig.noOperatorConfiguration {
+						createOperatorConfiguration(dash0v1alpha1.Dash0OperatorConfigurationSpec{
+							Exports:             testConfig.operatorConfigurationExports,
+							SelfMonitoring:      dash0v1alpha1.SelfMonitoring{Enabled: new(false)},
+							TelemetryCollection: dash0v1alpha1.TelemetryCollection{Enabled: new(false)},
+						})
+					}
+					if testConfig.signalControlEnabled != nil {
+						signalControl := &dash0v1alpha1.Dash0SignalControl{
+							ObjectMeta: metav1.ObjectMeta{Name: "dash0-signal-control-test"},
+							Spec:       dash0v1alpha1.Dash0SignalControlSpec{Enabled: testConfig.signalControlEnabled},
+						}
+						Expect(k8sClient.Create(ctx, signalControl)).To(Succeed())
+						DeferCleanup(func() {
+							Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, signalControl))).To(Succeed())
+						})
+					}
+					spec := telemetryDisabledSpec()
+					spec.Exports = testConfig.exports
+					// Disabling telemetry collection via Helm implies operator.instrumentation.enabled=false.
+					response := handleCreateWith(
+						NewMonitoringValidationWebhookHandler(
+							k8sClient, OperatorNamespace, false, false, testConfig.signalControlSceOnlyMode,
+						),
+						spec,
+					)
+					Expect(response.Allowed).To(BeTrue())
+					if len(testConfig.expectedWarnings) == 0 {
+						Expect(response.Warnings).To(BeEmpty())
+					} else {
+						Expect(response.Warnings).To(Equal(testConfig.expectedWarnings))
+					}
+				},
+				Entry("SCE-only mode, Dash0 export", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					signalControlEnabled:         new(true),
+					exports:                      Dash0ExportsWithEndpointAndTokenSingle(),
+				}),
+				Entry("SCE-only mode, gRPC export", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					signalControlEnabled:         new(true),
+					exports:                      []dash0common.Export{*GrpcExportTest()},
+					expectedWarnings:             []string{WarningMonitoringNonDash0ExportsInSceOnlyMode},
+				}),
+				Entry("SCE-only mode, HTTP export", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					signalControlEnabled:         new(true),
+					exports:                      []dash0common.Export{*HttpExportTest()},
+					expectedWarnings:             []string{WarningMonitoringNonDash0ExportsInSceOnlyMode},
+				}),
+				Entry("SCE-only mode, Dash0 and gRPC export", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					signalControlEnabled:         new(true),
+					exports:                      []dash0common.Export{*Dash0ExportWithEndpointAndToken(), *GrpcExportTest()},
+					expectedWarnings:             []string{WarningMonitoringNonDash0ExportsInSceOnlyMode},
+				}),
+				Entry("SCE-only mode, Dash0 export, no Dash0SignalControl resource", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					exports:                      Dash0ExportsWithEndpointAndTokenSingle(),
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("SCE-only mode, gRPC export, no Dash0SignalControl resource", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					exports:                      []dash0common.Export{*GrpcExportTest()},
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("SCE-only mode, Dash0 export, disabled Dash0SignalControl resource", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					signalControlEnabled:         new(false),
+					exports:                      Dash0ExportsWithEndpointAndTokenSingle(),
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("SCE-only mode, Dash0 export, operator configuration without exports", exportWarningsTestConfig{
+					signalControlSceOnlyMode: true,
+					signalControlEnabled:     new(true),
+					exports:                  Dash0ExportsWithEndpointAndTokenSingle(),
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("SCE-only mode, gRPC export, operator configuration with a gRPC export", exportWarningsTestConfig{
+					signalControlSceOnlyMode:     true,
+					operatorConfigurationExports: []dash0common.Export{*GrpcExportTest()},
+					signalControlEnabled:         new(true),
+					exports:                      []dash0common.Export{*GrpcExportTest()},
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("SCE-only mode, Dash0 export, no operator configuration", exportWarningsTestConfig{
+					signalControlSceOnlyMode: true,
+					noOperatorConfiguration:  true,
+					signalControlEnabled:     new(true),
+					exports:                  Dash0ExportsWithEndpointAndTokenSingle(),
+					expectedWarnings: []string{
+						WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode,
+					},
+				}),
+				Entry("telemetry collection disabled without SignalControl, Dash0 export", exportWarningsTestConfig{
+					operatorConfigurationExports: Dash0ExportsWithEndpointAndTokenSingle(),
+					exports:                      Dash0ExportsWithEndpointAndTokenSingle(),
+					expectedWarnings:             []string{WarningMonitoringExportsWithTelemetryCollectionDisabled},
+				}),
+			)
 		})
 	})
 })
