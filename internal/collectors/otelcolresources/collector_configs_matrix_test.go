@@ -825,8 +825,8 @@ func matrixSettings() []matrixSetting {
 	}
 }
 
-// enableSignalControl brings an entry into a state where SignalControl is active, so that a setting below Signal
-// Control has an effect regardless of the baseline it is applied to.
+// enableSignalControl brings an entry into a state where SignalControl is active, so that a setting below
+// SignalControl has an effect regardless of the baseline it is applied to.
 func enableSignalControl(e *collectorConfigMatrixEntry) {
 	if !e.config.SignalControl.Enabled {
 		e.config.SignalControl = maximalSignalControlConfig()

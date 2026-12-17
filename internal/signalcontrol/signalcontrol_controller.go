@@ -111,8 +111,8 @@ func (r *SignalControlReconciler) Reconcile(
 		return ctrl.Result{}, err
 	}
 
-	// When SignalControl is enabled via the resource, verify a Dash0 export is configured before applying any Signal
-	// Control components to the collector or deploying the Edge Proxy.
+	// When SignalControl is enabled via the resource, verify a Dash0 export is configured before applying any
+	// SignalControl components to the collector or deploying the Edge Proxy.
 	if signalControlResource.Spec.Enabled == nil || *signalControlResource.Spec.Enabled {
 		if handled, err := r.verifyDash0ExportConfigured(ctx, signalControlResource, logger); handled {
 			return reconcile.Result{}, err

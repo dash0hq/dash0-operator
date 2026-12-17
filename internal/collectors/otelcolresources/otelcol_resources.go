@@ -1135,8 +1135,8 @@ func signalControlConfigFromResource(
 		loadReportingTargetItemsPerSecond = *resource.Spec.LoadReporting.TargetItemsPerSecond
 	}
 	if loadReportingEnabled && loadReportingTargetItemsPerSecond <= 0 {
-		logger.Info("Load reporting is enabled in the Signal Control resource but targetItemsPerSecond is not set, " +
-			"so the Signal Control collector does not report its load.")
+		logger.Info("Load reporting is enabled in the SignalControl resource but targetItemsPerSecond is not set, " +
+			"so the SignalControl collector does not report its load.")
 		loadReportingEnabled = false
 	}
 	loadReportingOutOfBandEnabled :=

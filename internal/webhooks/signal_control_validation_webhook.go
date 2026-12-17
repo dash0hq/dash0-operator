@@ -262,10 +262,11 @@ func validateOperationProcessorCardinalityRules(rules []dash0v1alpha1.Cardinalit
 	return nil
 }
 
-// validateDurationBounds rejects a non-zero duration outside the 10s–1h range shared by the settings-driven Signal
-// Control knobs (signalToMetrics.cacheExpiration, spamFilter.cacheExpiration and edgeProxy.settingsRefreshInterval).
-// A nil or zero value is accepted: the collector config and the Edge Proxy builder omit a zero value from the rendered
-// config, so the component keeps its factory default (60s) instead of validating a literal 0.
+// validateDurationBounds rejects a non-zero duration outside the 10s–1h range shared by the settings-driven
+// SignalControl knobs (signalToMetrics.cacheExpiration, spamFilter.cacheExpiration and
+// edgeProxy.settingsRefreshInterval). A nil or zero value is accepted: the collector config and the Edge Proxy builder
+// omit a zero value from the rendered config, so the component keeps its factory default (60s) instead of validating a
+// literal 0.
 func validateDurationBounds(fieldPath string, d *metav1.Duration) error {
 	if d == nil || d.Duration == 0 {
 		return nil

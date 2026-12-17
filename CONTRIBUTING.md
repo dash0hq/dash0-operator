@@ -199,9 +199,9 @@ Moving beyond the quickstart instructions, here are more details on the test scr
   of the SignalControl resource (see `test-resources/component-settings`). Some of them are also set to different
   values via Helm, which the operator reports with a warning ("overrides the custom Helm value").
 * `test-resources/bin/test-scenario-15-signal-control-only.sh`: Deploys the operator with SignalControl in SCE-only
-  mode (`FEATURE_SIGNAL_CONTROL_ENABLED=true` and `TELEMETRY_COLLECTION_ENABLED=false`), so that only the Signal
-  Control collector and the Edge Proxy are deployed. By default, it deploys neither an application under monitoring
-  nor a monitoring resource.
+  mode (`FEATURE_SIGNAL_CONTROL_ENABLED=true` and `TELEMETRY_COLLECTION_ENABLED=false`), so that only the
+  SignalControl collector and the Edge Proxy are deployed. By default, it deploys neither an application under
+  monitoring nor a monitoring resource.
 * `test-resources/bin/test-scenario-14-ta-allow-secret-access-in-namespaces.sh`: Deploys the operator with Prometheus
   CRD support and `operator.targetAllocator.allowSecretAccessInNamespaces` set to the target namespace (or to
   `TA_ALLOW_SECRET_ACCESS_IN_NAMESPACES`), plus ServiceMonitors and Dash0 monitoring resources in the target namespace

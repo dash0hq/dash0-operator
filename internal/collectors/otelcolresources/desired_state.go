@@ -79,7 +79,7 @@ func (c SignalControlConfig) UsesDiskReservoir() bool {
 	return c.Enabled && c.SamplingEnabled && c.SamplingReservoirType == "disk"
 }
 
-// ServesOrcaOutOfBand reports whether the Signal Control collector serves the out-of-band ORCA stream, which needs
+// ServesOrcaOutOfBand reports whether the SignalControl collector serves the out-of-band ORCA stream, which needs
 // a container port and a service port of its own.
 func (c SignalControlConfig) ServesOrcaOutOfBand() bool {
 	return c.Enabled && c.LoadReportingEnabled && c.LoadReportingOutOfBandEnabled
@@ -256,9 +256,9 @@ func (c *oTelColConfig) signalControlGatewayActive() bool {
 		(len(c.Exporters.DefaultDash0Exporters()) > 0 || c.Exporters.HasNamespacedDash0Exporters())
 }
 
-// collectorImage returns the collector image for the daemonset and the cluster-metrics deployment. Since Signal
-// Control moved into its own collector deployment, these two workloads always run the regular collector image, which
-// does not contain any of the dash0* SignalControl components.
+// collectorImage returns the collector image for the daemonset and the cluster-metrics deployment. Since
+// SignalControl moved into its own collector deployment, these two workloads always run the regular collector image,
+// which does not contain any of the dash0* SignalControl components.
 func (c *oTelColConfig) collectorImage() string {
 	return c.Images.CollectorImage
 }
@@ -319,7 +319,7 @@ const (
 
 	otlpGrpcPort = 4317
 	otlpHttpPort = 4318
-	// orcaOutOfBandPort serves the out-of-band ORCA stream of the Signal Control collector; Envoy's
+	// orcaOutOfBandPort serves the out-of-band ORCA stream of the SignalControl collector; Envoy's
 	// oob_reporting_config.port_value has to name the same port.
 	orcaOutOfBandPort = 4320
 
