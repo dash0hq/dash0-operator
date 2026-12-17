@@ -1497,14 +1497,18 @@ The custom resource definition for SLOs can be found
 [here](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/templates/operator/custom-resource-definition-slos.yaml).
 The operator supports the Dash0 subset of [OpenSLO](https://openslo.com) v1: a single objective, an inline indicator
 over Prometheus sources, and a rolling `28d` window, which is also the default when `timeWindow` is omitted.
-The indicator and the budgeting method go together:
+The indicator is either a `ratioMetric` or a `thresholdMetric`, and the CRD rejects an indicator that sets both or
+neither.
+Both kinds of indicator work with both budgeting methods:
 
-* A `ratioMetric` indicator with `budgetingMethod: Occurrences` counts good events against all events.
-* A `thresholdMetric` indicator with `budgetingMethod: Timeslices` judges minutes against a limit, see
+* A `ratioMetric` with `budgetingMethod: Occurrences` counts good events against all events.
+* A `ratioMetric` with `budgetingMethod: Timeslices` judges every minute by its share of good events, see
+  [Ratio SLOs with Time Slices](#ratio-slos-with-time-slices).
+* A `thresholdMetric` with `budgetingMethod: Timeslices` judges every minute against a limit, see
+  [Threshold SLOs](#threshold-slos).
+* A `thresholdMetric` with `budgetingMethod: Occurrences` works the same way and counts every minute as one check, see
   [Threshold SLOs](#threshold-slos).
 
-The CRD rejects a `thresholdMetric` with `Occurrences`, a `ratioMetric` with `Timeslices`, and an indicator that sets
-both or neither.
 The `ratioMetric` has exactly one of these shapes:
 
 * `good` and `total`: the share of good events.
@@ -1573,9 +1577,12 @@ A minute is good when the comparison of the query result with `value` holds, and
 share of good minutes in the window.
 When the query returns several series, the worst one decides, which is the highest value for `lt` and `lte` and the
 lowest value for `gt` and `gte`.
-`timeSliceWindow` and `timeSliceTarget` are optional, and if you set them, they must be `1m` and `1`.
-The CRD requires `op` and `value` with `Timeslices`, and rejects `op`, `value`, `timeSliceWindow` and `timeSliceTarget`
-with `Occurrences`.
+With `budgetingMethod: Timeslices`, `timeSliceWindow` and `timeSliceTarget` are optional, and if you set them, they
+must be `1m` and `1`.
+With `budgetingMethod: Occurrences`, Dash0 evaluates the SLO in the same way and counts every minute as one check, so
+`target` is again the share of good minutes.
+The CRD requires `op` and `value` with a `thresholdMetric`, and rejects `timeSliceWindow` and `timeSliceTarget` with
+`Occurrences`.
 The query has to return an instant vector and can read ranges of at most `1m`, such as `rate(...[1m])`.
 See [Threshold SLIs with time slices](https://dash0.com/docs/dash0/monitoring/alerting/create-slos#threshold-slis-with-time-slices)
 for all rules of the query, which the Dash0 API checks when the operator synchronizes the SLO.
@@ -1608,6 +1615,54 @@ spec:
 ```
 
 The histogram records seconds, so `value: 0.5` is 500 ms.
+
+#### Ratio SLOs with Time Slices
+
+A `ratioMetric` indicator with `budgetingMethod: Timeslices` judges every minute (a time slice) by the ratio of good
+events in that minute.
+A minute is good when its ratio is at least `timeSliceTarget`, and `target` (or `targetPercent`) is the share of good
+minutes in the window.
+A minute without events has no ratio and is not counted.
+`timeSliceTarget` is required and must be greater than 0 and at most 1.
+`timeSliceWindow` is optional, and if you set it, it must be `1m`.
+The CRD rejects `op` and `value` with a `ratioMetric`, since `timeSliceTarget` sets the limit of a minute.
+The queries follow the same rules as with `Occurrences`.
+With `counter: true`, Dash0 counts the events of every minute itself.
+With `counter: false`, and always with `raw`, Dash0 checks the query of every minute with the rules of a threshold
+query, so a query can read ranges of at most `1m`.
+
+```yaml
+apiVersion: openslo.com/v1
+kind: SLO
+metadata:
+  name: checkout-good-minutes
+  annotations:
+    dash0.com/display-name: Checkout good minutes
+spec:
+  description: At least 95 percent of checkout HTTP requests succeed in 99 percent of all minutes.
+  service: checkout
+  budgetingMethod: Timeslices
+  indicator:
+    metadata:
+      name: checkout-success-ratio
+    spec:
+      ratioMetric:
+        counter: true
+        good:
+          metricSource:
+            type: Prometheus
+            spec:
+              query: 'http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code!~"5.."}'
+        total:
+          metricSource:
+            type: Prometheus
+            spec:
+              query: 'http_server_request_duration_seconds_count{service_name="checkout"}'
+  objectives:
+    - displayName: 99% good minutes
+      timeSliceTarget: 0.95
+      target: 0.99
+```
 
 The operator creates the SLOs in the dataset of the Dash0 API connection that applies to their namespace,
 see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).

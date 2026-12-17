@@ -46,9 +46,11 @@ custom resource definition for SLOs should match snapshot:
                   properties:
                     budgetingMethod:
                       description: |-
-                        BudgetingMethod is the error-budget accounting method: Occurrences (the ratio of good events to all events) for a
-                        ratioMetric indicator, or Timeslices (the ratio of good 1m time slices to all time slices) for a thresholdMetric
-                        indicator.
+                        BudgetingMethod is the error-budget accounting method, Occurrences or Timeslices, and works with both kinds of
+                        indicator. With a ratioMetric indicator, Occurrences counts good events against all events, and Timeslices counts
+                        good 1m time slices against all time slices, where a time slice is good when its ratio reaches timeSliceTarget.
+                        With a thresholdMetric indicator, both methods judge every 1m time slice by comparing the query result with op
+                        and value of the objective.
                       enum:
                         - Occurrences
                         - Timeslices
@@ -79,7 +81,9 @@ custom resource definition for SLOs should match snapshot:
                               maxLength: 1050
                               type: string
                             ratioMetric:
-                              description: RatioMetric is a ratio-based SLI metric, for budgetingMethod Occurrences.
+                              description: |-
+                                RatioMetric is a ratio-based SLI metric, for budgetingMethod Occurrences or Timeslices. With Timeslices, Dash0
+                                computes the ratio once per 1m time slice and compares it with timeSliceTarget of the objective.
                               properties:
                                 bad:
                                   description: SLOMetricSourceWrapper wraps a metric source for use as the numerator or denominator of a ratio metric.
@@ -213,8 +217,8 @@ custom resource definition for SLOs should match snapshot:
                                   rule: '!has(self.raw) || has(self.rawType)'
                             thresholdMetric:
                               description: |-
-                                ThresholdMetric is a threshold-based SLI metric, for budgetingMethod Timeslices. Dash0 evaluates its query once
-                                per 1m time slice and compares the result with op and value of the objective.
+                                ThresholdMetric is a threshold-based SLI metric, for budgetingMethod Timeslices or Occurrences. With both, Dash0
+                                evaluates its query once per 1m time slice and compares the result with op and value of the objective.
                               properties:
                                 metricSource:
                                   description: MetricSource is the metric source whose query returns the value of a time slice.
@@ -261,7 +265,7 @@ custom resource definition for SLOs should match snapshot:
                           op:
                             description: |-
                               Op is the comparison operator that the value of a time slice must satisfy against value for the slice to be
-                              good. Required with budgetingMethod Timeslices, not allowed with Occurrences.
+                              good. Required with a thresholdMetric indicator, not allowed with a ratioMetric indicator.
                             enum:
                               - lt
                               - lte
@@ -286,10 +290,13 @@ custom resource definition for SLOs should match snapshot:
                             type: number
                           timeSliceTarget:
                             description: |-
-                              TimeSliceTarget is the fraction of a time slice that must be good for the slice to count as good. Optional with
-                              budgetingMethod Timeslices, where 1, the default, is the only supported value. Not allowed with Occurrences.
+                              TimeSliceTarget is the fraction of a time slice that must be good for the slice to count as good, in the range
+                              (0.0, 1.0]. With budgetingMethod Timeslices, it is required for a ratioMetric indicator, where a time slice is
+                              good when its ratio is at least timeSliceTarget, and optional for a thresholdMetric indicator, where 1, the
+                              default, is the only supported value. Not allowed with Occurrences.
+                            exclusiveMinimum: true
                             maximum: 1
-                            minimum: 1
+                            minimum: 0
                             type: number
                           timeSliceWindow:
                             description: |-
@@ -301,7 +308,8 @@ custom resource definition for SLOs should match snapshot:
                           value:
                             description: |-
                               Value is the threshold that the value of a time slice is compared against, in the unit of the query result. It
-                              has to fit in a 32-bit float. Required with budgetingMethod Timeslices, not allowed with Occurrences.
+                              has to fit in a 32-bit float. Required with a thresholdMetric indicator, not allowed with a ratioMetric
+                              indicator.
                             type: number
                         type: object
                         x-kubernetes-validations:
@@ -351,16 +359,16 @@ custom resource definition for SLOs should match snapshot:
                     - objectives
                   type: object
                   x-kubernetes-validations:
-                    - message: budgetingMethod Timeslices requires a thresholdMetric indicator
-                      rule: self.budgetingMethod != 'Timeslices' || has(self.indicator.spec.thresholdMetric)
-                    - message: a thresholdMetric indicator requires budgetingMethod Timeslices
-                      rule: '!has(self.indicator.spec.thresholdMetric) || self.budgetingMethod == ''Timeslices'''
-                    - message: the objective of a Timeslices SLO must set op and value
-                      rule: self.budgetingMethod != 'Timeslices' || self.objectives.all(o, has(o.op) && has(o.value))
-                    - message: op and value can only be set with budgetingMethod Timeslices
-                      rule: self.budgetingMethod == 'Timeslices' || self.objectives.all(o, !has(o.op) && !has(o.value))
+                    - message: the objective of a thresholdMetric SLO must set op and value
+                      rule: '!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o, has(o.op) && has(o.value))'
+                    - message: op and value can only be set with a thresholdMetric indicator
+                      rule: '!has(self.indicator.spec.ratioMetric) || self.objectives.all(o, !has(o.op) && !has(o.value))'
                     - message: timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices
                       rule: self.budgetingMethod == 'Timeslices' || self.objectives.all(o, !has(o.timeSliceWindow) && !has(o.timeSliceTarget))
+                    - message: the objective of a ratioMetric SLO with budgetingMethod Timeslices must set timeSliceTarget
+                      rule: self.budgetingMethod != 'Timeslices' || !has(self.indicator.spec.ratioMetric) || self.objectives.all(o, has(o.timeSliceTarget))
+                    - message: the timeSliceTarget of a thresholdMetric SLO must be 1
+                      rule: '!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o, !has(o.timeSliceTarget) || o.timeSliceTarget == 1.0)'
                 status:
                   description: SLOStatus defines the observed state of an SLO, in the same shape as Dash0SyntheticCheckStatus.
                   properties:
