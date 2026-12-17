@@ -472,7 +472,7 @@ metadata:
     capabilities: Seamless Upgrades
     categories: Monitoring,Logging & Tracing
     containerImage: ghcr.io/dash0hq/operator-controller:0.0.0
-    createdAt: "2026-12-16T08:04:45Z"
+    createdAt: "2026-12-16T19:34:51Z"
     description: Collect traces, metrics, logs and profiles from your Kubernetes workloads
       and infrastructure with OpenTelemetry and send them to Dash0.
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
@@ -645,8 +645,8 @@ spec:
       - description: The service that the SLO belongs to.
         displayName: Service
         path: service
-      - description: How the error budget is calculated, Occurrences for a ratioMetric
-          indicator or Timeslices for a thresholdMetric indicator.
+      - description: How the error budget is calculated, Occurrences or Timeslices,
+          for either kind of indicator.
         displayName: Budgeting Method
         path: budgetingMethod
       - description: The time window of the SLO, only a rolling 28d window is supported.

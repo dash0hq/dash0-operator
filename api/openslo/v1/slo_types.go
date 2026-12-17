@@ -27,11 +27,11 @@ type SLO struct {
 
 // SLOSpec defines the desired state of an SLO. The JSON tags match the Dash0 API SloSpec exactly.
 //
-// +kubebuilder:validation:XValidation:rule="self.budgetingMethod != 'Timeslices' || has(self.indicator.spec.thresholdMetric)",message="budgetingMethod Timeslices requires a thresholdMetric indicator"
-// +kubebuilder:validation:XValidation:rule="!has(self.indicator.spec.thresholdMetric) || self.budgetingMethod == 'Timeslices'",message="a thresholdMetric indicator requires budgetingMethod Timeslices"
-// +kubebuilder:validation:XValidation:rule="self.budgetingMethod != 'Timeslices' || self.objectives.all(o, has(o.op) && has(o.value))",message="the objective of a Timeslices SLO must set op and value"
-// +kubebuilder:validation:XValidation:rule="self.budgetingMethod == 'Timeslices' || self.objectives.all(o, !has(o.op) && !has(o.value))",message="op and value can only be set with budgetingMethod Timeslices"
+// +kubebuilder:validation:XValidation:rule="!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o, has(o.op) && has(o.value))",message="the objective of a thresholdMetric SLO must set op and value"
+// +kubebuilder:validation:XValidation:rule="!has(self.indicator.spec.ratioMetric) || self.objectives.all(o, !has(o.op) && !has(o.value))",message="op and value can only be set with a thresholdMetric indicator"
 // +kubebuilder:validation:XValidation:rule="self.budgetingMethod == 'Timeslices' || self.objectives.all(o, !has(o.timeSliceWindow) && !has(o.timeSliceTarget))",message="timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices"
+// +kubebuilder:validation:XValidation:rule="self.budgetingMethod != 'Timeslices' || !has(self.indicator.spec.ratioMetric) || self.objectives.all(o, has(o.timeSliceTarget))",message="the objective of a ratioMetric SLO with budgetingMethod Timeslices must set timeSliceTarget"
+// +kubebuilder:validation:XValidation:rule="!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o, !has(o.timeSliceTarget) || o.timeSliceTarget == 1.0)",message="the timeSliceTarget of a thresholdMetric SLO must be 1"
 type SLOSpec struct {
 	// Description is an optional human-readable description of the SLO.
 	// +kubebuilder:validation:Optional
@@ -42,9 +42,11 @@ type SLOSpec struct {
 	// +kubebuilder:validation:Optional
 	Service string `json:"service,omitempty"`
 
-	// BudgetingMethod is the error-budget accounting method: Occurrences (the ratio of good events to all events) for a
-	// ratioMetric indicator, or Timeslices (the ratio of good 1m time slices to all time slices) for a thresholdMetric
-	// indicator.
+	// BudgetingMethod is the error-budget accounting method, Occurrences or Timeslices, and works with both kinds of
+	// indicator. With a ratioMetric indicator, Occurrences counts good events against all events, and Timeslices counts
+	// good 1m time slices against all time slices, where a time slice is good when its ratio reaches timeSliceTarget.
+	// With a thresholdMetric indicator, both methods judge every 1m time slice by comparing the query result with op
+	// and value of the objective.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Enum=Occurrences;Timeslices
 	BudgetingMethod string `json:"budgetingMethod"`
@@ -114,12 +116,13 @@ type SLOIndicatorSpec struct {
 	// +kubebuilder:validation:MaxLength=1050
 	Description string `json:"description,omitempty"`
 
-	// RatioMetric is a ratio-based SLI metric, for budgetingMethod Occurrences.
+	// RatioMetric is a ratio-based SLI metric, for budgetingMethod Occurrences or Timeslices. With Timeslices, Dash0
+	// computes the ratio once per 1m time slice and compares it with timeSliceTarget of the objective.
 	// +kubebuilder:validation:Optional
 	RatioMetric *SLORatioMetric `json:"ratioMetric,omitempty"`
 
-	// ThresholdMetric is a threshold-based SLI metric, for budgetingMethod Timeslices. Dash0 evaluates its query once
-	// per 1m time slice and compares the result with op and value of the objective.
+	// ThresholdMetric is a threshold-based SLI metric, for budgetingMethod Timeslices or Occurrences. With both, Dash0
+	// evaluates its query once per 1m time slice and compares the result with op and value of the objective.
 	// +kubebuilder:validation:Optional
 	ThresholdMetric *SLOThresholdMetric `json:"thresholdMetric,omitempty"`
 }
@@ -216,13 +219,14 @@ type SLOObjective struct {
 	TargetPercent *float32 `json:"targetPercent,omitempty"`
 
 	// Op is the comparison operator that the value of a time slice must satisfy against value for the slice to be
-	// good. Required with budgetingMethod Timeslices, not allowed with Occurrences.
+	// good. Required with a thresholdMetric indicator, not allowed with a ratioMetric indicator.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Enum=lt;lte;gt;gte
 	Op string `json:"op,omitempty"`
 
 	// Value is the threshold that the value of a time slice is compared against, in the unit of the query result. It
-	// has to fit in a 32-bit float. Required with budgetingMethod Timeslices, not allowed with Occurrences.
+	// has to fit in a 32-bit float. Required with a thresholdMetric indicator, not allowed with a ratioMetric
+	// indicator.
 	// +kubebuilder:validation:Optional
 	Value *float32 `json:"value,omitempty"`
 
@@ -232,10 +236,13 @@ type SLOObjective struct {
 	// +kubebuilder:validation:Enum="1m"
 	TimeSliceWindow string `json:"timeSliceWindow,omitempty"`
 
-	// TimeSliceTarget is the fraction of a time slice that must be good for the slice to count as good. Optional with
-	// budgetingMethod Timeslices, where 1, the default, is the only supported value. Not allowed with Occurrences.
+	// TimeSliceTarget is the fraction of a time slice that must be good for the slice to count as good, in the range
+	// (0.0, 1.0]. With budgetingMethod Timeslices, it is required for a ratioMetric indicator, where a time slice is
+	// good when its ratio is at least timeSliceTarget, and optional for a thresholdMetric indicator, where 1, the
+	// default, is the only supported value. Not allowed with Occurrences.
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:ExclusiveMinimum=true
 	// +kubebuilder:validation:Maximum=1
 	TimeSliceTarget *float32 `json:"timeSliceTarget,omitempty"`
 }
