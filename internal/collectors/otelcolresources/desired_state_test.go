@@ -18,6 +18,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -602,7 +603,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(collectorContainer.Resources.Requests.StorageEphemeral().String()).To(Equal("5Gi"))
 	})
 
-	DescribeTable("the ephemeral-storage request of the SignalControl collector with a disk reservoir",
+	DescribeTable("the ephemeral-storage request of the Signal Control collector with a disk reservoir",
 		func(settings *dash0v1alpha1.ContainerResourcesWithGoMemLimit, expectedEphemeralStorage string, expectedMemory string) {
 			extraConfig := util.EffectiveExtraConfig(
 				util.ExtraConfigDefaults, util.ExtraConfigDefaults, nil, &dash0v1alpha1.Dash0SignalControl{
@@ -706,7 +707,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 			}
 		}
 
-		It("should only contain the SignalControl collector resources", func() {
+		It("should only contain the Signal Control collector resources", func() {
 			monitoringResources := []dash0v1beta1.Dash0Monitoring{
 				{
 					ObjectMeta: metav1.ObjectMeta{
@@ -730,7 +731,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 			Expect(getDeployment(desiredState)).To(BeNil())
 		})
 
-		It("should contain no resources if SignalControl is not active", func() {
+		It("should contain no resources if Signal Control is not active", func() {
 			config := sceOnlyConfig()
 			config.SignalControl.Enabled = false
 			desiredState, err := assembleDesiredStateForUpsert(config, nil, util.ExtraConfigDefaults)
@@ -975,7 +976,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(findObjectByName(desiredState, ExpectedDeploymentCollectorConfigMapName)).ToNot(BeNil())
 	})
 
-	It("should use the SignalControl collector image only for the SignalControl collector", func() {
+	It("should use the Signal Control collector image only for the Signal Control collector", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,
 			NamePrefix:        namePrefix,
@@ -995,7 +996,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(signalControlCollectorContainer.Image).To(Equal(SignalControlCollectorImageTest))
 		Expect(signalControlCollectorContainer.ImagePullPolicy).To(Equal(corev1.PullAlways))
 
-		// The two producer collectors no longer run any SignalControl component, so they keep the regular image.
+		// The two producer collectors no longer run any Signal Control component, so they keep the regular image.
 		daemonSetCollectorContainer := getDaemonSet(desiredState).Spec.Template.Spec.Containers[0]
 		Expect(daemonSetCollectorContainer.Image).To(Equal(CollectorImageTest))
 
@@ -1003,7 +1004,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(deploymentCollectorContainer.Image).To(Equal(CollectorImageTest))
 	})
 
-	It("should spread the SignalControl collector over the availability zones without ever blocking scheduling, "+
+	It("should spread the Signal Control collector over the availability zones without ever blocking scheduling, "+
 		"and guard it with a pod disruption budget", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,
@@ -1163,7 +1164,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		})
 	})
 
-	DescribeTable("should set spec.trafficDistribution on the SignalControl collector service depending on the "+
+	DescribeTable("should set spec.trafficDistribution on the Signal Control collector service depending on the "+
 		"Kubernetes version",
 		func(version cluster.KubernetesVersion, versionDetected bool, expectedValue *string) {
 			config := &oTelColConfig{
@@ -1205,7 +1206,50 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Entry("omitted when the version is unknown", cluster.KubernetesVersion{}, false, nil),
 	)
 
-	It("should not deploy a SignalControl collector when SignalControl is enabled but no SignalControl collector image is provided", func() {
+	DescribeTable("should expose the out-of-band ORCA port of the Signal Control collector only when it is served",
+		func(loadReporting bool, outOfBand bool, expectPort bool) {
+			config := &oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         defaultDash0ExportersWithToken(),
+				Images:            TestImages,
+				SignalControl: SignalControlConfig{
+					Enabled:                           true,
+					LoadReportingEnabled:              loadReporting,
+					LoadReportingTargetItemsPerSecond: 20000,
+					LoadReportingOutOfBandEnabled:     outOfBand,
+					Endpoint:                          "decision-maker.example.com:443",
+					ApiEndpoint:                       "https://control-plane-api.dash0.com",
+					Dataset:                           "default",
+				},
+			}
+
+			container, err := assembleSignalControlCollectorContainer(config, corev1.EnvVar{},
+				util.ExtraConfigDefaults.SignalControlCollectorContainerResources,
+				util.ExtraConfigDefaults.SignalControlCollectorProbes)
+			Expect(err).ToNot(HaveOccurred())
+			service := assembleSignalControlCollectorService(config)
+
+			if expectPort {
+				Expect(container.Ports).To(ContainElement(corev1.ContainerPort{
+					Name: "orca", Protocol: corev1.ProtocolTCP, ContainerPort: 4320,
+				}))
+				Expect(service.Spec.Ports).To(ContainElement(corev1.ServicePort{
+					Name: "orca", Port: 4320, TargetPort: intstr.FromInt32(4320), Protocol: corev1.ProtocolTCP,
+					AppProtocol: ptr.To("grpc"),
+				}))
+			} else {
+				Expect(container.Ports).To(HaveLen(2))
+				Expect(service.Spec.Ports).To(HaveLen(2))
+			}
+		},
+		Entry("load reporting disabled", false, false, false),
+		Entry("in-band load reporting only", true, false, false),
+		Entry("out-of-band stream without load reporting", false, true, false),
+		Entry("out-of-band stream", true, true, true),
+	)
+
+	It("should not deploy a Signal Control collector when Signal Control is enabled but no Signal Control collector image is provided", func() {
 		images := TestImages
 		images.SignalControlCollectorImage = ""
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
@@ -1315,7 +1359,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		}))
 	})
 
-	It("should not add the -processor.resourcedetection.propagateerrors feature gate to the collector args when SignalControl is disabled", func() {
+	It("should not add the -processor.resourcedetection.propagateerrors feature gate to the collector args when Signal Control is disabled", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,
 			NamePrefix:        namePrefix,
@@ -1336,7 +1380,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 	})
 
 	It("should not add the -processor.resourcedetection.propagateerrors feature gate to any collector, since none of "+
-		"them runs the resource_detection processor on the SignalControl image", func() {
+		"them runs the resource_detection processor on the Signal Control image", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,
 			NamePrefix:        namePrefix,
@@ -2635,7 +2679,7 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 	})
 
 	It("should mount the certificates of the exporters with tls settings into the daemonset and the cluster metrics "+
-		"collector, but not into the SignalControl collector", func() {
+		"collector, but not into the Signal Control collector", func() {
 		exporters := cmTestExportersWithTls()
 		exporters.Default = append(defaultDash0ExportersWithToken().Default, exporters.Default...)
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
