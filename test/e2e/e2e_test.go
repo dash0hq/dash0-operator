@@ -790,6 +790,7 @@ spec:
 					Expect(req.Url).To(MatchRegexp(routeRegex))
 					Expect(req.Body).ToNot(BeNil())
 					Expect(*req.Body).To(ContainSubstring("E2E test signal-to-metrics rule"))
+					Expect(*req.Body).To(ContainSubstring(`"labels":["cluster:e2e","shared"]`))
 					verifyApiSyncRequest(req)
 
 					setOptOutLabelInSignalToMetrics(applicationUnderTestNamespace, "false")
@@ -949,6 +950,7 @@ spec:
 					Expect(req.Url).To(MatchRegexp(routeRegex))
 					Expect(req.Body).ToNot(BeNil())
 					Expect(*req.Body).To(ContainSubstring("k8s.namespace.name"))
+					Expect(*req.Body).To(ContainSubstring(`"labels":["cluster:e2e","shared"]`))
 					verifyApiSyncRequest(req)
 
 					setOptOutLabelInSpamFilter(applicationUnderTestNamespace, "false")
@@ -988,6 +990,7 @@ spec:
 					Expect(req.Url).To(MatchRegexp(routeRegex))
 					Expect(req.Body).ToNot(BeNil())
 					Expect(*req.Body).To(ContainSubstring("http.server.duration"))
+					Expect(*req.Body).To(ContainSubstring(`"labels":["cluster:e2e","shared"]`))
 					verifyApiSyncRequest(req)
 
 					setOptOutLabelInTimeSeriesAggregation(applicationUnderTestNamespace, "false")
@@ -2249,6 +2252,7 @@ log_statements:
 			Expect(req.Body).ToNot(BeNil())
 			Expect(*req.Body).To(ContainSubstring("\"kind\":\"Dash0Sampling\""))
 			Expect(*req.Body).To(ContainSubstring("E2E test sampling rule"))
+			Expect(*req.Body).To(ContainSubstring(`"labels":["cluster:e2e","shared"]`))
 			Expect(*req.Body).To(ContainSubstring("\"rate\":0.1"))
 			Expect(*req.Body).To(ContainSubstring("\"dash0.com/dataset\":\"default\""))
 			verifySamplingRuleApiSyncRequest(req)

@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 )
 
@@ -29,6 +30,7 @@ var _ = Describe("Converting a Dash0SpamFilter to the API client's SpamFilterDef
 		Expect(roundTripped["apiVersion"]).To(Equal("operator.dash0.com/v1alpha1"))
 		Expect(roundTripped["kind"]).To(Equal("Dash0SpamFilter"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
+			"labels":   []any{"cluster:small-a", "shared"},
 			"contexts": []any{"span"},
 			"filter": []any{
 				map[string]any{
@@ -76,6 +78,7 @@ func fullyPopulatedSpamFilter() *dash0v1alpha1.Dash0SpamFilter {
 			},
 		},
 		Spec: dash0v1alpha1.Dash0SpamFilterSpec{
+			Labels:   dash0common.RuleLabels{"cluster:small-a", "shared"},
 			Contexts: []string{"span"},
 			Filter: []dash0v1alpha1.Dash0SpamFilterCondition{
 				{

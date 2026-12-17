@@ -5,6 +5,9 @@ metadata:
   labels:
     app.kubernetes.io/name: time-series-aggregation-e2e-test
 spec:
+  labels:
+    - cluster:e2e
+    - shared
   enabled: true
   match:
     metricNameMatcher:

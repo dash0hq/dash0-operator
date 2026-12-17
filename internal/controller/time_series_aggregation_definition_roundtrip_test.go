@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 )
 
@@ -20,6 +21,7 @@ var _ = Describe("Converting a Dash0TimeSeriesAggregation to the API client's Ti
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0TimeSeriesAggregation"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
+			"labels":   []any{"cluster:small-a", "shared"},
 			"enabled":  true,
 			"priority": float64(5),
 			"display": map[string]any{
@@ -128,6 +130,7 @@ func fullyPopulatedTimeSeriesAggregation() *dash0v1alpha1.Dash0TimeSeriesAggrega
 			},
 		},
 		Spec: dash0v1alpha1.Dash0TimeSeriesAggregationSpec{
+			Labels:   dash0common.RuleLabels{"cluster:small-a", "shared"},
 			Enabled:  true,
 			Priority: 5,
 			Display: &dash0v1alpha1.Dash0TimeSeriesAggregationDisplay{

@@ -87,6 +87,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(string(otlp)).To(ContainSubstring("1793789308123456789"))
 		Expect(stored.Spec.Display.Description).To(HaveValue(Equal("Moves z into a")))
+		Expect(stored.Spec.Labels).To(HaveValue(Equal([]string{"cluster:small-a", "shared"})))
 		Expect(stored.Metadata.Labels.Dash0Comdataset).To(HaveValue(Equal("production")))
 		Expect(stored.Metadata.Annotations.Dash0ComupdatedAt.Format(time.RFC3339Nano)).To(Equal("2026-11-04T10:48:28.123456789Z"))
 
@@ -299,8 +300,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 
 	It("has no schema drift against the generated public client spec", func() {
 		expectNoUnexpectedApiTypeDrift(reflect.TypeFor[dash0v1alpha1.Dash0TelemetryTransformationRuleSpec](),
-			reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](), nil,
-			map[string]string{"labels": "not supported by Dash0TelemetryTransformationRule yet"})
+			reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](), nil, nil)
 	})
 })
 
@@ -312,6 +312,7 @@ func transformationRuleTestResource() *dash0v1alpha1.Dash0TelemetryTransformatio
 		  "annotations":{"dash0.com/updated-at":"2020-01-01T00:00:00Z","dash0.com/created-at":"2020-01-01T00:00:00Z"}},
 		"spec":{"enabled":false,"signal":"logs","context":"log","priority":0,
 		  "conditions":["true","false"],"display":{"name":"Normalize","description":"Moves z into a"},
+		  "labels":["cluster:small-a","shared"],
 		  "transformations":[{"name":"z-first","statements":["set(attributes[\"z\"], \"1\")","set(attributes[\"a\"], attributes[\"z\"])"]},
 		    {"name":"a-second","statements":["delete_key(attributes, \"z\")"]}],
 		  "examples":[{"name":"synthetic","otlp":{"resourceLogs":[{"scopeLogs":[{"logRecords":[{
