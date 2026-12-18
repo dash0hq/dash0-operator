@@ -130,9 +130,8 @@ custom resource definition for telemetry transformation rules should match snaps
                   properties:
                     observedGeneration:
                       description: |-
-                        ObservedGeneration is the metadata.generation of the resource at the time of the most recent synchronization
-                        attempt with the Dash0 API. When it is equal to metadata.generation, the status reflects the current spec of the
-                        resource.
+                        ObservedGeneration is the metadata.generation of the resource that the operator has processed most recently.
+                        When it is equal to metadata.generation, the status reflects the current spec of the resource.
                       format: int64
                       type: integer
                     synchronizationResults:
@@ -160,11 +159,17 @@ custom resource definition for telemetry transformation rules should match snaps
                               - successful
                               - partially-successful
                               - failed
+                              - not-synchronized
                             type: string
                         required:
                           - synchronizationStatus
                         type: object
                       type: array
+                    synchronizationSkippedReason:
+                      description: |-
+                        SynchronizationSkippedReason explains why the resource has not been synchronized to the Dash0 API. It is only
+                        set when synchronizationStatus is not-synchronized.
+                      type: string
                     synchronizationStatus:
                       description: |-
                         Dash0ApiResourceSynchronizationStatus describes the result of synchronizing a (non-third-party) Kubernetes resource
@@ -173,8 +178,13 @@ custom resource definition for telemetry transformation rules should match snaps
                         - successful
                         - partially-successful
                         - failed
+                        - not-synchronized
                       type: string
                     synchronizedAt:
+                      description: |-
+                        SynchronizedAt is the time of the most recent synchronization of the resource with the Dash0 API. It is not
+                        updated when the synchronization has been skipped (synchronizationStatus not-synchronized) or when the resource
+                        is invalid. It is absent when the resource has never been synchronized.
                       format: date-time
                       type: string
                     validationIssues:
@@ -184,7 +194,6 @@ custom resource definition for telemetry transformation rules should match snaps
                   required:
                     - synchronizationResults
                     - synchronizationStatus
-                    - synchronizedAt
                   type: object
               required:
                 - spec

@@ -335,7 +335,13 @@ func (r *ViewReconciler) Reconcile(ctx context.Context, req reconcile.Request) (
 		msg := "cannot serialize the view resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			writeOwnedResourceStatus(ctx, r, viewResource, synchronizationResults{}, logger)
+			writeOwnedResourceStatus(
+				ctx,
+				r,
+				viewResource,
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
+				logger,
+			)
 		}
 		return reconcile.Result{}, nil
 	}
@@ -482,13 +488,14 @@ func (r *ViewReconciler) ApplySynchronizationResultToStatus(
 ) {
 	view := synchronizedResource.(*dash0v1alpha1.Dash0View)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &view.Status.SynchronizationStatus,
-			synchronizedAt:        &view.Status.SynchronizedAt,
-			observedGeneration:    &view.Status.ObservedGeneration,
-			validationIssues:      &view.Status.ValidationIssues,
+			synchronizationStatus:        &view.Status.SynchronizationStatus,
+			synchronizedAt:               &view.Status.SynchronizedAt,
+			observedGeneration:           &view.Status.ObservedGeneration,
+			synchronizationSkippedReason: &view.Status.SynchronizationSkippedReason,
+			validationIssues:             &view.Status.ValidationIssues,
 		},
 	)
 
@@ -522,7 +529,9 @@ func (r *ViewReconciler) ApplySynchronizationResultToStatus(
 		}
 		viewSyncResults = append(viewSyncResults, syncResultPerEndpointAndDataset)
 	}
-	view.Status.SynchronizationResults = viewSyncResults
+	if replaceSynchronizationResults || view.Status.SynchronizationResults == nil {
+		view.Status.SynchronizationResults = viewSyncResults
+	}
 }
 
 func (r *ViewReconciler) CreateReconcileRequestsForRetryableSyncErrors(

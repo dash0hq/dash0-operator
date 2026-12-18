@@ -346,7 +346,7 @@ func (r *GenerativeAiEvaluationReconciler) Reconcile(ctx context.Context, req re
 				ctx,
 				r,
 				generativeAiEvaluationResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -478,13 +478,14 @@ func (r *GenerativeAiEvaluationReconciler) ApplySynchronizationResultToStatus(
 ) {
 	generativeAiEvaluation := synchronizedResource.(*dash0dashv1alpha1.Dash0GenerativeAiEvaluation)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &generativeAiEvaluation.Status.SynchronizationStatus,
-			synchronizedAt:        &generativeAiEvaluation.Status.SynchronizedAt,
-			observedGeneration:    &generativeAiEvaluation.Status.ObservedGeneration,
-			validationIssues:      &generativeAiEvaluation.Status.ValidationIssues,
+			synchronizationStatus:        &generativeAiEvaluation.Status.SynchronizationStatus,
+			synchronizedAt:               &generativeAiEvaluation.Status.SynchronizedAt,
+			observedGeneration:           &generativeAiEvaluation.Status.ObservedGeneration,
+			synchronizationSkippedReason: &generativeAiEvaluation.Status.SynchronizationSkippedReason,
+			validationIssues:             &generativeAiEvaluation.Status.ValidationIssues,
 		},
 	)
 
@@ -520,7 +521,9 @@ func (r *GenerativeAiEvaluationReconciler) ApplySynchronizationResultToStatus(
 		}
 		generativeAiEvaluationSyncResults = append(generativeAiEvaluationSyncResults, syncResultPerEndpointAndDataset)
 	}
-	generativeAiEvaluation.Status.SynchronizationResults = generativeAiEvaluationSyncResults
+	if replaceSynchronizationResults || generativeAiEvaluation.Status.SynchronizationResults == nil {
+		generativeAiEvaluation.Status.SynchronizationResults = generativeAiEvaluationSyncResults
+	}
 }
 
 func (r *GenerativeAiEvaluationReconciler) CreateReconcileRequestsForRetryableSyncErrors(

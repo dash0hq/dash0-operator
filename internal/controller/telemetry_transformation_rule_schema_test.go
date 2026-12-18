@@ -291,7 +291,7 @@ var _ = Describe("Dash0TelemetryTransformationRule schema", func() {
 		createRule(rule)
 		expected := dash0v1alpha1.Dash0TelemetryTransformationRuleStatus{
 			SynchronizationStatus: dash0common.Dash0ApiResourceSynchronizationStatusPartiallySuccessful,
-			SynchronizedAt:        metav1.NewTime(time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)),
+			SynchronizedAt:        ptr.To(metav1.NewTime(time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC))),
 			ValidationIssues:      []string{"invalid OTTL statement"},
 			SynchronizationResults: []dash0v1alpha1.Dash0TelemetryTransformationRuleSynchronizationResultPerEndpointAndDataset{
 				{

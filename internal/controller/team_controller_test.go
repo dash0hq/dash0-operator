@@ -113,6 +113,55 @@ var _ = Describe(
 				)
 
 				It(
+					"does not synchronize a team if no Dash0 monitoring resource exists in the namespace", func() {
+						teamResource := createTeamResource(TestNamespaceName, teamName)
+						Expect(k8sClient.Create(ctx, teamResource)).To(Succeed())
+
+						_, err := teamReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: teamName},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+
+						verifyOwnedResourceHasNeverBeenSynchronized(
+							ctx,
+							k8sClient,
+							&dash0dashv1alpha1.Dash0Team{
+								ObjectMeta: metav1.ObjectMeta{Namespace: TestNamespaceName, Name: teamName},
+							},
+							"There is no Dash0 monitoring resource in namespace",
+						)
+					},
+				)
+
+				It(
+					"does not synchronize a team if no valid API config is available", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+						teamReconciler.RemoveDefaultApiConfigs(ctx, logger)
+
+						teamResource := createTeamResource(TestNamespaceName, teamName)
+						Expect(k8sClient.Create(ctx, teamResource)).To(Succeed())
+
+						_, err := teamReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: teamName},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+
+						verifyOwnedResourceHasNeverBeenSynchronized(
+							ctx,
+							k8sClient,
+							&dash0dashv1alpha1.Dash0Team{
+								ObjectMeta: metav1.ObjectMeta{Namespace: TestNamespaceName, Name: teamName},
+							},
+							"No valid Dash0 API config is available",
+						)
+					},
+				)
+
+				It(
 					"creates a team", func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 
@@ -537,6 +586,7 @@ func verifyTeamSynchronizationStatus(
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(t.Status.SynchronizationStatus).To(Equal(expectedStatus))
 			g.Expect(t.Status.ObservedGeneration).To(Equal(t.Generation))
+			g.Expect(t.Status.SynchronizationSkippedReason).To(BeEmpty())
 			g.Expect(t.Status.SynchronizedAt.Time).To(BeTemporally(">=", testStartedAt.Add(-1*time.Second)))
 			g.Expect(t.Status.SynchronizedAt.Time).To(BeTemporally("<=", time.Now()))
 			// teams have no operator-side validations
