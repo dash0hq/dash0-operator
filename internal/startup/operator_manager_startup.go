@@ -588,7 +588,7 @@ func defineCommandLineArguments(fs *flag.FlagSet) *commandLineArguments {
 		&cliArgs.allowlistVersion,
 		"allowlist-version",
 		"",
-		"The version of the Dash0 operator allowlist to wait for (e.g. v1.0.5). Used with --allowlist-synchronizer-ready-check.",
+		"The version of the Dash0 operator allowlist to wait for (e.g. v1.0.6). Used with --allowlist-synchronizer-ready-check.",
 	)
 	fs.BoolVar(
 		&cliArgs.deleteAllowlistSynchronizer,

@@ -90,7 +90,7 @@ var _ = Describe("The desired state of the synthetics-worker resources", func() 
 			deployment := getDeployment(assembleDesiredStateOrFail(config, testSpec, testAuthTokenEnvVar))
 			if isGkeAutopilot {
 				Expect(deployment.Spec.Template.Labels).To(
-					HaveKeyWithValue("cloud.google.com/matching-allowlist", "dash0-synthetics-worker-v1.0.5"))
+					HaveKeyWithValue("cloud.google.com/matching-allowlist", "dash0-synthetics-worker-v1.0.6"))
 			} else {
 				Expect(deployment.Spec.Template.Labels).ToNot(HaveKey("cloud.google.com/matching-allowlist"))
 			}
