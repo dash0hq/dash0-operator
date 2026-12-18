@@ -9,7 +9,7 @@ Two use cases are built on the kubectl connector:
   [Agent0](https://www.dash0.com/agent0) is Dash0's observability and SRE assistant.
   It investigates incidents, analyzes telemetry across signals, and answers questions about your systems.
   Sometimes telemetry alone does not tell the full story though: when a pod is restarting, a workload is not receiving traffic, or a rollout is stuck, the answer is in the state of the cluster, such as resource limits, readiness probes, node conditions or service selectors.
-  With the kubectl connector, Agent0 can run the same `kubectl` commands you would run yourself while an investigation is running, executed from inside the cluster and returned to Agent0 as if it had a terminal attached to it.
+  With the kubectl connector, Agent0 can run the same **read-only** `kubectl` commands you would run yourself while an investigation is running, executed from inside the cluster and returned to Agent0 as if it had a terminal attached to it.
 * **Reading the YAML of Kubernetes resources on demand.**
   Dash0 can show the current YAML of a Kubernetes resource of your cluster by reading it through the kubectl connector when it is requested.
   The YAML is not collected or stored up front, it is read from the cluster at the time it is asked for.
@@ -22,8 +22,6 @@ Both use cases share the same deployment, the same permissions, and the same sec
 
 ## Table of Contents
 
-- [Names and Operator Versions](#names-and-operator-versions)
-- [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields)
 - [How It Works](#how-it-works)
 - [Benefits](#benefits)
 - [Security](#security)
@@ -31,66 +29,8 @@ Both use cases share the same deployment, the same permissions, and the same sec
 - [Opting Out via the Dash0OperatorConfiguration Resource](#opting-out-via-the-dash0operatorconfiguration-resource)
 - [Verifying the Setup](#verifying-the-setup)
 - [Disabling the Kubectl Connector Again](#disabling-the-kubectl-connector-again)
-
-## Names and Operator Versions
-
-Until operator version 0.165.0, this component was called the agent0-connector, because Agent0 was its only user.
-The Helm values, the fields of the `Dash0OperatorConfiguration` resource and the name of this documentation page carried that name.
-Now that more than Agent0 uses the component, the customer-facing names are being changed to "kubectl connector".
-
-| Operator version        | Helm values                                                              | `Dash0OperatorConfiguration` fields                                  |
-|-------------------------|--------------------------------------------------------------------------|----------------------------------------------------------------------|
-| 0.159.0 to 0.165.0      | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`            | `spec.agent0Connector`, `spec.components.agent0Connector`, `status.agent0Connector` |
-| 0.166.0 and later       | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`          | `spec.kubectlConnector`, `spec.components.kubectlConnector`, `status.kubectlConnector` |
-
-Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
-The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
-
-The names of the Kubernetes resources the operator creates for the kubectl connector have **not** changed.
-The deployment is still called `dash0-operator-agent0-connector` (with the Helm release name or `operator.managedResourceNamePrefix` in place of `dash0-operator`), the cluster roles are still called `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro`, the label values still contain `agent0-connector`, and the container image is still `ghcr.io/dash0hq/agent0-connector`.
-Upgrading the operator therefore does not create a second deployment next to the existing one, and does not restart a running kubectl connector.
-Renaming these resources is planned for a later release.
-
-## Renamed Helm Values and Operator Configuration Fields
-
-Starting with operator version 0.166.0, the settings of the kubectl connector live under `operator.kubectlConnector` instead of `operator.agent0Connector`, and the image settings under `operator.kubectlConnectorImage` instead of `operator.agent0ConnectorImage`.
-All sub-values have kept their names, for example `operator.agent0Connector.serverAddress` is now `operator.kubectlConnector.serverAddress`.
-
-### The Old Names Still Work
-
-The old Helm values are deprecated, but they keep working, so that upgrading the operator does not require any change to your values:
-
-* Every value that you set under `operator.agent0Connector` or `operator.agent0ConnectorImage` is applied.
-* Values that you do not set keep the defaults of `operator.kubectlConnector` and `operator.kubectlConnectorImage`.
-* When a value is set under both names, **the old name wins**.
-  This also holds when the old value equals the default, or is `false`, `0` or empty: `operator.agent0Connector.enabled=false` overrules `operator.kubectlConnector.enabled=true`.
-  The chart cannot distinguish a value you set under the new name from a default, hence the deprecated name takes precedence for as long as it is present.
-  Remove `operator.agent0Connector` (and `operator.agent0ConnectorImage`) to make the new values effective.
-* Maps and nested values are merged key by key, lists replace the other list as a whole.
-* `helm install` and `helm upgrade` print a deprecation notice when one of the old values is set.
-
-To migrate, move your settings from `operator.agent0Connector` to `operator.kubectlConnector` and remove the old key in the same `helm upgrade`.
-
-For the `Dash0OperatorConfiguration` resource:
-
-* `spec.agent0Connector`, `spec.components.agent0Connector` and `status.agent0Connector` are deprecated, but still part of the schema, so that existing resources and manifests that are applied again by a GitOps tool are accepted unchanged.
-* The operator reads `spec.agent0Connector.enabled` when `spec.kubectlConnector.enabled` is not set.
-  An opt-out in an existing resource (`spec.agent0Connector.enabled: false`) therefore survives the upgrade.
-  When `spec.kubectlConnector.enabled` is set, it wins.
-* The operator reads `spec.components.agent0Connector` when `spec.components.kubectlConnector` is not set.
-  When `spec.components.kubectlConnector` is set, the deprecated field is ignored as a whole, the settings of the two are not merged.
-* The operator writes its status to `status.kubectlConnector`, and writes the same value to `status.agent0Connector` as well, so that tools that read the old field keep working.
-* The schema of the deprecated fields does not list their sub-fields, but the operator validates the content like the one of the new fields.
-* When you create or change a resource that sets `spec.agent0Connector` or `spec.components.agent0Connector`, the operator's admission webhook accepts it and returns a warning that names the deprecated field and the field to use instead, which `kubectl apply` prints.
-  The operator also writes one warning line to its log for every generation of such a resource.
-
-Use the new field names when you create or change a `Dash0OperatorConfiguration` resource.
-
-### Rolling Back to an Older Operator Version
-
-When you roll back to an operator version that uses the old names (0.165.0 or earlier), set the renamed Helm values under their old names again: an older chart does not know `operator.kubectlConnector`, so values set there are silently ignored, and the kubectl connector falls back to its defaults (that is, it is disabled).
-The same applies to `spec.kubectlConnector` and `spec.components.kubectlConnector` in the `Dash0OperatorConfiguration` resource, which older operator versions do not read: use `spec.agent0Connector` and `spec.components.agent0Connector` there.
-A `helm rollback` restores the values of the earlier release, so it needs no manual change.
+- [Names and Operator Versions](#names-and-operator-versions)
+- [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields)
 
 ## How It Works
 
@@ -521,3 +461,62 @@ Setting `spec.kubectlConnector.enabled: false` (or the deprecated `spec.agent0Co
 Flipping the Helm value `operator.kubectlConnector.enabled` from `true` to `false` via `helm upgrade` behaves differently: the operator will **not** remove the kubectl connector deployment nor its service account, cluster roles and cluster role bindings.
 It cannot, because `operator.kubectlConnector.enabled=false` also removes the RBAC permissions the operator would need to delete those resources.
 The recommended path is to uninstall the operator entirely and re-install it with `operator.kubectlConnector.enabled=false`.
+
+## Names and Operator Versions
+
+Until operator version 0.165.0, this component was called the agent0-connector, because Agent0 was its only user.
+The Helm values, the fields of the `Dash0OperatorConfiguration` resource and the name of this documentation page carried that name.
+Now that more than Agent0 uses the component, the customer-facing names are being changed to "kubectl connector".
+
+| Operator version        | Helm values                                                              | `Dash0OperatorConfiguration` fields                                  |
+|-------------------------|--------------------------------------------------------------------------|----------------------------------------------------------------------|
+| 0.159.0 to 0.165.0      | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`            | `spec.agent0Connector`, `spec.components.agent0Connector`, `status.agent0Connector` |
+| 0.166.0 and later       | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`          | `spec.kubectlConnector`, `spec.components.kubectlConnector`, `status.kubectlConnector` |
+
+Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
+The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
+
+The names of the Kubernetes resources the operator creates for the kubectl connector have **not** changed.
+The deployment is still called `dash0-operator-agent0-connector` (with the Helm release name or `operator.managedResourceNamePrefix` in place of `dash0-operator`), the cluster roles are still called `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro`, the label values still contain `agent0-connector`, and the container image is still `ghcr.io/dash0hq/agent0-connector`.
+Upgrading the operator therefore does not create a second deployment next to the existing one, and does not restart a running kubectl connector.
+Renaming these resources is planned for a later release.
+
+## Renamed Helm Values and Operator Configuration Fields
+
+Starting with operator version 0.166.0, the settings of the kubectl connector live under `operator.kubectlConnector` instead of `operator.agent0Connector`, and the image settings under `operator.kubectlConnectorImage` instead of `operator.agent0ConnectorImage`.
+All sub-values have kept their names, for example `operator.agent0Connector.serverAddress` is now `operator.kubectlConnector.serverAddress`.
+
+### The Old Names Still Work
+
+The old Helm values are deprecated, but they keep working, so that upgrading the operator does not require any change to your values:
+
+* Every value that you set under `operator.agent0Connector` or `operator.agent0ConnectorImage` is applied.
+* Values that you do not set keep the defaults of `operator.kubectlConnector` and `operator.kubectlConnectorImage`.
+* When a value is set under both names, **the old name wins**.
+  This also holds when the old value equals the default, or is `false`, `0` or empty: `operator.agent0Connector.enabled=false` overrules `operator.kubectlConnector.enabled=true`.
+  The chart cannot distinguish a value you set under the new name from a default, hence the deprecated name takes precedence for as long as it is present.
+  Remove `operator.agent0Connector` (and `operator.agent0ConnectorImage`) to make the new values effective.
+* Maps and nested values are merged key by key, lists replace the other list as a whole.
+* `helm install` and `helm upgrade` print a deprecation notice when one of the old values is set.
+
+To migrate, move your settings from `operator.agent0Connector` to `operator.kubectlConnector` and remove the old key in the same `helm upgrade`.
+
+For the `Dash0OperatorConfiguration` resource:
+
+* `spec.agent0Connector`, `spec.components.agent0Connector` and `status.agent0Connector` are deprecated, but still part of the schema, so that existing resources and manifests that are applied again by a GitOps tool are accepted unchanged.
+* The operator reads `spec.agent0Connector.enabled` when `spec.kubectlConnector.enabled` is not set.
+  An opt-out in an existing resource (`spec.agent0Connector.enabled: false`) therefore survives the upgrade.
+  When `spec.kubectlConnector.enabled` is set, it wins.
+* The operator reads `spec.components.agent0Connector` when `spec.components.kubectlConnector` is not set.
+  When `spec.components.kubectlConnector` is set, the deprecated field is ignored as a whole, the settings of the two are not merged.
+* The operator writes its status to `status.kubectlConnector`, and writes the same value to `status.agent0Connector` as well, so that tools that read the old field keep working.
+* The schema of the deprecated fields does not list their sub-fields, but the operator validates the content like the one of the new fields.
+* When you create or change a resource that sets `spec.agent0Connector` or `spec.components.agent0Connector`, the operator's admission webhook accepts it and returns a warning that names the deprecated field and the field to use instead, which `kubectl apply` prints.
+  The operator also writes one warning line to its log for every generation of such a resource.
+
+Use the new field names when you create or change a `Dash0OperatorConfiguration` resource.
+
+### Rolling Back to an Older Operator Version
+
+When you roll back to an operator version that uses the old names (0.165.0 or earlier), set the renamed Helm values under their old names again: an older chart does not know `operator.kubectlConnector`, so values set there are silently ignored, and the kubectl connector falls back to its defaults (that is, it is disabled).
+The same applies to `spec.kubectlConnector` and `spec.components.kubectlConnector` in the `Dash0OperatorConfiguration` resource, which older operator versions do not read: use `spec.agent0Connector` and `spec.components.agent0Connector` there.
