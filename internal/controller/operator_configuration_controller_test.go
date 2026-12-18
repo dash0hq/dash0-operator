@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -1739,6 +1740,134 @@ func (c *DummyNamespacedApiClient) ResetCallCounts() {
 	c.removeNamespacedApiEndpointCalls = 0
 	c.setSyncEnabledCalls = 0
 }
+
+var _ = Describe("reportDeprecatedFields", func() {
+	const docsUrl = "https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/docs/" +
+		"kubectl-connector.md#renamed-helm-values-and-operator-configuration-fields"
+	const messageSpecField = "The field spec.agent0Connector of the Dash0 operator configuration resource is " +
+		"deprecated, it has been renamed to spec.kubectlConnector. The old name still works for now, and when a " +
+		"setting is provided under both names, the value from spec.kubectlConnector takes precedence. Please move " +
+		"your settings to spec.kubectlConnector and remove spec.agent0Connector. See " + docsUrl + "."
+	const messageComponentsField = "The field spec.components.agent0Connector of the Dash0 operator configuration " +
+		"resource is deprecated, it has been renamed to spec.components.kubectlConnector. The old name still works " +
+		"for now, and when a setting is provided under both names, the value from spec.components.kubectlConnector " +
+		"takes precedence. Please move your settings to spec.components.kubectlConnector and remove " +
+		"spec.components.agent0Connector. See " + docsUrl + "."
+
+	var reconciler *OperatorConfigurationReconciler
+
+	BeforeEach(func() {
+		reconciler = &OperatorConfigurationReconciler{}
+	})
+
+	resourceWith := func(
+		generation int64,
+		spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	) *dash0v1alpha1.Dash0OperatorConfiguration {
+		return &dash0v1alpha1.Dash0OperatorConfiguration{
+			ObjectMeta: metav1.ObjectMeta{Name: OperatorConfigurationResourceName, Generation: generation},
+			Spec:       spec,
+		}
+	}
+
+	deprecatedSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+		Agent0Connector: dash0v1alpha1.KubectlConnector{Enabled: new(false)},
+	}
+
+	It("should log once per generation when spec.agent0Connector is set", func() {
+		logger, logSink := NewCapturingLogger()
+
+		reconciler.reportDeprecatedFields(resourceWith(1, deprecatedSpec), logger)
+		logSink.HasLogMessage(Default, messageSpecField)
+
+		logSink.Reset()
+		reconciler.reportDeprecatedFields(resourceWith(1, deprecatedSpec), logger)
+		logSink.HasNoLogMessages(Default)
+
+		reconciler.reportDeprecatedFields(resourceWith(2, deprecatedSpec), logger)
+		logSink.HasLogMessage(Default, messageSpecField)
+	})
+
+	It("should log a single line for spec.components.agent0Connector, and one for both fields together", func() {
+		logger, logSink := NewCapturingLogger()
+		componentsSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			Components: &dash0v1alpha1.OperatorConfigurationComponents{
+				Agent0Connector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+			},
+		}
+		reconciler.reportDeprecatedFields(resourceWith(1, componentsSpec), logger)
+		logSink.HasLogMessage(Default, messageComponentsField)
+
+		logSink.Reset()
+		bothSpec := deprecatedSpec
+		bothSpec.Components = componentsSpec.Components
+		reconciler.reportDeprecatedFields(resourceWith(2, bothSpec), logger)
+		logSink.HasLogMessage(Default, messageSpecField+" "+messageComponentsField)
+	})
+
+	It("should log again when the deprecated field is removed and later added back", func() {
+		logger, logSink := NewCapturingLogger()
+		reconciler.reportDeprecatedFields(resourceWith(1, deprecatedSpec), logger)
+		reconciler.reportDeprecatedFields(resourceWith(2, dash0v1alpha1.Dash0OperatorConfigurationSpec{}), logger)
+		logSink.Reset()
+		reconciler.reportDeprecatedFields(resourceWith(1, deprecatedSpec), logger)
+		logSink.HasLogMessage(Default, messageSpecField)
+	})
+
+	It("should not log anything when only the new fields are used", func() {
+		logger, logSink := NewCapturingLogger()
+		reconciler.reportDeprecatedFields(resourceWith(1, dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			KubectlConnector: dash0v1alpha1.KubectlConnector{Enabled: new(false)},
+			Components: &dash0v1alpha1.OperatorConfigurationComponents{
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+			},
+		}), logger)
+		logSink.HasNoLogMessages(Default)
+	})
+})
+
+var _ = Describe("The reconciliation of an operator configuration resource with deprecated fields", Ordered, func() {
+	ctx := context.Background()
+
+	BeforeAll(func() {
+		EnsureTestNamespaceExists(ctx, k8sClient)
+		EnsureOperatorNamespaceExists(ctx, k8sClient)
+	})
+
+	AfterEach(func() {
+		RemoveOperatorConfigurationResource(ctx, k8sClient)
+	})
+
+	It("should log that spec.agent0Connector is deprecated, once for repeated reconcile requests", func() {
+		reconciler, _ := createReconciler(&DummyApiClient{}, &DummyApiClient{})
+		logger, logSink := NewCapturingLogger()
+		ctxWithCapturingLogger := log.IntoContext(ctx, logger.Logger)
+		spec := OperatorConfigurationResourceDefaultSpec
+		spec.SelfMonitoring = dash0v1alpha1.SelfMonitoring{Enabled: new(false)}
+		spec.Agent0Connector = dash0v1alpha1.KubectlConnector{Enabled: new(false)}
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
+		message := dash0v1alpha1.DeprecatedKubectlConnectorFieldMessage("spec.agent0Connector")
+
+		triggerOperatorConfigurationReconcileRequest(ctxWithCapturingLogger, reconciler, OperatorConfigurationResourceName)
+		logSink.HasLogMessage(Default, message)
+
+		logSink.Reset()
+		triggerOperatorConfigurationReconcileRequest(ctxWithCapturingLogger, reconciler, OperatorConfigurationResourceName)
+		logSink.HasNoLogMessage(Default, message)
+	})
+
+	It("should not log anything about deprecated fields for a resource that does not use them", func() {
+		reconciler, _ := createReconciler(&DummyApiClient{}, &DummyApiClient{})
+		logger, logSink := NewCapturingLogger()
+		spec := OperatorConfigurationResourceDefaultSpec
+		spec.SelfMonitoring = dash0v1alpha1.SelfMonitoring{Enabled: new(false)}
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
+
+		triggerOperatorConfigurationReconcileRequest(
+			log.IntoContext(ctx, logger.Logger), reconciler, OperatorConfigurationResourceName)
+		logSink.HasNoLogMessage(Default, dash0v1alpha1.DeprecatedKubectlConnectorFieldMessage("spec.agent0Connector"))
+	})
+})
 
 var _ = Describe("operatorConfigurationPredicate", func() {
 	p := operatorConfigurationPredicate{}

@@ -170,16 +170,16 @@ type Agent0ConnectorConfig struct {
 	// agent0-connector workload uses it as its client ID when connecting to the Dash0 backend.
 	PseudoClusterUid types.UID
 	// ServerAddress is the address of the Dash0 backend service the agent0-connector workload connects to. It is set
-	// from the Helm value operator.agent0Connector.serverAddress and passed to the workload via the
+	// from the Helm value operator.kubectlConnector.serverAddress and passed to the workload via the
 	// DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable.
 	ServerAddress string
 	// Insecure disables TLS for the agent0-connector workload's connection to the Dash0 backend. It is set from the Helm
-	// value operator.agent0Connector.insecure and passed to the workload via the DASH0_AGENT0_CONNECTOR_INSECURE
+	// value operator.kubectlConnector.insecure and passed to the workload via the DASH0_AGENT0_CONNECTOR_INSECURE
 	// environment variable. It is only intended for local development.
 	Insecure bool
 	// Authorization holds the Dash0 authorization token for the agent0-connector workload, either as a literal token (set
-	// from the Helm value operator.agent0Connector.token) or as a reference to a Kubernetes secret (set from the Helm
-	// value operator.agent0Connector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
+	// from the Helm value operator.kubectlConnector.token) or as a reference to a Kubernetes secret (set from the Helm
+	// value operator.kubectlConnector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
 	// environment variable.
 	Authorization   dash0common.Authorization
 	IsGkeAutopilot  bool

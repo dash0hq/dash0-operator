@@ -1311,7 +1311,7 @@ spec:
 				})
 			})
 
-			It("should not deploy the agent0-connector since the default for agent0Connector.enabled is `false`", func() {
+			It("should not deploy the agent0-connector since the default for kubectlConnector.enabled is `false`", func() {
 				agent0ConnectorDeployment := operatorHelmReleaseName + "-agent0-connector"
 				By("verifying that the agent0-connector deployment does not exist")
 				Expect(runAndIgnoreOutput(
@@ -2804,10 +2804,10 @@ log_statements:
 				&images,
 				false,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 				},
 			)
 		})
@@ -3097,16 +3097,16 @@ spec:
 				"",
 				&images,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 
 					// The additional rules are added to the default rules: they grant read access to config maps,
 					// which the default rules deliberately exclude.
-					"operator.agent0Connector.clusterRole.additionalRules[0].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.additionalRules[0].resources":    "{configmaps}",
-					"operator.agent0Connector.clusterRole.additionalRules[0].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].resources":    "{configmaps}",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].verbs":        "{get,list}",
 				},
 			)
 
@@ -3255,38 +3255,38 @@ spec:
 				&images,
 				false,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 
 					// The custom rules replace the operator's default rules entirely: they grant read access to config
 					// maps and pod logs, which the default rules deliberately exclude, and they do not grant access to
 					// namespaces, which the default rules do cover.
-					"operator.agent0Connector.clusterRole.rules[0].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[0].resources":    "{configmaps}",
-					"operator.agent0Connector.clusterRole.rules[0].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[0].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[0].resources":    "{configmaps}",
+					"operator.kubectlConnector.clusterRole.rules[0].verbs":        "{get,list}",
 					// "get" for the required API discovery URLs (/api, /apis, /openapi/v3, ...) is usually granted automatically
 					// via the group system:authenticated/cluster role binding system:discovery cluster, so this is not necessary
 					// in most clusters, but it also does not hurt to set this anyway.
-					"operator.agent0Connector.clusterRole.rules[1].nonResourceURLs": "{/api,/api/*,/apis,/apis/*," +
+					"operator.kubectlConnector.clusterRole.rules[1].nonResourceURLs": "{/api,/api/*,/apis,/apis/*," +
 						"/healthz,/livez,/openapi,/openapi/*,/readyz,/version,/version/}",
-					"operator.agent0Connector.clusterRole.rules[1].verbs":        "{get}",
-					"operator.agent0Connector.clusterRole.rules[2].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[2].resources":    "{pods}",
-					"operator.agent0Connector.clusterRole.rules[2].verbs":        "{get,list}",
-					"operator.agent0Connector.clusterRole.rules[3].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[3].resources":    "{pods/log}",
-					"operator.agent0Connector.clusterRole.rules[3].verbs":        "{get}",
+					"operator.kubectlConnector.clusterRole.rules[1].verbs":        "{get}",
+					"operator.kubectlConnector.clusterRole.rules[2].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[2].resources":    "{pods}",
+					"operator.kubectlConnector.clusterRole.rules[2].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[3].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[3].resources":    "{pods/log}",
+					"operator.kubectlConnector.clusterRole.rules[3].verbs":        "{get}",
 					// Events are granted so that the allowlist, not RBAC, is what keeps "kubectl events" from being executed.
-					"operator.agent0Connector.clusterRole.rules[4].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[4].resources":    "{events}",
-					"operator.agent0Connector.clusterRole.rules[4].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[4].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[4].resources":    "{events}",
+					"operator.kubectlConnector.clusterRole.rules[4].verbs":        "{get,list}",
 
 					// Helm merges these values into the default allowlist, all other kubectl commands keep their
 					// default setting.
-					"operator.agent0Connector.allowedKubectlCommands.logs":         "true",
-					"operator.agent0Connector.allowedKubectlCommands.cluster-info": "false",
+					"operator.kubectlConnector.allowedKubectlCommands.logs":         "true",
+					"operator.kubectlConnector.allowedKubectlCommands.cluster-info": "false",
 				},
 			)
 		})
@@ -3483,8 +3483,8 @@ spec:
 				g.Expect(response.Stderr).To(Equal(
 					"dash0 agent0-connector rejected the command: the kubectl command \"cluster-info\" has been " +
 						"disabled in the configuration of the agent0-connector (via the Helm value " +
-						"operator.agent0Connector.allowedKubectlCommands, or " +
-						"spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
+						"operator.kubectlConnector.allowedKubectlCommands, or " +
+						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
 						"\"api-resources\", \"api-versions\", \"auth\", \"explain\", \"get\", \"logs\", \"top\" " +
 						"and \"version\"",
@@ -3569,8 +3569,8 @@ spec:
 				g.Expect(response.Stderr).To(Equal(
 					"dash0 agent0-connector rejected the command: the kubectl command \"events\" has been " +
 						"disabled in the configuration of the agent0-connector (via the Helm value " +
-						"operator.agent0Connector.allowedKubectlCommands, or " +
-						"spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
+						"operator.kubectlConnector.allowedKubectlCommands, or " +
+						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
 						"\"api-resources\", \"api-versions\", \"auth\", \"explain\", \"get\", \"logs\", \"top\" " +
 						"and \"version\"",

@@ -40,7 +40,7 @@ const (
 	componentDaemonSetCollector           = "daemonSetCollector"
 	componentDeploymentCollector          = "deploymentCollector"
 	componentTargetAllocator              = "targetAllocator"
-	componentAgent0Connector              = "agent0Connector"
+	componentKubectlConnector             = "kubectlConnector"
 	componentEbpfProfiler                 = "ebpfProfiler"
 	componentDebuginfoProxy               = "debuginfoProxy"
 	componentSignalControlCollector       = "collector"
@@ -58,6 +58,19 @@ var deprecatedHelmValues = map[string]string{
 	"operator.collectors.deploymentCollectorContainerResources": "operator.collectorDeploymentCollectorContainerResources",
 	"operator.collectors.deploymentConfigurationReloaderContainerResources": "operator." +
 		"collectorDeploymentConfigurationReloaderContainerResources",
+}
+
+// kubectlConnectorHelmValues are the settings of operator.kubectlConnector that can also be set via
+// spec.components.kubectlConnector. The Helm chart still accepts them under the former name operator.agent0Connector.
+var kubectlConnectorHelmValues = []string{
+	"maxConcurrentCommands", "enablePprof", "allowedKubectlCommands", "containerResources", "labels", "annotations",
+	"podLabels", "podAnnotations", "tolerations", "nodeAffinity",
+}
+
+func init() {
+	for _, setting := range kubectlConnectorHelmValues {
+		deprecatedHelmValues["operator.kubectlConnector."+setting] = "operator.agent0Connector." + setting
+	}
 }
 
 // ComponentSettingConflict is a setting that is configured both via the Helm chart and via spec.components of a custom
@@ -477,33 +490,33 @@ func (m *componentSettingsApplier) applyOperatorConfigurationComponents(
 			targetAllocator.AllowInsecureAuthSecrets)
 	}
 
-	if agent0Connector := components.Agent0Connector; agent0Connector != nil {
-		p := path + "." + componentAgent0Connector
-		replaceValueIfSet(m, p+".maxConcurrentCommands", "operator.agent0Connector.maxConcurrentCommands",
+	if kubectlConnector, fieldName := components.EffectiveKubectlConnector(); kubectlConnector != nil {
+		p := path + "." + fieldName
+		replaceValueIfSet(m, p+".maxConcurrentCommands", "operator.kubectlConnector.maxConcurrentCommands",
 			&effective.Agent0ConnectorMaxConcurrentCommands, defaults.Agent0ConnectorMaxConcurrentCommands,
-			agent0Connector.MaxConcurrentCommands)
-		replaceValueIfSet(m, p+".enablePprof", "operator.agent0Connector.enablePprof",
-			&effective.Agent0ConnectorEnablePprof, defaults.Agent0ConnectorEnablePprof, agent0Connector.EnablePprof)
-		if allowedKubectlCommands := agent0Connector.AllowedKubectlCommands; allowedKubectlCommands != nil {
-			replaceValue(m, p+".allowedKubectlCommands", "operator.agent0Connector.allowedKubectlCommands",
+			kubectlConnector.MaxConcurrentCommands)
+		replaceValueIfSet(m, p+".enablePprof", "operator.kubectlConnector.enablePprof",
+			&effective.Agent0ConnectorEnablePprof, defaults.Agent0ConnectorEnablePprof, kubectlConnector.EnablePprof)
+		if allowedKubectlCommands := kubectlConnector.AllowedKubectlCommands; allowedKubectlCommands != nil {
+			replaceValue(m, p+".allowedKubectlCommands", "operator.kubectlConnector.allowedKubectlCommands",
 				&effective.Agent0ConnectorAllowedKubectlCommands, defaults.Agent0ConnectorAllowedKubectlCommands,
 				mergeAllowedKubectlCommands(defaults.Agent0ConnectorAllowedKubectlCommands, allowedKubectlCommands))
 		}
 		m.applyContainerResources(
 			p+".containerResources",
-			"operator.agent0Connector.containerResources",
+			"operator.kubectlConnector.containerResources",
 			&effective.Agent0ConnectorContainerResources,
 			defaults.Agent0ConnectorContainerResources,
-			agent0Connector.ContainerResources,
+			kubectlConnector.ContainerResources,
 		)
-		m.applyWorkload(p, nestedHelmValues("operator.agent0Connector"), workloadFields{
+		m.applyWorkload(p, nestedHelmValues("operator.kubectlConnector"), workloadFields{
 			labels:         &effective.Agent0ConnectorLabels,
 			annotations:    &effective.Agent0ConnectorAnnotations,
 			podLabels:      &effective.Agent0ConnectorPodLabels,
 			podAnnotations: &effective.Agent0ConnectorPodAnnotations,
 			tolerations:    &effective.Agent0ConnectorTolerations,
 			nodeAffinity:   &effective.Agent0ConnectorNodeAffinity,
-		}, defaults.Agent0ConnectorNodeAffinity, agent0Connector.WorkloadSettings)
+		}, defaults.Agent0ConnectorNodeAffinity, kubectlConnector.WorkloadSettings)
 	}
 
 	if profiler := components.EbpfProfiler; profiler != nil {
@@ -546,7 +559,7 @@ func (m *componentSettingsApplier) applyOperatorConfigurationComponents(
 // mergeAllowedKubectlCommands merges the allowed kubectl commands with the default ones per command.
 func mergeAllowedKubectlCommands(
 	defaults map[string]bool,
-	settings *dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands,
+	settings *dash0v1alpha1.KubectlConnectorAllowedKubectlCommands,
 ) map[string]bool {
 	merged := maps.Clone(defaults)
 	if merged == nil {

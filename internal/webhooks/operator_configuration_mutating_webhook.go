@@ -4,6 +4,7 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -68,6 +69,11 @@ func (h *OperatorConfigurationMutatingWebhookHandler) Handle(ctx context.Context
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 
+	if err := rejectUnknownKeysInDeprecatedKubectlConnectorFields(request.Object.Raw); err != nil {
+		logger.Warn("rejecting invalid operator configuration resource", "error", err)
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+
 	patchRequired, errorResponse := h.normalizeOperatorConfigurationResourceSpec(
 		request,
 		&operatorConfigurationResource.Spec,
@@ -89,6 +95,45 @@ func (h *OperatorConfigurationMutatingWebhookHandler) Handle(ctx context.Context
 	}
 
 	return admission.PatchResponseFromRaw(request.Object.Raw, marshalled)
+}
+
+// rejectUnknownKeysInDeprecatedKubectlConnectorFields denies unknown keys in spec.agent0Connector and
+// spec.components.agent0Connector. The CRD schema of these deprecated fields does not describe their content, so the
+// API server neither prunes nor rejects a misspelled key; without this check, it would be dropped silently, like a
+// misspelled key in spec.kubectlConnector is rejected by strict decoding.
+func rejectUnknownKeysInDeprecatedKubectlConnectorFields(raw []byte) error {
+	var resource struct {
+		Spec struct {
+			Agent0Connector json.RawMessage `json:"agent0Connector"`
+			Components      struct {
+				Agent0Connector json.RawMessage `json:"agent0Connector"`
+			} `json:"components"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(raw, &resource); err != nil {
+		return err
+	}
+	if err := decodeStrictly(
+		resource.Spec.Agent0Connector, &dash0v1alpha1.KubectlConnector{}, "spec.agent0Connector"); err != nil {
+		return err
+	}
+	return decodeStrictly(
+		resource.Spec.Components.Agent0Connector,
+		&dash0v1alpha1.KubectlConnectorSettings{},
+		"spec.components.agent0Connector",
+	)
+}
+
+func decodeStrictly(raw json.RawMessage, target any, path string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigurationResourceSpec(
@@ -162,8 +207,8 @@ func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigura
 		patchRequired = true
 	}
 
-	// spec.agent0Connector.enabled is deliberately not defaulted: an unset flag means "follow the Helm value", which
-	// Agent0Connector#IsEnabled resolves against the Helm value the operator holds for the lifetime of the process.
+	// spec.kubectlConnector.enabled is deliberately not defaulted: an unset flag means "follow the Helm value", which
+	// KubectlConnector#IsEnabled resolves against the Helm value the operator holds for the lifetime of the process.
 	// Persisting that Helm value here would keep a later helm upgrade from changing it.
 
 	patchRequiredForMonitoringTemplate := addMonitoringTemplate(spec)

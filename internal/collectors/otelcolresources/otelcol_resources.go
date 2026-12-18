@@ -185,7 +185,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 				ebpfProfilerEnabled,
 			)
 	agent0ConnectorEnabled :=
-		operatorConfigurationResource.Spec.Agent0Connector.IsEnabled(m.collectorConfig.Agent0ConnectorEnabledViaHelm)
+		operatorConfigurationResource.Spec.EffectiveKubectlConnector().IsEnabled(m.collectorConfig.Agent0ConnectorEnabledViaHelm)
 	var syntheticsWorkerDeploymentNames []string
 	if operatorConfigurationResource.Spec.SyntheticsWorker.IsEnabled(m.collectorConfig.SyntheticsWorkerEnabledViaHelm) {
 		for _, instance := range operatorConfigurationResource.Spec.SyntheticsWorker.Instances {

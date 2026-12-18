@@ -512,7 +512,7 @@ data:
 		It("fails if the chart was rendered without the agent0-connector", func() {
 			err := runTransform(deploymentWith(
 				"        - name: DASH0_AGENT0_CONNECTOR_ENABLED\n          value: \"true\"\n", ""))
-			Expect(err).To(MatchError(ContainSubstring("render the chart with operator.agent0Connector.enabled=true")))
+			Expect(err).To(MatchError(ContainSubstring("render the chart with operator.kubectlConnector.enabled=true")))
 		})
 
 		It("removes the webhook certificate volume and keeps the other volumes", func() {

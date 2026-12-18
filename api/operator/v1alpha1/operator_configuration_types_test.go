@@ -4,6 +4,8 @@
 package v1alpha1
 
 import (
+	"time"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -288,13 +290,13 @@ var _ = Describe("v1alpha1 Dash0 operator configuration CRD", func() {
 		})
 	})
 
-	Describe("Agent0Connector#IsEnabled", func() {
+	Describe("KubectlConnector#IsEnabled", func() {
 
 		DescribeTable("should require the Helm value and let the resource opt out",
 			func(enabled *bool, enabledViaHelm bool, expected bool) {
-				agent0Connector := Agent0Connector{Enabled: enabled}
+				kubectlConnector := KubectlConnector{Enabled: enabled}
 
-				Expect(agent0Connector.IsEnabled(enabledViaHelm)).To(Equal(expected))
+				Expect(kubectlConnector.IsEnabled(enabledViaHelm)).To(Equal(expected))
 			},
 			Entry("unset, enabled via Helm: enabled", nil, true, true),
 			Entry("unset, disabled via Helm: disabled", nil, false, false),
@@ -305,6 +307,91 @@ var _ = Describe("v1alpha1 Dash0 operator configuration CRD", func() {
 				ptr.To(false), true, false),
 			Entry("explicitly false, disabled via Helm: disabled", ptr.To(false), false, false),
 		)
+	})
+
+	Describe("EffectiveKubectlConnector", func() {
+
+		DescribeTable("should fall back to the deprecated spec.agent0Connector, which the new field overrules",
+			func(kubectlConnector *bool, agent0Connector *bool, expected *bool) {
+				spec := Dash0OperatorConfigurationSpec{
+					KubectlConnector: KubectlConnector{Enabled: kubectlConnector},
+					Agent0Connector:  KubectlConnector{Enabled: agent0Connector},
+				}
+
+				Expect(spec.EffectiveKubectlConnector().Enabled).To(Equal(expected))
+			},
+			Entry("neither set: unset", nil, nil, nil),
+			Entry("only the new field set to true", ptr.To(true), nil, ptr.To(true)),
+			Entry("only the old field set to false: the opt-out survives the rename", nil, ptr.To(false), ptr.To(false)),
+			Entry("only the old field set to true", nil, ptr.To(true), ptr.To(true)),
+			Entry("both set, the new field is false", ptr.To(false), ptr.To(true), ptr.To(false)),
+			Entry("both set, the new field is true", ptr.To(true), ptr.To(false), ptr.To(true)),
+		)
+
+		It("should read the components of the deprecated field, and let kubectlConnector take precedence as a whole",
+			func() {
+				legacy := &KubectlConnectorSettings{MaxConcurrentCommands: ptr.To(int32(3))}
+				current := &KubectlConnectorSettings{EnablePprof: ptr.To(true)}
+
+				settings, field := (&OperatorConfigurationComponents{Agent0Connector: legacy}).EffectiveKubectlConnector()
+				Expect(settings).To(BeIdenticalTo(legacy))
+				Expect(field).To(Equal("agent0Connector"))
+
+				settings, field = (&OperatorConfigurationComponents{
+					KubectlConnector: current,
+					Agent0Connector:  legacy,
+				}).EffectiveKubectlConnector()
+				Expect(settings).To(BeIdenticalTo(current))
+				Expect(field).To(Equal("kubectlConnector"))
+
+				settings, field = (&OperatorConfigurationComponents{}).EffectiveKubectlConnector()
+				Expect(settings).To(BeNil())
+				Expect(field).To(Equal("kubectlConnector"))
+			})
+	})
+
+	Describe("SetKubectlConnectorStatus", func() {
+
+		It("should write the status to the new and to the deprecated field", func() {
+			resource := &Dash0OperatorConfiguration{}
+
+			changed := resource.SetKubectlConnectorStatus(true, "Deployed", "message")
+
+			Expect(changed).To(BeTrue())
+			Expect(resource.Status.KubectlConnector).ToNot(BeNil())
+			Expect(resource.Status.KubectlConnector.Deployed).To(BeTrue())
+			Expect(resource.Status.Agent0Connector).To(Equal(resource.Status.KubectlConnector))
+			Expect(resource.Status.Agent0Connector).ToNot(BeIdenticalTo(resource.Status.KubectlConnector))
+		})
+
+		It("should not report a change when the status of an older operator version is unchanged", func() {
+			previousTransition := metav1.NewTime(metav1.Now().Add(-time.Hour))
+			resource := &Dash0OperatorConfiguration{
+				Status: Dash0OperatorConfigurationStatus{
+					Agent0Connector: &KubectlConnectorStatus{
+						Deployed:           true,
+						Reason:             "Deployed",
+						LastTransitionTime: previousTransition,
+					},
+				},
+			}
+
+			changed := resource.SetKubectlConnectorStatus(true, "Deployed", "message")
+
+			Expect(changed).To(BeFalse())
+			Expect(resource.Status.KubectlConnector.LastTransitionTime).To(Equal(previousTransition))
+			Expect(resource.Status.Agent0Connector.Message).To(Equal("message"))
+		})
+
+		It("should report a change when the status of an older operator version differs", func() {
+			resource := &Dash0OperatorConfiguration{
+				Status: Dash0OperatorConfigurationStatus{
+					Agent0Connector: &KubectlConnectorStatus{Deployed: true, Reason: "Deployed"},
+				},
+			}
+
+			Expect(resource.SetKubectlConnectorStatus(false, "Disabled", "message")).To(BeTrue())
+		})
 	})
 
 	Describe("SetSyntheticsWorkerStatus readiness", func() {

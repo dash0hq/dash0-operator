@@ -174,18 +174,9 @@ spec:
                     type: array
                 type: object
               agent0Connector:
-                description: Settings for the agent0-connector.
-                properties:
-                  enabled:
-                    description: |-
-                      An opt-out switch for the agent0-connector deployment. This setting is optional. Setting it to `false` prevents the
-                      operator from deploying the agent0-connector, even when the agent0-connector is enabled via the Helm chart. It is a
-                      validation error to set it to `true` when the agent0-connector is disabled via the Helm chart.
-
-                      Using this setting to disable agent0-connector when it is enabled via Helm and the Helm chart manages the
-                      Dash0OperatorConfiguration resource (operator.dash0Export.enabled=true) is not supported.
-                    type: boolean
+                description: 'Deprecated: use spec.kubectlConnector.'
                 type: object
+                x-kubernetes-preserve-unknown-fields: true
               autoMonitorNamespaces:
                 default:
                   enabled: false
@@ -257,377 +248,9 @@ spec:
                   as a warning in the operator log, and as an admission warning when spec.components is created or changed.
                 properties:
                   agent0Connector:
-                    description: |-
-                      Settings for the agent0-connector. Its cluster role rules can only be configured via the Helm chart, since the
-                      operator can only grant permissions it holds itself.
-                    properties:
-                      allowedKubectlCommands:
-                        description: |-
-                          The kubectl commands the agent0-connector may execute (Helm value operator.agent0Connector.allowedKubectlCommands).
-                          The settings are merged with the defaults of the Helm chart per command, not with the commands provided via Helm:
-                          a command that is not set here keeps its default. At least one command needs to stay enabled. Allowing a command
-                          does not grant the RBAC permissions it needs (Helm value operator.agent0Connector.clusterRole.additionalRules or
-                          operator.agent0Connector.clusterRole.rules).
-                        properties:
-                          apiResources:
-                            description: kubectl api-resources, enabled by default.
-                            type: boolean
-                          apiVersions:
-                            description: kubectl api-versions, enabled by default.
-                            type: boolean
-                          auth:
-                            description: kubectl auth, enabled by default.
-                            type: boolean
-                          clusterInfo:
-                            description: kubectl cluster-info, enabled by default.
-                            type: boolean
-                          events:
-                            description: |-
-                              kubectl events, disabled by default. Events are not redacted, only enable this if no sensitive information like
-                              credentials, API tokens, secrets or customer PII is leaked into event bodies. It needs RBAC access to events (core
-                              API group) and events.events.k8s.io. While it is disabled, reading events via kubectl get is rejected as well.
-                            type: boolean
-                          explain:
-                            description: kubectl explain, enabled by default.
-                            type: boolean
-                          get:
-                            description: kubectl get, enabled by default. It is the
-                              main kubectl command that Agent0 uses.
-                            type: boolean
-                          logs:
-                            description: |-
-                              kubectl logs, disabled by default. Logs cannot be redacted reliably, only enable this if no sensitive information is
-                              leaked into logs. It needs RBAC access to pods/log, and also lifts the redaction of container termination messages
-                              (which can hold log output) in the output of kubectl get.
-                            type: boolean
-                          top:
-                            description: kubectl top, enabled by default.
-                            type: boolean
-                          version:
-                            description: kubectl version, enabled by default.
-                            type: boolean
-                        type: object
-                      annotations:
-                        additionalProperties:
-                          type: string
-                        description: |-
-                          Additional annotations for the workload. They replace the annotations provided via the Helm chart, empty
-                          annotations keep them.
-                        type: object
-                      containerResources:
-                        description: The resources of the agent0-connector container
-                          (Helm value operator.agent0Connector.containerResources).
-                        properties:
-                          gomemlimit:
-                            description: |-
-                              The GOMEMLIMIT in the format of the Go runtime (e.g. 400MiB, not 400Mi), or off. If empty (recommended), it is
-                              derived from the memory limit. It must be greater than 0 and below the effective memory limit. In
-                              collectorContainerResources, it should also be below the memory_limiter soft limit.
-                            pattern: ^(off|[0-9]+(([KMGT]i)?B)?)$
-                            type: string
-                          limits:
-                            additionalProperties:
-                              anyOf:
-                              - type: integer
-                              - type: string
-                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
-                              x-kubernetes-int-or-string: true
-                            description: |-
-                              The resource limits. Only cpu, memory and ephemeral-storage are supported. A resource that is not set here keeps
-                              its default limit, and -1 removes it. A default limit below the request set in requests is raised to that request.
-                            type: object
-                          requests:
-                            additionalProperties:
-                              anyOf:
-                              - type: integer
-                              - type: string
-                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
-                              x-kubernetes-int-or-string: true
-                            description: |-
-                              The resource requests. Only cpu, memory and ephemeral-storage are supported. A resource that is not set here keeps
-                              its default request, and -1 removes it. A default request above the limit set in limits is lowered to that limit.
-                              A request above the limit set in limits is rejected.
-                            type: object
-                        type: object
-                      enablePprof:
-                        description: |-
-                          Whether to enable pprof for the agent0-connector pod (Helm value operator.agent0Connector.enablePprof, default
-                          false). Only enable this if instructed by Dash0 support.
-                        type: boolean
-                      labels:
-                        additionalProperties:
-                          type: string
-                        description: Additional labels for the workload. They replace
-                          the labels provided via the Helm chart, empty labels keep
-                          them.
-                        type: object
-                      maxConcurrentCommands:
-                        description: |-
-                          The number of command requests the agent0-connector executes at the same time (Helm value
-                          operator.agent0Connector.maxConcurrentCommands, default 2). Raising this value requires raising
-                          containerResources.limits.memory correspondingly, and containerResources.gomemlimit, if it is set.
-                        format: int32
-                        minimum: 1
-                        type: integer
-                      nodeAffinity:
-                        description: |-
-                          The node affinity for the pods of the workload. The required and the preferred node affinity each replace the
-                          default of the Helm chart (not the one provided via Helm), unless they are absent. The default requires nodes that
-                          run Linux and are not labelled with dash0.com/enable=false, and has no preferred node affinity. A required node
-                          affinity with an empty list of nodeSelectorTerms removes it.
-                        properties:
-                          preferredDuringSchedulingIgnoredDuringExecution:
-                            description: |-
-                              The scheduler will prefer to schedule pods to nodes that satisfy
-                              the affinity expressions specified by this field, but it may choose
-                              a node that violates one or more of the expressions. The node that is
-                              most preferred is the one with the greatest sum of weights, i.e.
-                              for each node that meets all of the scheduling requirements (resource
-                              request, requiredDuringScheduling affinity expressions, etc.),
-                              compute a sum by iterating through the elements of this field and adding
-                              "weight" to the sum if the node matches the corresponding matchExpressions; the
-                              node(s) with the highest sum are the most preferred.
-                            items:
-                              description: |-
-                                An empty preferred scheduling term matches all objects with implicit weight 0
-                                (i.e. it's a no-op). A null preferred scheduling term matches no objects (i.e. is also a no-op).
-                              properties:
-                                preference:
-                                  description: A node selector term, associated with
-                                    the corresponding weight.
-                                  properties:
-                                    matchExpressions:
-                                      description: A list of node selector requirements
-                                        by node's labels.
-                                      items:
-                                        description: |-
-                                          A node selector requirement is a selector that contains values, a key, and an operator
-                                          that relates the key and values.
-                                        properties:
-                                          key:
-                                            description: The label key that the selector
-                                              applies to.
-                                            type: string
-                                          operator:
-                                            description: |-
-                                              Represents a key's relationship to a set of values.
-                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
-                                            type: string
-                                          values:
-                                            description: |-
-                                              An array of string values. If the operator is In or NotIn,
-                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
-                                              the values array must be empty. If the operator is Gt or Lt, the values
-                                              array must have a single element, which will be interpreted as an integer.
-                                              This array is replaced during a strategic merge patch.
-                                            items:
-                                              type: string
-                                            type: array
-                                            x-kubernetes-list-type: atomic
-                                        required:
-                                        - key
-                                        - operator
-                                        type: object
-                                      type: array
-                                      x-kubernetes-list-type: atomic
-                                    matchFields:
-                                      description: A list of node selector requirements
-                                        by node's fields.
-                                      items:
-                                        description: |-
-                                          A node selector requirement is a selector that contains values, a key, and an operator
-                                          that relates the key and values.
-                                        properties:
-                                          key:
-                                            description: The label key that the selector
-                                              applies to.
-                                            type: string
-                                          operator:
-                                            description: |-
-                                              Represents a key's relationship to a set of values.
-                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
-                                            type: string
-                                          values:
-                                            description: |-
-                                              An array of string values. If the operator is In or NotIn,
-                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
-                                              the values array must be empty. If the operator is Gt or Lt, the values
-                                              array must have a single element, which will be interpreted as an integer.
-                                              This array is replaced during a strategic merge patch.
-                                            items:
-                                              type: string
-                                            type: array
-                                            x-kubernetes-list-type: atomic
-                                        required:
-                                        - key
-                                        - operator
-                                        type: object
-                                      type: array
-                                      x-kubernetes-list-type: atomic
-                                  type: object
-                                  x-kubernetes-map-type: atomic
-                                weight:
-                                  description: Weight associated with matching the
-                                    corresponding nodeSelectorTerm, in the range 1-100.
-                                  format: int32
-                                  type: integer
-                              required:
-                              - preference
-                              - weight
-                              type: object
-                            type: array
-                            x-kubernetes-list-type: atomic
-                          requiredDuringSchedulingIgnoredDuringExecution:
-                            description: |-
-                              If the affinity requirements specified by this field are not met at
-                              scheduling time, the pod will not be scheduled onto the node.
-                              If the affinity requirements specified by this field cease to be met
-                              at some point during pod execution (e.g. due to an update), the system
-                              may or may not try to eventually evict the pod from its node.
-                            properties:
-                              nodeSelectorTerms:
-                                description: Required. A list of node selector terms.
-                                  The terms are ORed.
-                                items:
-                                  description: |-
-                                    A null or empty node selector term matches no objects. The requirements of
-                                    them are ANDed.
-                                    The TopologySelectorTerm type implements a subset of the NodeSelectorTerm.
-                                  properties:
-                                    matchExpressions:
-                                      description: A list of node selector requirements
-                                        by node's labels.
-                                      items:
-                                        description: |-
-                                          A node selector requirement is a selector that contains values, a key, and an operator
-                                          that relates the key and values.
-                                        properties:
-                                          key:
-                                            description: The label key that the selector
-                                              applies to.
-                                            type: string
-                                          operator:
-                                            description: |-
-                                              Represents a key's relationship to a set of values.
-                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
-                                            type: string
-                                          values:
-                                            description: |-
-                                              An array of string values. If the operator is In or NotIn,
-                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
-                                              the values array must be empty. If the operator is Gt or Lt, the values
-                                              array must have a single element, which will be interpreted as an integer.
-                                              This array is replaced during a strategic merge patch.
-                                            items:
-                                              type: string
-                                            type: array
-                                            x-kubernetes-list-type: atomic
-                                        required:
-                                        - key
-                                        - operator
-                                        type: object
-                                      type: array
-                                      x-kubernetes-list-type: atomic
-                                    matchFields:
-                                      description: A list of node selector requirements
-                                        by node's fields.
-                                      items:
-                                        description: |-
-                                          A node selector requirement is a selector that contains values, a key, and an operator
-                                          that relates the key and values.
-                                        properties:
-                                          key:
-                                            description: The label key that the selector
-                                              applies to.
-                                            type: string
-                                          operator:
-                                            description: |-
-                                              Represents a key's relationship to a set of values.
-                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
-                                            type: string
-                                          values:
-                                            description: |-
-                                              An array of string values. If the operator is In or NotIn,
-                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
-                                              the values array must be empty. If the operator is Gt or Lt, the values
-                                              array must have a single element, which will be interpreted as an integer.
-                                              This array is replaced during a strategic merge patch.
-                                            items:
-                                              type: string
-                                            type: array
-                                            x-kubernetes-list-type: atomic
-                                        required:
-                                        - key
-                                        - operator
-                                        type: object
-                                      type: array
-                                      x-kubernetes-list-type: atomic
-                                  type: object
-                                  x-kubernetes-map-type: atomic
-                                type: array
-                                x-kubernetes-list-type: atomic
-                            required:
-                            - nodeSelectorTerms
-                            type: object
-                            x-kubernetes-map-type: atomic
-                        type: object
-                      podAnnotations:
-                        additionalProperties:
-                          type: string
-                        description: |-
-                          Additional annotations for the pods of the workload. They replace the pod annotations provided via the Helm
-                          chart, empty pod annotations keep them.
-                        type: object
-                      podLabels:
-                        additionalProperties:
-                          type: string
-                        description: |-
-                          Additional labels for the pods of the workload. They replace the pod labels provided via the Helm chart, empty
-                          pod labels keep them.
-                        type: object
-                      tolerations:
-                        description: |-
-                          Tolerations for the pods of the workload. They replace the tolerations provided via the Helm chart, empty
-                          tolerations keep them. Only the operators Equal and Exists are supported.
-                        items:
-                          description: |-
-                            The pod this Toleration is attached to tolerates any taint that matches
-                            the triple <key,value,effect> using the matching operator <operator>.
-                          properties:
-                            effect:
-                              description: |-
-                                Effect indicates the taint effect to match. Empty means match all taint effects.
-                                When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
-                              type: string
-                            key:
-                              description: |-
-                                Key is the taint key that the toleration applies to. Empty means match all taint keys.
-                                If the key is empty, operator must be Exists; this combination means to match all values and all keys.
-                              type: string
-                            operator:
-                              description: |-
-                                Operator represents a key's relationship to the value.
-                                Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
-                                Exists is equivalent to wildcard for value, so that a pod can
-                                tolerate all taints of a particular category.
-                                Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
-                              type: string
-                            tolerationSeconds:
-                              description: |-
-                                TolerationSeconds represents the period of time the toleration (which must be
-                                of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
-                                it is not set, which means tolerate the taint forever (do not evict). Zero and
-                                negative values will be treated as 0 (evict immediately) by the system.
-                              format: int64
-                              type: integer
-                            value:
-                              description: |-
-                                Value is the taint value the toleration matches to.
-                                If the operator is Exists, the value should be empty, otherwise just a regular string.
-                              type: string
-                          type: object
-                        type: array
+                    description: 'Deprecated: use kubectlConnector.'
                     type: object
+                    x-kubernetes-preserve-unknown-fields: true
                   daemonSetCollector:
                     description: Settings for the OpenTelemetry collector DaemonSet.
                     properties:
@@ -2442,6 +2065,378 @@ spec:
                             type: object
                         type: object
                     type: object
+                  kubectlConnector:
+                    description: Settings for the kubectl connector. Its cluster role
+                      rules can only be configured via the Helm chart.
+                    properties:
+                      allowedKubectlCommands:
+                        description: |-
+                          The kubectl commands the kubectl connector may execute (Helm value
+                          operator.kubectlConnector.allowedKubectlCommands). They are merged with the defaults of the Helm chart per
+                          command, not with the commands provided via Helm: a command that is not set here keeps its default. At least one
+                          command needs to stay enabled. Allowing a command does not grant the RBAC permissions it needs (see
+                          operator.kubectlConnector.clusterRole.additionalRules).
+                        properties:
+                          apiResources:
+                            description: kubectl api-resources, enabled by default.
+                            type: boolean
+                          apiVersions:
+                            description: kubectl api-versions, enabled by default.
+                            type: boolean
+                          auth:
+                            description: kubectl auth, enabled by default.
+                            type: boolean
+                          clusterInfo:
+                            description: kubectl cluster-info, enabled by default.
+                            type: boolean
+                          events:
+                            description: |-
+                              kubectl events, disabled by default. Events are not redacted, only enable this if no sensitive information like
+                              credentials, API tokens, secrets or customer PII is leaked into event bodies. It needs RBAC access to events (core
+                              API group) and events.events.k8s.io. While disabled, kubectl get events is rejected as well.
+                            type: boolean
+                          explain:
+                            description: kubectl explain, enabled by default.
+                            type: boolean
+                          get:
+                            description: kubectl get, enabled by default. The main
+                              command of the kubectl connector's clients, such as
+                              Agent0.
+                            type: boolean
+                          logs:
+                            description: |-
+                              kubectl logs, disabled by default. Logs cannot be redacted reliably, only enable this if no sensitive information is
+                              leaked into logs. It needs RBAC access to pods/log, and lifts the redaction of container termination messages
+                              (which can hold log output) in kubectl get.
+                            type: boolean
+                          top:
+                            description: kubectl top, enabled by default.
+                            type: boolean
+                          version:
+                            description: kubectl version, enabled by default.
+                            type: boolean
+                        type: object
+                      annotations:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Additional annotations for the workload. They replace the annotations provided via the Helm chart, empty
+                          annotations keep them.
+                        type: object
+                      containerResources:
+                        description: The resources of the kubectl connector container
+                          (Helm value operator.kubectlConnector.containerResources).
+                        properties:
+                          gomemlimit:
+                            description: |-
+                              The GOMEMLIMIT in the format of the Go runtime (e.g. 400MiB, not 400Mi), or off. If empty (recommended), it is
+                              derived from the memory limit. It must be greater than 0 and below the effective memory limit. In
+                              collectorContainerResources, it should also be below the memory_limiter soft limit.
+                            pattern: ^(off|[0-9]+(([KMGT]i)?B)?)$
+                            type: string
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              The resource limits. Only cpu, memory and ephemeral-storage are supported. A resource that is not set here keeps
+                              its default limit, and -1 removes it. A default limit below the request set in requests is raised to that request.
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              The resource requests. Only cpu, memory and ephemeral-storage are supported. A resource that is not set here keeps
+                              its default request, and -1 removes it. A default request above the limit set in limits is lowered to that limit.
+                              A request above the limit set in limits is rejected.
+                            type: object
+                        type: object
+                      enablePprof:
+                        description: |-
+                          Whether to enable pprof for the kubectl connector pod (Helm value operator.kubectlConnector.enablePprof, default
+                          false). Only enable this if instructed by Dash0 support.
+                        type: boolean
+                      labels:
+                        additionalProperties:
+                          type: string
+                        description: Additional labels for the workload. They replace
+                          the labels provided via the Helm chart, empty labels keep
+                          them.
+                        type: object
+                      maxConcurrentCommands:
+                        description: |-
+                          The number of command requests the kubectl connector executes at the same time (Helm value
+                          operator.kubectlConnector.maxConcurrentCommands, default 2). Raising this value requires raising
+                          containerResources.limits.memory correspondingly, and containerResources.gomemlimit, if it is set.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      nodeAffinity:
+                        description: |-
+                          The node affinity for the pods of the workload. The required and the preferred node affinity each replace the
+                          default of the Helm chart (not the one provided via Helm), unless they are absent. The default requires nodes that
+                          run Linux and are not labelled with dash0.com/enable=false, and has no preferred node affinity. A required node
+                          affinity with an empty list of nodeSelectorTerms removes it.
+                        properties:
+                          preferredDuringSchedulingIgnoredDuringExecution:
+                            description: |-
+                              The scheduler will prefer to schedule pods to nodes that satisfy
+                              the affinity expressions specified by this field, but it may choose
+                              a node that violates one or more of the expressions. The node that is
+                              most preferred is the one with the greatest sum of weights, i.e.
+                              for each node that meets all of the scheduling requirements (resource
+                              request, requiredDuringScheduling affinity expressions, etc.),
+                              compute a sum by iterating through the elements of this field and adding
+                              "weight" to the sum if the node matches the corresponding matchExpressions; the
+                              node(s) with the highest sum are the most preferred.
+                            items:
+                              description: |-
+                                An empty preferred scheduling term matches all objects with implicit weight 0
+                                (i.e. it's a no-op). A null preferred scheduling term matches no objects (i.e. is also a no-op).
+                              properties:
+                                preference:
+                                  description: A node selector term, associated with
+                                    the corresponding weight.
+                                  properties:
+                                    matchExpressions:
+                                      description: A list of node selector requirements
+                                        by node's labels.
+                                      items:
+                                        description: |-
+                                          A node selector requirement is a selector that contains values, a key, and an operator
+                                          that relates the key and values.
+                                        properties:
+                                          key:
+                                            description: The label key that the selector
+                                              applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              Represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              An array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. If the operator is Gt or Lt, the values
+                                              array must have a single element, which will be interpreted as an integer.
+                                              This array is replaced during a strategic merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                    matchFields:
+                                      description: A list of node selector requirements
+                                        by node's fields.
+                                      items:
+                                        description: |-
+                                          A node selector requirement is a selector that contains values, a key, and an operator
+                                          that relates the key and values.
+                                        properties:
+                                          key:
+                                            description: The label key that the selector
+                                              applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              Represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              An array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. If the operator is Gt or Lt, the values
+                                              array must have a single element, which will be interpreted as an integer.
+                                              This array is replaced during a strategic merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  type: object
+                                  x-kubernetes-map-type: atomic
+                                weight:
+                                  description: Weight associated with matching the
+                                    corresponding nodeSelectorTerm, in the range 1-100.
+                                  format: int32
+                                  type: integer
+                              required:
+                              - preference
+                              - weight
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          requiredDuringSchedulingIgnoredDuringExecution:
+                            description: |-
+                              If the affinity requirements specified by this field are not met at
+                              scheduling time, the pod will not be scheduled onto the node.
+                              If the affinity requirements specified by this field cease to be met
+                              at some point during pod execution (e.g. due to an update), the system
+                              may or may not try to eventually evict the pod from its node.
+                            properties:
+                              nodeSelectorTerms:
+                                description: Required. A list of node selector terms.
+                                  The terms are ORed.
+                                items:
+                                  description: |-
+                                    A null or empty node selector term matches no objects. The requirements of
+                                    them are ANDed.
+                                    The TopologySelectorTerm type implements a subset of the NodeSelectorTerm.
+                                  properties:
+                                    matchExpressions:
+                                      description: A list of node selector requirements
+                                        by node's labels.
+                                      items:
+                                        description: |-
+                                          A node selector requirement is a selector that contains values, a key, and an operator
+                                          that relates the key and values.
+                                        properties:
+                                          key:
+                                            description: The label key that the selector
+                                              applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              Represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              An array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. If the operator is Gt or Lt, the values
+                                              array must have a single element, which will be interpreted as an integer.
+                                              This array is replaced during a strategic merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                    matchFields:
+                                      description: A list of node selector requirements
+                                        by node's fields.
+                                      items:
+                                        description: |-
+                                          A node selector requirement is a selector that contains values, a key, and an operator
+                                          that relates the key and values.
+                                        properties:
+                                          key:
+                                            description: The label key that the selector
+                                              applies to.
+                                            type: string
+                                          operator:
+                                            description: |-
+                                              Represents a key's relationship to a set of values.
+                                              Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                            type: string
+                                          values:
+                                            description: |-
+                                              An array of string values. If the operator is In or NotIn,
+                                              the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                              the values array must be empty. If the operator is Gt or Lt, the values
+                                              array must have a single element, which will be interpreted as an integer.
+                                              This array is replaced during a strategic merge patch.
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                        - key
+                                        - operator
+                                        type: object
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  type: object
+                                  x-kubernetes-map-type: atomic
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - nodeSelectorTerms
+                            type: object
+                            x-kubernetes-map-type: atomic
+                        type: object
+                      podAnnotations:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Additional annotations for the pods of the workload. They replace the pod annotations provided via the Helm
+                          chart, empty pod annotations keep them.
+                        type: object
+                      podLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          Additional labels for the pods of the workload. They replace the pod labels provided via the Helm chart, empty
+                          pod labels keep them.
+                        type: object
+                      tolerations:
+                        description: |-
+                          Tolerations for the pods of the workload. They replace the tolerations provided via the Helm chart, empty
+                          tolerations keep them. Only the operators Equal and Exists are supported.
+                        items:
+                          description: |-
+                            The pod this Toleration is attached to tolerates any taint that matches
+                            the triple <key,value,effect> using the matching operator <operator>.
+                          properties:
+                            effect:
+                              description: |-
+                                Effect indicates the taint effect to match. Empty means match all taint effects.
+                                When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                              type: string
+                            key:
+                              description: |-
+                                Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                                If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                              type: string
+                            operator:
+                              description: |-
+                                Operator represents a key's relationship to the value.
+                                Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                                Exists is equivalent to wildcard for value, so that a pod can
+                                tolerate all taints of a particular category.
+                                Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                              type: string
+                            tolerationSeconds:
+                              description: |-
+                                TolerationSeconds represents the period of time the toleration (which must be
+                                of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                                it is not set, which means tolerate the taint forever (do not evict). Zero and
+                                negative values will be treated as 0 (evict immediately) by the system.
+                              format: int64
+                              type: integer
+                            value:
+                              description: |-
+                                Value is the taint value the toleration matches to.
+                                If the operator is Exists, the value should be empty, otherwise just a regular string.
+                              type: string
+                          type: object
+                        type: array
+                    type: object
                   targetAllocator:
                     description: Settings for the OpenTelemetry target-allocator.
                     properties:
@@ -3971,6 +3966,16 @@ spec:
                     - image-volume
                     - init-container
                     type: string
+                type: object
+              kubectlConnector:
+                description: Settings for the kubectl connector.
+                properties:
+                  enabled:
+                    description: |-
+                      An opt-out switch for the kubectl connector deployment. Optional. `false` prevents the operator from deploying
+                      it even when it is enabled via the Helm chart. `true` is a validation error when it is disabled via the Helm
+                      chart. Not supported when the Helm chart manages this resource (operator.dash0Export.enabled=true).
+                    type: boolean
                 type: object
               kubernetesInfrastructureMetricsCollection:
                 description: Settings for collecting Kubernetes infrastructure metrics.
@@ -6082,32 +6087,9 @@ spec:
               of the Dash0 operator configuration resource.
             properties:
               agent0Connector:
-                description: |-
-                  Whether the operator has deployed the agent0-connector, and why not if it hasn't. A disabled agent0-connector
-                  has deployed=false and reason=Disabled. Absent until the operator reconciles the agent0-connector for the first
-                  time, which it only does when it is enabled via the Helm value operator.agent0Connector.enabled.
-                properties:
-                  deployed:
-                    description: |-
-                      Deployed reports whether the operator has successfully created or updated the agent0-connector resources the
-                      last time it tried.
-                    type: boolean
-                  lastTransitionTime:
-                    description: LastTransitionTime is the time at which Deployed
-                      last changed.
-                    format: date-time
-                    type: string
-                  message:
-                    description: Message describes the last outcome in a human-readable
-                      form.
-                    type: string
-                  reason:
-                    description: Reason is a programmatic identifier for the last
-                      negative outcome, e.g. "InvalidClusterRoleRules".
-                    type: string
-                required:
-                - deployed
+                description: 'Deprecated: use status.kubectlConnector.'
                 type: object
+                x-kubernetes-preserve-unknown-fields: true
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -6164,6 +6146,32 @@ spec:
                   - type
                   type: object
                 type: array
+              kubectlConnector:
+                description: |-
+                  Whether the operator has deployed the kubectl connector, and why not if it hasn't (a disabled one reports
+                  deployed=false and reason=Disabled). Absent until the first reconciliation, which only happens when it is enabled
+                  via the Helm value operator.kubectlConnector.enabled.
+                properties:
+                  deployed:
+                    description: Deployed reports whether the operator created or
+                      updated the kubectl connector resources the last time it tried.
+                    type: boolean
+                  lastTransitionTime:
+                    description: LastTransitionTime is the time at which Deployed
+                      last changed.
+                    format: date-time
+                    type: string
+                  message:
+                    description: Message describes the last outcome in a human-readable
+                      form.
+                    type: string
+                  reason:
+                    description: Reason is a programmatic identifier for the last
+                      negative outcome, e.g. "InvalidClusterRoleRules".
+                    type: string
+                required:
+                - deployed
+                type: object
               previousAutoMonitorNamespacesLabelSelector:
                 description: |-
                   The spec.autoMonitorNamespaces.labelSelector of the last reconciliation by the auto-namespace-monitoring

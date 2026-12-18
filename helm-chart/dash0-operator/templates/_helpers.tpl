@@ -5,7 +5,7 @@
 
 {{/*
 The name prefix for the Kubernetes resources the operator manager creates: the OpenTelemetry collectors, the target
-allocator, the eBPF profiler, the agent0-connector and the synthetics workers. Defaults to the Helm release name.
+allocator, the eBPF profiler, the kubectl connector and the synthetics workers. Defaults to the Helm release name.
 
 Fails rendering the chart if the prefix would produce a service name that Kubernetes rejects: service names must be
 DNS-1035 labels of at most 63 characters. The maximum length of the prefix is 63 minus the length of the longest
@@ -289,9 +289,50 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 {{- include "dash0-operator.imageRef" (dict "image" .Values.operator.edgeProxyImage "context" .) -}}
 {{- end }}
 
-{{/* the agent0-connector image */}}
-{{- define "dash0-operator.agent0ConnectorImage" -}}
-{{- include "dash0-operator.imageRef" (dict "image" .Values.operator.agent0ConnectorImage "context" .) -}}
+{{/* the kubectl connector image */}}
+{{- define "dash0-operator.kubectlConnectorImage" -}}
+{{- include "dash0-operator.imageRef" (dict "image" (include "dash0-operator.kubectlConnectorImageValues" . | fromJson) "context" .) -}}
+{{- end }}
+
+{{/*
+Overlays the dict .overlay onto a copy of the dict .base and returns the result as JSON (parse it with fromJson).
+Nested dicts are merged recursively, all other values (including lists) in .overlay replace the value in .base, also
+when they are false, 0 or an empty string. This is deliberately not mergeOverwrite: mergeOverwrite does not copy empty
+values, so an overlaid false or 0 would silently be replaced by the default in .base.
+*/}}
+{{- define "dash0-operator.overlayValues" -}}
+{{- $result := deepCopy (default (dict) .base) }}
+{{- range $key, $value := (default (dict) .overlay) }}
+{{- if and (kindIs "map" $value) (kindIs "map" (get $result $key)) }}
+{{- $_ := set $result $key (include "dash0-operator.overlayValues" (dict "base" (get $result $key) "overlay" $value) | fromJson) }}
+{{- else }}
+{{- $_ := set $result $key $value }}
+{{- end }}
+{{- end }}
+{{- toJson $result -}}
+{{- end }}
+
+{{/*
+The effective settings of the kubectl connector, as JSON (parse it with fromJson).
+
+The settings have been renamed from operator.agent0Connector to operator.kubectlConnector. The old name is still
+supported as a deprecated alias: the values from operator.agent0Connector are overlaid onto operator.kubectlConnector
+(which holds the chart defaults and whatever the user has set there):
+* a setting that is only provided via operator.agent0Connector is applied,
+* a setting that is provided via both names takes the value from operator.agent0Connector, that is, the deprecated name
+  wins, because a value that the user has set under the new name cannot be told apart from the chart default.
+operator.agent0Connector deliberately has no default values, it only holds what the user has provided.
+*/}}
+{{- define "dash0-operator.kubectlConnectorValues" -}}
+{{- include "dash0-operator.overlayValues" (dict "base" .Values.operator.kubectlConnector "overlay" .Values.operator.agent0Connector) -}}
+{{- end }}
+
+{{/*
+The effective image settings of the kubectl connector, as JSON. operator.agent0ConnectorImage is the deprecated alias of
+operator.kubectlConnectorImage and is overlaid in the same way as described for dash0-operator.kubectlConnectorValues.
+*/}}
+{{- define "dash0-operator.kubectlConnectorImageValues" -}}
+{{- include "dash0-operator.overlayValues" (dict "base" .Values.operator.kubectlConnectorImage "overlay" .Values.operator.agent0ConnectorImage) -}}
 {{- end }}
 
 {{/* the synthetics-worker image */}}
@@ -362,29 +403,30 @@ Null is allowed, the default for the respective setting applies then.
 {{- end }}
 
 {{/*
-Renders the RBAC rules for the agent0-connector's cluster role as yaml:
-* the custom rules from operator.agent0Connector.clusterRole.rules when there are any, which replace the default rules,
+Renders the RBAC rules for the kubectl connector's cluster role as yaml:
+* the custom rules from operator.kubectlConnector.clusterRole.rules when there are any, which replace the default rules,
 * the default rules from files/agent0-connector-default-cluster-role-rules.yaml plus the rules from
-  operator.agent0Connector.clusterRole.additionalRules when there are any additional rules,
+  operator.kubectlConnector.clusterRole.additionalRules when there are any additional rules,
 * the default rules otherwise.
-Setting both operator.agent0Connector.clusterRole.rules and operator.agent0Connector.clusterRole.additionalRules fails
+Setting both operator.kubectlConnector.clusterRole.rules and operator.kubectlConnector.clusterRole.additionalRules fails
 the installation.
 
 The -manager-agent0-connector-ro cluster role renders the rules through this template, and so does the extra config map
-from which the operator reads them, so the permissions the operator grants to the agent0-connector service account and
+from which the operator reads them, so the permissions the operator grants to the kubectl connector service account and
 the read permissions the operator holds itself (which Kubernetes' privilege escalation prevention requires it to hold)
 always come from the same list.
 
 The default rules are parsed and re-rendered instead of being passed through verbatim, so that the comments documenting
 the rule file stay in the file and out of the rendered manifests.
 */}}
-{{- define "dash0-operator.agent0ConnectorClusterRoleRules" -}}
-{{- $clusterRole := .Values.operator.agent0Connector.clusterRole }}
+{{- define "dash0-operator.kubectlConnectorClusterRoleRules" -}}
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson }}
+{{- $clusterRole := $kubectlConnector.clusterRole }}
 {{- if and $clusterRole.rules $clusterRole.additionalRules }}
-{{- fail "Error: operator.agent0Connector.clusterRole.rules and operator.agent0Connector.clusterRole.additionalRules are mutually exclusive, only one of them can be set. Use rules to replace the default rules entirely, or additionalRules to add rules to the default rules." }}
+{{- fail "Error: operator.kubectlConnector.clusterRole.rules and operator.kubectlConnector.clusterRole.additionalRules are mutually exclusive, only one of them can be set. Use rules to replace the default rules entirely, or additionalRules to add rules to the default rules." }}
 {{- end }}
 {{- if $clusterRole.rules }}
-{{- include "dash0-operator.agent0ConnectorCustomClusterRoleRules" (dict "rules" $clusterRole.rules "valuePath" "operator.agent0Connector.clusterRole.rules") }}
+{{- include "dash0-operator.kubectlConnectorCustomClusterRoleRules" (dict "rules" $clusterRole.rules "valuePath" "operator.kubectlConnector.clusterRole.rules") }}
 {{- else }}
 {{- $defaultRulesFile := "files/agent0-connector-default-cluster-role-rules.yaml" }}
 {{- $defaultRulesRaw := .Files.Get $defaultRulesFile }}
@@ -392,10 +434,10 @@ the rule file stay in the file and out of the rendered manifests.
 {{- /* fromYamlArray reports a parse error as a single-element list holding the error message, which is truthy, hence
        the additional check that the first element actually is a rule. */}}
 {{- if or (not $defaultRulesRaw) (not $defaultRules) (not (kindIs "map" (first $defaultRules))) }}
-{{- fail (printf "Error: the default cluster role rules for the agent0-connector could not be read from %s. This is a bug in the Dash0 operator Helm chart, please report it." $defaultRulesFile) }}
+{{- fail (printf "Error: the default cluster role rules for the kubectl connector could not be read from %s. This is a bug in the Dash0 operator Helm chart, please report it." $defaultRulesFile) }}
 {{- end }}
 {{- if $clusterRole.additionalRules }}
-{{- $additionalRules := include "dash0-operator.agent0ConnectorCustomClusterRoleRules" (dict "rules" $clusterRole.additionalRules "valuePath" "operator.agent0Connector.clusterRole.additionalRules") | fromYamlArray }}
+{{- $additionalRules := include "dash0-operator.kubectlConnectorCustomClusterRoleRules" (dict "rules" $clusterRole.additionalRules "valuePath" "operator.kubectlConnector.clusterRole.additionalRules") | fromYamlArray }}
 {{- toYaml (concat $defaultRules $additionalRules) }}
 {{- else }}
 {{- toYaml $defaultRules }}
@@ -404,9 +446,9 @@ the rule file stay in the file and out of the rendered manifests.
 {{- end }}
 
 {{/*
-Validates custom RBAC rules for the agent0-connector's cluster role and renders them as yaml. The template expects a
-dict with the keys "rules" (the rules to validate, either operator.agent0Connector.clusterRole.rules or
-operator.agent0Connector.clusterRole.additionalRules) and "valuePath" (the name of the Helm value the rules come from,
+Validates custom RBAC rules for the kubectl connector's cluster role and renders them as yaml. The template expects a
+dict with the keys "rules" (the rules to validate, either operator.kubectlConnector.clusterRole.rules or
+operator.kubectlConnector.clusterRole.additionalRules) and "valuePath" (the name of the Helm value the rules come from,
 used in error messages). The rules are validated to grant read-only access only: the verbs "get" and "list" for any
 resource, plus "create" for the self subject review API. Creating a SelfSubjectAccessReview or a SelfSubjectRulesReview
 does not persist an object, the API server evaluates the request and answers it, which is what "kubectl auth can-i"
@@ -419,7 +461,7 @@ The allowed verbs, the self subject review carve-out and the shape checks are du
 and validateRuleShape in internal/agent0connector/a0cresources/desired_state.go, which apply the same checks to the
 rules the operator reads from the extra config map. Both need to be changed together.
 */}}
-{{- define "dash0-operator.agent0ConnectorCustomClusterRoleRules" -}}
+{{- define "dash0-operator.kubectlConnectorCustomClusterRoleRules" -}}
 {{- $selfSubjectReviewApiGroup := "authorization.k8s.io" }}
 {{- $selfSubjectReviewResources := list "selfsubjectaccessreviews" "selfsubjectrulesreviews" }}
 {{- $rules := .rules }}
@@ -471,7 +513,7 @@ rules the operator reads from the extra config map. Both need to be changed toge
 {{- end }}
 {{- range $verb := $verbs }}
 {{- if not (has $verb $allowedVerbs) }}
-{{- fail (printf "Error: %s[%d]: the verb \"%s\" is not allowed. The custom cluster role for the agent0-connector must be read-only: only the verbs \"get\" and \"list\" are allowed, plus \"create\" for the resources \"selfsubjectaccessreviews\" and \"selfsubjectrulesreviews\" in the API group \"authorization.k8s.io\"." $valuePath $ruleIndex $verb) }}
+{{- fail (printf "Error: %s[%d]: the verb \"%s\" is not allowed. The custom cluster role for the kubectl connector must be read-only: only the verbs \"get\" and \"list\" are allowed, plus \"create\" for the resources \"selfsubjectaccessreviews\" and \"selfsubjectrulesreviews\" in the API group \"authorization.k8s.io\"." $valuePath $ruleIndex $verb) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -479,38 +521,39 @@ rules the operator reads from the extra config map. Both need to be changed toge
 {{- end }}
 
 {{/*
-Validates operator.agent0Connector.allowedKubectlCommands and renders it as yaml. The setting can only restrict the
-kubectl commands the agent0-connector supports, hence every key has to be one of these commands, and every value has to
-be a boolean. At least one kubectl command has to be enabled, the agent0-connector would terminate on startup otherwise.
+Validates operator.kubectlConnector.allowedKubectlCommands and renders it as yaml. The setting can only restrict the
+kubectl commands the kubectl connector supports, hence every key has to be one of these commands, and every value has to
+be a boolean. At least one kubectl command has to be enabled, the kubectl connector would terminate on startup otherwise.
 The list of supported commands mirrors supportedKubectlCommands in images/agent0-connector/src/kubectl/validation.go,
 minus the commands that are rejected unconditionally (like "describe"). Both need to be changed together, a command
-that the Helm chart accepts but the agent0-connector does not support makes the agent0-connector terminate on startup.
+that the Helm chart accepts but the kubectl connector does not support makes the kubectl connector terminate on startup.
 TestHelmChartListsEverySupportedKubectlCommand in images/agent0-connector/src/kubectl/allowed_commands_test.go checks
 that they are in sync.
 */}}
-{{- define "dash0-operator.agent0ConnectorAllowedKubectlCommands" -}}
+{{- define "dash0-operator.kubectlConnectorAllowedKubectlCommands" -}}
 {{- $supportedCommands := list "api-resources" "api-versions" "auth" "cluster-info" "events" "explain" "get" "logs" "top" "version" }}
-{{- $allowedKubectlCommands := .Values.operator.agent0Connector.allowedKubectlCommands }}
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson }}
+{{- $allowedKubectlCommands := $kubectlConnector.allowedKubectlCommands }}
 {{- if not $allowedKubectlCommands }}
-{{- fail "Error: operator.agent0Connector.allowedKubectlCommands must not be empty, at least one kubectl command needs to be enabled. If you do not want Agent0 to execute any kubectl command, set operator.agent0Connector.enabled=false instead." }}
+{{- fail "Error: operator.kubectlConnector.allowedKubectlCommands must not be empty, at least one kubectl command needs to be enabled. If you do not want the kubectl connector to execute any kubectl command, set operator.kubectlConnector.enabled=false instead." }}
 {{- end }}
 {{- $atLeastOneEnabled := false }}
 {{- range $kubectlCommand, $allowed := $allowedKubectlCommands }}
 {{- if eq $kubectlCommand "describe" }}
-{{- fail "Error: operator.agent0Connector.allowedKubectlCommands.describe: \"kubectl describe\" cannot be enabled, because the agent0-connector cannot redact credentials from its output. Agent0 reads resources via \"kubectl get ... -o yaml\" or \"-o json\" instead." }}
+{{- fail "Error: operator.kubectlConnector.allowedKubectlCommands.describe: \"kubectl describe\" cannot be enabled, because the kubectl connector cannot redact credentials from its output. Clients of the kubectl connector read resources via \"kubectl get ... -o yaml\" or \"-o json\" instead." }}
 {{- end }}
 {{- if not (has $kubectlCommand $supportedCommands) }}
-{{- fail (printf "Error: operator.agent0Connector.allowedKubectlCommands.%s: \"%s\" is not a kubectl command supported by the agent0-connector. Supported kubectl commands are: %s." $kubectlCommand $kubectlCommand (join ", " $supportedCommands)) }}
+{{- fail (printf "Error: operator.kubectlConnector.allowedKubectlCommands.%s: \"%s\" is not a kubectl command supported by the kubectl connector. Supported kubectl commands are: %s." $kubectlCommand $kubectlCommand (join ", " $supportedCommands)) }}
 {{- end }}
 {{- if not (kindIs "bool" $allowed) }}
-{{- fail (printf "Error: operator.agent0Connector.allowedKubectlCommands.%s: the value must be true or false, but it is \"%v\"." $kubectlCommand $allowed) }}
+{{- fail (printf "Error: operator.kubectlConnector.allowedKubectlCommands.%s: the value must be true or false, but it is \"%v\"." $kubectlCommand $allowed) }}
 {{- end }}
 {{- if $allowed }}
 {{- $atLeastOneEnabled = true }}
 {{- end }}
 {{- end }}
 {{- if not $atLeastOneEnabled }}
-{{- fail "Error: operator.agent0Connector.allowedKubectlCommands does not enable any kubectl command, at least one kubectl command needs to be set to true. If you do not want Agent0 to execute any kubectl command, set operator.agent0Connector.enabled=false instead." }}
+{{- fail "Error: operator.kubectlConnector.allowedKubectlCommands does not enable any kubectl command, at least one kubectl command needs to be set to true. If you do not want the kubectl connector to execute any kubectl command, set operator.kubectlConnector.enabled=false instead." }}
 {{- end }}
 {{- toYaml $allowedKubectlCommands }}
 {{- end }}

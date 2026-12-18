@@ -10,6 +10,12 @@ WARNING: A custom GOMEMLIMIT is set for the cluster-metrics Deployment collector
 {{- if .Values.operator.collectors.signalControlCollectorContainerResources.gomemlimit }}
 WARNING: A custom GOMEMLIMIT is set for the Signal Control collector (operator.collectors.signalControlCollectorContainerResources.gomemlimit: {{ .Values.operator.collectors.signalControlCollectorContainerResources.gomemlimit }}). It must stay below the collector's memory_limiter soft limit; otherwise the collector may refuse telemetry prematurely. Leave gomemlimit empty to let the operator derive a correctly ordered value (GOMEMLIMIT < memory_limiter soft limit < hard limit < memory limit) automatically.
 {{- end }}
+{{- if .Values.operator.agent0Connector }}
+WARNING: The Helm value operator.agent0Connector is deprecated, it has been renamed to operator.kubectlConnector. The old name still works for now, and when a setting is provided under both names, the value from operator.agent0Connector takes precedence. Please move your settings to operator.kubectlConnector and remove operator.agent0Connector. See https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/docs/kubectl-connector.md#renamed-helm-values-and-operator-configuration-fields.
+{{- end }}
+{{- if .Values.operator.agent0ConnectorImage }}
+WARNING: The Helm value operator.agent0ConnectorImage is deprecated, it has been renamed to operator.kubectlConnectorImage. The old name still works for now, and when a setting is provided under both names, the value from operator.agent0ConnectorImage takes precedence. Please move your settings to operator.kubectlConnectorImage and remove operator.agent0ConnectorImage.
+{{- end }}
 {{- if .Release.IsInstall }}
 The Dash0 operator has been installed successfully from the chart {{ .Chart.Name }}.
 {{- else }}

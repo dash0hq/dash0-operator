@@ -689,7 +689,7 @@ tests:
           repository: custom-filelog-offset-volume-ownership-image
           tag: "16.17.18"
           pullPolicy: Always
-        agent0ConnectorImage:
+        kubectlConnectorImage:
           repository: custom-agent0-connector-image
           tag: "19.20.21"
           pullPolicy: Never
@@ -2517,13 +2517,13 @@ tests:
         not: true
       - notFailedTemplate: {}
 
-  - it: should set the Agent0 connector enabled flag when Agent0 connector is enabled
+  - it: should set the kubectl connector enabled flag when kubectl connector is enabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2534,13 +2534,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_ENABLED
             value: "true"
 
-  - it: should not set the Agent0 connector enabled flag when Agent0 connector is disabled
+  - it: should not set the kubectl connector enabled flag when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
     asserts:
       - notContains:
@@ -2549,13 +2549,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_ENABLED
           any: true
 
-  - it: should set the Agent0 connector server address when Agent0 connector is enabled
+  - it: should set the kubectl connector server address when kubectl connector is enabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2566,13 +2566,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
             value: "ingress.eu-west-1.aws.dash0.com:4317"
 
-  - it: should not set the Agent0 connector server address when Agent0 connector is disabled
+  - it: should not set the kubectl connector server address when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
     asserts:
       - notContains:
@@ -2581,23 +2581,23 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
           any: true
 
-  - it: should fail if Agent0 connector is enabled but no server address is provided
+  - it: should fail if kubectl connector is enabled but no server address is provided
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: ""
     asserts:
       - failedTemplate:
-          errorMessage: "Error: operator.agent0Connector.enabled is set to true, but you did not provide a value for operator.agent0Connector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
+          errorMessage: "Error: operator.kubectlConnector.enabled is set to true, but you did not provide a value for operator.kubectlConnector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
 
-  - it: should set the Agent0 connector insecure flag when TLS is disabled
+  - it: should set the kubectl connector insecure flag when TLS is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "host.docker.internal:8022"
           token: "dash0-agent0-connector-token"
@@ -2609,13 +2609,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_INSECURE
             value: "true"
 
-  - it: should not set the Agent0 connector insecure flag by default
+  - it: should not set the kubectl connector insecure flag by default
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2626,13 +2626,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_INSECURE
           any: true
 
-  - it: should set the Agent0 connector token when a literal token is provided
+  - it: should set the kubectl connector token when a literal token is provided
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2648,13 +2648,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
           any: true
 
-  - it: should set the Agent0 connector secret ref when a secret ref is provided
+  - it: should set the kubectl connector secret ref when a secret ref is provided
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           secretRef:
@@ -2683,7 +2683,7 @@ tests:
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2702,13 +2702,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
           any: true
 
-  - it: should not set the Agent0 connector token or secret ref when Agent0 connector is disabled
+  - it: should not set the kubectl connector token or secret ref when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
           token: "dash0-agent0-connector-token"
     asserts:
@@ -2718,15 +2718,15 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_TOKEN
           any: true
 
-  - it: should fail if Agent0 connector is enabled but neither token nor secret ref is provided
+  - it: should fail if kubectl connector is enabled but neither token nor secret ref is provided
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
     asserts:
       - failedTemplate:
-          errorMessage: "Error: operator.agent0Connector.enabled is set to true, but neither operator.agent0Connector.token nor operator.agent0Connector.secretRef.name & operator.agent0Connector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
+          errorMessage: "Error: operator.kubectlConnector.enabled is set to true, but neither operator.kubectlConnector.token nor operator.kubectlConnector.secretRef.name & operator.kubectlConnector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
 
   - it: should not add the operator-configuration args if neither dash0Export nor exports are set
     documentSelector:

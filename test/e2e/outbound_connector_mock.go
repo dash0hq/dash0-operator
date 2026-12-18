@@ -69,7 +69,7 @@ type outboundConnectorMockSyntheticsTaskResult struct {
 
 var (
 	// outboundConnectorMockGrpcEndpoint is the in-cluster gRPC endpoint that the agent0-connector and the
-	// synthetics-worker are pointed at via the operator.agent0Connector.serverAddress and
+	// synthetics-worker are pointed at via the operator.kubectlConnector.serverAddress and
 	// operator.syntheticsWorker.serverAddress Helm values.
 	outboundConnectorMockGrpcEndpoint = fmt.Sprintf(
 		"%s.%s.svc.cluster.local:%d",

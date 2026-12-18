@@ -29,11 +29,22 @@ type OperatorConfigurationComponents struct {
 	// +kubebuilder:validation:Optional
 	TargetAllocator *TargetAllocatorSettings `json:"targetAllocator,omitempty"`
 
-	// Settings for the agent0-connector. Its cluster role rules can only be configured via the Helm chart, since the
-	// operator can only grant permissions it holds itself.
+	// Settings for the kubectl connector. Its cluster role rules can only be configured via the Helm chart.
 	//
 	// +kubebuilder:validation:Optional
-	Agent0Connector *Agent0ConnectorSettings `json:"agent0Connector,omitempty"`
+	KubectlConnector *KubectlConnectorSettings `json:"kubectlConnector,omitempty"`
+
+	// The schema of agent0Connector deliberately does not repeat the fields of kubectlConnector: the CRD is at the size
+	// limit a client-side kubectl apply can handle, and the validating webhook checks the fields. kubectlConnector
+	// takes precedence as a whole when both are set.
+
+	// Deprecated: use kubectlConnector.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Agent0Connector *KubectlConnectorSettings `json:"agent0Connector,omitempty"`
 
 	// Settings for the eBPF profiler DaemonSet.
 	//
@@ -402,32 +413,32 @@ type TargetAllocatorMTls struct {
 	ClientCertSecretName string `json:"clientCertSecretName,omitempty"`
 }
 
-// Agent0ConnectorSettings are the settings for the agent0-connector Deployment.
-type Agent0ConnectorSettings struct {
-	// The number of command requests the agent0-connector executes at the same time (Helm value
-	// operator.agent0Connector.maxConcurrentCommands, default 2). Raising this value requires raising
+// KubectlConnectorSettings are the settings for the kubectl connector Deployment.
+type KubectlConnectorSettings struct {
+	// The number of command requests the kubectl connector executes at the same time (Helm value
+	// operator.kubectlConnector.maxConcurrentCommands, default 2). Raising this value requires raising
 	// containerResources.limits.memory correspondingly, and containerResources.gomemlimit, if it is set.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=1
 	MaxConcurrentCommands *int32 `json:"maxConcurrentCommands,omitempty"`
 
-	// The kubectl commands the agent0-connector may execute (Helm value operator.agent0Connector.allowedKubectlCommands).
-	// The settings are merged with the defaults of the Helm chart per command, not with the commands provided via Helm:
-	// a command that is not set here keeps its default. At least one command needs to stay enabled. Allowing a command
-	// does not grant the RBAC permissions it needs (Helm value operator.agent0Connector.clusterRole.additionalRules or
-	// operator.agent0Connector.clusterRole.rules).
+	// The kubectl commands the kubectl connector may execute (Helm value
+	// operator.kubectlConnector.allowedKubectlCommands). They are merged with the defaults of the Helm chart per
+	// command, not with the commands provided via Helm: a command that is not set here keeps its default. At least one
+	// command needs to stay enabled. Allowing a command does not grant the RBAC permissions it needs (see
+	// operator.kubectlConnector.clusterRole.additionalRules).
 	//
 	// +kubebuilder:validation:Optional
-	AllowedKubectlCommands *Agent0ConnectorAllowedKubectlCommands `json:"allowedKubectlCommands,omitempty"`
+	AllowedKubectlCommands *KubectlConnectorAllowedKubectlCommands `json:"allowedKubectlCommands,omitempty"`
 
-	// Whether to enable pprof for the agent0-connector pod (Helm value operator.agent0Connector.enablePprof, default
+	// Whether to enable pprof for the kubectl connector pod (Helm value operator.kubectlConnector.enablePprof, default
 	// false). Only enable this if instructed by Dash0 support.
 	//
 	// +kubebuilder:validation:Optional
 	EnablePprof *bool `json:"enablePprof,omitempty"`
 
-	// The resources of the agent0-connector container (Helm value operator.agent0Connector.containerResources).
+	// The resources of the kubectl connector container (Helm value operator.kubectlConnector.containerResources).
 	//
 	// +kubebuilder:validation:Optional
 	ContainerResources *ContainerResourcesWithGoMemLimit `json:"containerResources,omitempty"`
@@ -435,8 +446,8 @@ type Agent0ConnectorSettings struct {
 	WorkloadSettings `json:",inline"`
 }
 
-// Agent0ConnectorAllowedKubectlCommands enables or disables the kubectl commands the agent0-connector may execute.
-type Agent0ConnectorAllowedKubectlCommands struct {
+// KubectlConnectorAllowedKubectlCommands enables or disables the kubectl commands the kubectl connector may execute.
+type KubectlConnectorAllowedKubectlCommands struct {
 	// kubectl api-resources, enabled by default.
 	//
 	// +kubebuilder:validation:Optional
@@ -459,7 +470,7 @@ type Agent0ConnectorAllowedKubectlCommands struct {
 
 	// kubectl events, disabled by default. Events are not redacted, only enable this if no sensitive information like
 	// credentials, API tokens, secrets or customer PII is leaked into event bodies. It needs RBAC access to events (core
-	// API group) and events.events.k8s.io. While it is disabled, reading events via kubectl get is rejected as well.
+	// API group) and events.events.k8s.io. While disabled, kubectl get events is rejected as well.
 	//
 	// +kubebuilder:validation:Optional
 	Events *bool `json:"events,omitempty"`
@@ -469,14 +480,14 @@ type Agent0ConnectorAllowedKubectlCommands struct {
 	// +kubebuilder:validation:Optional
 	Explain *bool `json:"explain,omitempty"`
 
-	// kubectl get, enabled by default. It is the main kubectl command that Agent0 uses.
+	// kubectl get, enabled by default. The main command of the kubectl connector's clients, such as Agent0.
 	//
 	// +kubebuilder:validation:Optional
 	Get *bool `json:"get,omitempty"`
 
 	// kubectl logs, disabled by default. Logs cannot be redacted reliably, only enable this if no sensitive information is
-	// leaked into logs. It needs RBAC access to pods/log, and also lifts the redaction of container termination messages
-	// (which can hold log output) in the output of kubectl get.
+	// leaked into logs. It needs RBAC access to pods/log, and lifts the redaction of container termination messages
+	// (which can hold log output) in kubectl get.
 	//
 	// +kubebuilder:validation:Optional
 	Logs *bool `json:"logs,omitempty"`
@@ -539,4 +550,13 @@ type EdgeProxySettings struct {
 	ContainerResources *ContainerResourcesWithGoMemLimit `json:"containerResources,omitempty"`
 
 	WorkloadSettings `json:",inline"`
+}
+
+// EffectiveKubectlConnector returns the settings of the kubectl connector that take effect, together with the name of
+// the field they have been read from: kubectlConnector if it is set, otherwise the deprecated agent0Connector.
+func (c *OperatorConfigurationComponents) EffectiveKubectlConnector() (*KubectlConnectorSettings, string) {
+	if c.KubectlConnector == nil && c.Agent0Connector != nil {
+		return c.Agent0Connector, "agent0Connector"
+	}
+	return c.KubectlConnector, "kubectlConnector"
 }
