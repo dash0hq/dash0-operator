@@ -27,7 +27,18 @@ import (
 const (
 	commonExportErrorPrefix = "cannot assemble the exporters for the configuration:"
 
-	defaultExporterBatchMinSize = 8192
+	// defaultExporterBatchMinSizeBytes and defaultExporterBatchMaxSizeBytes bound the batches of all exporters, measured
+	// in protobuf-encoded bytes. The maximum stays well below the maximum gRPC message size of the Dash0 ingress
+	// (64 MiB), which rejects larger messages with a permanent error, so the exporter would drop the whole batch. The
+	// batcher splits requests that are larger than the maximum. The minimum roughly matches a batch of 8192 typical
+	// items.
+	defaultExporterBatchMinSizeBytes = 2 * mebibyte
+	defaultExporterBatchMaxSizeBytes = 32 * mebibyte
+	// defaultExporterBatchMinSizeItems is the minimum batch size if batches are sized in items, which is the case when
+	// sendBatchSize or sendBatchMaxSize is set.
+	defaultExporterBatchMinSizeItems = 8192
+	batchSizerBytes                  = "bytes"
+	batchSizerItems                  = "items"
 	// exporterQueueSoftLimitPercent is the share of the memory_limiter soft limit that the sending queue of each
 	// exporter may hold, measured in protobuf-encoded bytes. Decoded telemetry takes up roughly 1.5 to 3.5 times its
 	// encoded size on the heap, so a single full queue stays below the soft limit, and one slow or unavailable export
@@ -48,10 +59,11 @@ const (
 )
 
 // exporterBatching holds the sending_queue settings that are rendered for every exporter, see the sendingQueue
-// template in exporters.partial.yaml.template. The queue is sized in bytes, the batches are sized in items. MaxSize
-// zero means no upper bound, NumConsumers zero means upstream's default.
+// template in exporters.partial.yaml.template. The queue is sized in bytes, the batches are sized in bytes or items,
+// depending on BatchSizer. MaxSize zero means no upper bound, NumConsumers zero means upstream's default.
 type exporterBatching struct {
 	QueueSizeBytes uint64
+	BatchSizer     string
 	MinSize        uint32
 	MaxSize        uint32
 	NumConsumers   uint32
@@ -446,25 +458,34 @@ func assembleCollectorConfigMap(
 	return &configMap, nil
 }
 
-// newExporterBatching derives the sending_queue settings of all exporters of one collector. The optional
-// sendBatchSize and sendBatchMaxSize settings (Helm values operator.collectors.sendBatchSize/sendBatchMaxSize) map to
-// the batch's min_size and max_size. The queue capacity is sendingQueueSizeMiB (Helm value
-// operator.collectors.sendingQueueSizeMiB) if set, otherwise exporterQueueSoftLimitPercent of the collector's
-// memory_limiter soft limit, or defaultExporterQueueSizeMiB if the collector has no memory limit (memorySoftLimitMiB
-// is zero).
+// newExporterBatching derives the sending_queue settings of all exporters of one collector. By default, batches are
+// sized in bytes, between defaultExporterBatchMinSizeBytes and defaultExporterBatchMaxSizeBytes. If one of the
+// optional settings sendBatchSize and sendBatchMaxSize (Helm values operator.collectors.sendBatchSize/sendBatchMaxSize)
+// is set, batches are sized in items instead, and these settings map to the batch's min_size and max_size. The queue
+// capacity is sendingQueueSizeMiB (Helm value operator.collectors.sendingQueueSizeMiB) if set, otherwise
+// exporterQueueSoftLimitPercent of the collector's memory_limiter soft limit, or defaultExporterQueueSizeMiB if the
+// collector has no memory limit (memorySoftLimitMiB is zero).
 func newExporterBatching(
 	sendBatchSize *uint32,
 	sendBatchMaxSize *uint32,
 	sendingQueueSizeMiB *uint32,
 	memorySoftLimitMiB int,
 ) exporterBatching {
-	minSize := uint32(defaultExporterBatchMinSize)
-	if sendBatchSize != nil && *sendBatchSize > 0 {
-		minSize = *sendBatchSize
-	}
-	var maxSize uint32
-	if sendBatchMaxSize != nil {
-		maxSize = *sendBatchMaxSize
+	batchSizer := batchSizerBytes
+	minSize := uint32(defaultExporterBatchMinSizeBytes)
+	maxSize := uint32(defaultExporterBatchMaxSizeBytes)
+	sendBatchSizeIsSet := sendBatchSize != nil && *sendBatchSize > 0
+	sendBatchMaxSizeIsSet := sendBatchMaxSize != nil && *sendBatchMaxSize > 0
+	if sendBatchSizeIsSet || sendBatchMaxSizeIsSet {
+		batchSizer = batchSizerItems
+		minSize = defaultExporterBatchMinSizeItems
+		if sendBatchSizeIsSet {
+			minSize = *sendBatchSize
+		}
+		maxSize = 0
+		if sendBatchMaxSizeIsSet {
+			maxSize = *sendBatchMaxSize
+		}
 	}
 	queueSizeMiB := uint64(defaultExporterQueueSizeMiB)
 	if sendingQueueSizeMiB != nil && *sendingQueueSizeMiB > 0 {
@@ -474,6 +495,7 @@ func newExporterBatching(
 	}
 	return exporterBatching{
 		QueueSizeBytes: queueSizeMiB * mebibyte,
+		BatchSizer:     batchSizer,
 		MinSize:        minSize,
 		MaxSize:        maxSize,
 	}

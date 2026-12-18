@@ -153,9 +153,10 @@ but healthy backend does not accept within the timeout is dropped.
 sendingQueue renders the sending_queue of an exporter from an exporterBatching (see collector_config_maps.go). This is
 where all telemetry gets batched, the pipelines do not batch. The queue is sized in (protobuf-encoded) bytes, which
 bounds the memory a queue can occupy independently of the size of the individual items; see newExporterBatching in
-collector_config_maps.go for its capacity. The batch is sized in items; its sizer needs to be set explicitly, since it
-would otherwise inherit the queue's sizer. Setting the batch section explicitly also keeps the configuration
-independent of upstream's default for exporter batching.
+collector_config_maps.go for its capacity. The batch is sized in bytes by default, with a maximum that keeps every
+export request below the maximum message size of the Dash0 ingress; it is sized in items if the user has configured an
+item-based batch size. Setting the batch section explicitly also keeps the configuration independent of upstream's
+default for exporter batching.
 */ -}}
 {{- define "sendingQueue" }}
     sending_queue:
@@ -165,7 +166,7 @@ independent of upstream's default for exporter batching.
       num_consumers: {{ .NumConsumers }}
       {{- end }}
       batch:
-        sizer: items
+        sizer: {{ .BatchSizer }}
         flush_timeout: 200ms
         min_size: {{ .MinSize }}
         {{- if .MaxSize }}

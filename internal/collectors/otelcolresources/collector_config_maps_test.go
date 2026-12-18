@@ -4175,16 +4175,28 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}
 		}
 	},
-		Entry("with defaults if no batch size settings are provided", nil, nil, nil, map[string]any{
+		Entry("with byte-sized batches if no batch size settings are provided", nil, nil, nil, map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 67108864,
 			"batch": map[string]any{
-				"sizer":         "items",
+				"sizer":         "bytes",
 				"flush_timeout": "200ms",
-				"min_size":      8192,
+				"min_size":      2097152,
+				"max_size":      33554432,
 			},
 		}),
-		Entry("with max_size if sendBatchMaxSize is set", nil, ptr.To(uint32(16384)), nil, map[string]any{
+		Entry("with byte-sized batches if the batch size settings are zero", ptr.To(uint32(0)), ptr.To(uint32(0)), nil,
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 67108864,
+				"batch": map[string]any{
+					"sizer":         "bytes",
+					"flush_timeout": "200ms",
+					"min_size":      2097152,
+					"max_size":      33554432,
+				},
+			}),
+		Entry("with item-sized batches and max_size if sendBatchMaxSize is set", nil, ptr.To(uint32(16384)), nil, map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 67108864,
 			"batch": map[string]any{
@@ -4194,7 +4206,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"max_size":      16384,
 			},
 		}),
-		Entry("with min_size if sendBatchSize is set", ptr.To(uint32(4096)), nil, nil, map[string]any{
+		Entry("with item-sized batches and min_size if sendBatchSize is set", ptr.To(uint32(4096)), nil, nil, map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 67108864,
 			"batch": map[string]any{
@@ -4203,7 +4215,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"min_size":      4096,
 			},
 		}),
-		Entry("with min_size and max_size if both are set", ptr.To(uint32(4096)), ptr.To(uint32(16384)), nil, map[string]any{
+		Entry("with item-sized batches, min_size and max_size if both are set", ptr.To(uint32(4096)), ptr.To(uint32(16384)), nil, map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 67108864,
 			"batch": map[string]any{
@@ -4217,9 +4229,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			"sizer":      "bytes",
 			"queue_size": 104857600,
 			"batch": map[string]any{
-				"sizer":         "items",
+				"sizer":         "bytes",
 				"flush_timeout": "200ms",
-				"min_size":      8192,
+				"min_size":      2097152,
+				"max_size":      33554432,
 			},
 		}),
 	)
