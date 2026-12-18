@@ -846,15 +846,21 @@ operator:
 
     # The collectors managed by the operator batch telemetry in their exporters (sending_queue::batch, see
     # https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md).
-    # If set to a value > 0, sendBatchSize sets the minimum number of items (spans, metric data points, log records,
-    # profile samples) per batch (min_size), otherwise the default of 8192 is used. There is usually no need to
-    # configure this.
+    # By default, batches are sized in bytes of protobuf-encoded telemetry, between 2 MiB and 32 MiB. The maximum keeps
+    # every export request well below the maximum message size the Dash0 ingress accepts (64 MiB); larger requests are
+    # split. If sendBatchSize or sendBatchMaxSize is set to a value > 0, batches are sized in items (spans, metric data
+    # points, log records, profile samples) instead. Item-sized batches have no limit in bytes other than the capacity
+    # of the sending queue (see sendingQueueSizeMiB), so a batch of large items can exceed the maximum message size of
+    # the export destination, which then rejects the whole batch. There is usually no need to configure these settings.
+    # If set to a value > 0, sendBatchSize sets the minimum number of items per batch (min_size); if only
+    # sendBatchMaxSize is set, the minimum is 8192 items.
     sendBatchSize: 0
 
     # If set to a value > 0, sendBatchMaxSize sets the maximum number of items per batch (max_size) for the exporters
-    # of the collectors managed by the operator, otherwise batches have no upper size limit. There is usually no need
-    # to configure this. The value must be greater than or equal to sendBatchSize, which defaults to 8192. If you need
-    # to use a smaller number, make sure to set both sendBatchSize and sendBatchMaxSize.
+    # of the collectors managed by the operator, otherwise item-sized batches have no upper limit for the number of
+    # items. See sendBatchSize for how setting this value switches batches from bytes to items. The value must be
+    # greater than or equal to sendBatchSize, which defaults to 8192. If you need to use a smaller number, make sure to
+    # set both sendBatchSize and sendBatchMaxSize.
     sendBatchMaxSize: 0
 
     # Each exporter of the collectors managed by the operator buffers telemetry in a sending queue while its export
