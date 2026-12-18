@@ -186,17 +186,15 @@ It has a memory limit and does not request or use persistent storage.
 
 ## Enabling the Integration
 
-The integration needs to be enabled via the Helm chart.
+The integration needs to be enabled via the Helm values of the operator.
+Add the following settings to the values of your installation and apply them with `helm upgrade`:
 
-```console
-helm upgrade --install \
-  --namespace dash0-system \
-  --reset-then-reuse-values \
-  --set operator.agent0Connector.enabled=true \
-  --set operator.agent0Connector.serverAddress=REPLACE THIS WITH THE OUTBOUND-CONNECTOR ENDPOINT, SEE BELOW \
-  --set operator.agent0Connector.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
-  dash0-operator \
-  dash0-operator/dash0-operator
+```yaml
+operator:
+  agent0Connector:
+    enabled: true
+    serverAddress: REPLACE THIS WITH THE OUTBOUND-CONNECTOR ENDPOINT, SEE BELOW
+    token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
 ```
 
 Both `serverAddress` and a token are mandatory when `operator.agent0Connector.enabled` is `true`.

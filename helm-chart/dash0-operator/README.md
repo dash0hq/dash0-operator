@@ -45,6 +45,17 @@ helm repo add dash0-operator https://dash0hq.github.io/dash0-operator
 helm repo update dash0-operator
 ```
 
+Create a file `dash0-operator-values.yaml` with the following content:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
+```
+
 Install the operator:
 
 ```console
@@ -52,10 +63,7 @@ helm install \
   --wait \
   --namespace dash0-system \
   --create-namespace \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
