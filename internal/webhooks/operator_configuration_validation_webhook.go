@@ -32,11 +32,11 @@ const ErrorMessageTelemetryCollectionDisabledViaHelm = "Telemetry collection has
 	"when it has been disabled via the Helm chart. Instead, run helm upgrade --install to set " +
 	"operator.telemetryCollectionEnabled: true via the Helm chart."
 
-const ErrorMessageAgent0ConnectorDisabledViaHelm = "The agent0-connector has been disabled via the Helm chart " +
-	"(operator.agent0Connector.enabled: false), but the provided Dash0 operator configuration resource has " +
-	"agent0Connector.enabled=true. The agent0-connector cannot be enabled via the operator configuration resource " +
-	"when it has been disabled via the Helm chart. Instead, run helm upgrade --install to set " +
-	"operator.agent0Connector.enabled: true via the Helm chart."
+const ErrorMessageKubectlConnectorDisabledViaHelm = "The kubectl connector has been disabled via the Helm chart " +
+	"(operator.kubectlConnector.enabled: false), but the provided Dash0 operator configuration resource has " +
+	"kubectlConnector.enabled=true (or the deprecated agent0Connector.enabled=true). The kubectl connector cannot be " +
+	"enabled via the operator configuration resource when it has been disabled via the Helm chart. Instead, run helm " +
+	"upgrade --install to set operator.kubectlConnector.enabled: true via the Helm chart."
 
 const ErrorMessageSyntheticsWorkerDisabledViaHelm = "The synthetics-worker has been disabled via the Helm chart " +
 	"(operator.syntheticsWorker.enabled: false), but the provided Dash0 operator configuration resource has " +
@@ -211,7 +211,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
-	if response, denied := h.validateAgent0ConnectorEnabledConsistency(spec, request, logger); denied {
+	if response, denied := h.validateKubectlConnectorEnabledConsistency(spec, request, logger); denied {
 		return response
 	}
 
@@ -324,7 +324,19 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	warnings = append(warnings, exportWarnings...)
+	warnings = append(warnings, deprecatedKubectlConnectorFieldWarnings(&spec)...)
 	return h.validateComponentSettings(request, spec, logger).WithWarnings(warnings...)
+}
+
+// deprecatedKubectlConnectorFieldWarnings returns one admission warning for each deprecated agent0Connector field that
+// the given spec sets.
+func deprecatedKubectlConnectorFieldWarnings(spec *dash0v1alpha1.Dash0OperatorConfigurationSpec) []string {
+	deprecatedFields := spec.DeprecatedKubectlConnectorFields()
+	warnings := make([]string, 0, len(deprecatedFields))
+	for _, deprecatedField := range deprecatedFields {
+		warnings = append(warnings, dash0v1alpha1.DeprecatedKubectlConnectorFieldMessage(deprecatedField))
+	}
+	return warnings
 }
 
 // exportWarnings returns admission warnings for export and Dash0 API settings which are valid, but either deprecated
@@ -594,20 +606,21 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateEbpfProfiler(
 	return admission.Response{}, false
 }
 
-// validateAgent0ConnectorEnabledConsistency rejects enabling the agent0-connector via the operator configuration
+// validateKubectlConnectorEnabledConsistency rejects enabling the kubectl connector via the operator configuration
 // resource when it has been disabled via the Helm chart. It returns denied=true together with the denial response
 // when that is the case.
-func (h *OperatorConfigurationValidationWebhookHandler) validateAgent0ConnectorEnabledConsistency(
+func (h *OperatorConfigurationValidationWebhookHandler) validateKubectlConnectorEnabledConsistency(
 	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
 	request admission.Request,
 	logger logd.Logger,
 ) (admission.Response, bool) {
-	if h.agent0ConnectorEnabledViaHelm || !pointers.ReadBoolPointerWithDefault(spec.Agent0Connector.Enabled, false) {
+	if h.agent0ConnectorEnabledViaHelm ||
+		!pointers.ReadBoolPointerWithDefault(spec.EffectiveKubectlConnector().Enabled, false) {
 		return admission.Response{}, false
 	}
-	newlyEnabled, errorResponse := isFeatureNewlyEnabled(request, logger, "agent0-connector",
+	newlyEnabled, errorResponse := isFeatureNewlyEnabled(request, logger, "kubectl connector",
 		func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-			return pointers.ReadBoolPointerWithDefault(r.Spec.Agent0Connector.Enabled, false)
+			return pointers.ReadBoolPointerWithDefault(r.Spec.EffectiveKubectlConnector().Enabled, false)
 		})
 	if errorResponse != nil {
 		return *errorResponse, true
@@ -615,8 +628,8 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateAgent0ConnectorE
 	if !newlyEnabled {
 		return admission.Response{}, false
 	}
-	logger.Warn(ErrorMessageAgent0ConnectorDisabledViaHelm)
-	return admission.Denied(ErrorMessageAgent0ConnectorDisabledViaHelm), true
+	logger.Warn(ErrorMessageKubectlConnectorDisabledViaHelm)
+	return admission.Denied(ErrorMessageKubectlConnectorDisabledViaHelm), true
 }
 
 // validateSyntheticsWorkerEnabledConsistency rejects enabling the synthetics-worker via the operator configuration

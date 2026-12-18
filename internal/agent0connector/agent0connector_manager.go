@@ -39,8 +39,8 @@ const (
 	TriggeredByWatchEvent                                  Agent0ConnectorReconcileTrigger = "watch"
 	TriggeredByDash0OperatorConfigurationResourceReconcile Agent0ConnectorReconcileTrigger = "resource"
 
-	agent0ConnectorDisabledMessage = "The operator has not deployed the agent0-connector because it is disabled " +
-		"in the Dash0 operator configuration resource (agent0Connector.enabled: false)."
+	agent0ConnectorDisabledMessage = "The operator has not deployed the kubectl connector because it is disabled " +
+		"in the Dash0 operator configuration resource (kubectlConnector.enabled: false)."
 )
 
 func NewAgent0ConnectorManager(
@@ -162,17 +162,19 @@ func (m *Agent0ConnectorManager) reconcileAgent0Connector(ctx context.Context, l
 	return hasBeenReconciled, err
 }
 
-// agent0ConnectorEnabled reports whether the optional agent0-connector deployment should be managed. The
-// Agent0ConnectorManager only exists when the agent0-connector is enabled via the Helm chart
-// (operator.agent0Connector.enabled), see setupAgent0ConnectorManager, so only the opt-out in
-// spec.agent0Connector.enabled of the Dash0OperatorConfiguration resource is evaluated here.
+// agent0ConnectorEnabled reports whether the optional kubectl connector deployment should be managed. The
+// Agent0ConnectorManager only exists when the kubectl connector is enabled via the Helm chart
+// (operator.kubectlConnector.enabled, or its deprecated predecessor operator.agent0Connector.enabled), see
+// setupAgent0ConnectorManager, so only the opt-out in spec.kubectlConnector.enabled (or the deprecated
+// spec.agent0Connector.enabled) of the Dash0OperatorConfiguration resource is evaluated here.
 func (m *Agent0ConnectorManager) agent0ConnectorEnabled(
 	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
 ) bool {
-	// The default fallback here (if operatorConfigurationResource.Spec.Agent0Connector.Enabled is unset) is true;
-	// we only get here if agent0-connector has been enabled via Helm, so the user has already intentionally enabled
-	// agent0-connector at the Helm level.
-	return pointers.ReadBoolPointerWithDefault(operatorConfigurationResource.Spec.Agent0Connector.Enabled, true)
+	// The default fallback here (if neither spec.kubectlConnector.enabled nor the deprecated spec.agent0Connector.enabled
+	// is set) is true; we only get here if the kubectl connector has been enabled via Helm, so the user has already
+	// intentionally enabled it at the Helm level.
+	return pointers.ReadBoolPointerWithDefault(
+		operatorConfigurationResource.Spec.EffectiveKubectlConnector().Enabled, true)
 }
 
 // reportAgent0ConnectorStatus records the outcome of the last attempt to create or update the agent0-connector
@@ -186,7 +188,7 @@ func (m *Agent0ConnectorManager) reportAgent0ConnectorStatus(
 ) {
 	deployed := reconcileErr == nil
 	reason := StatusReasonDeployed
-	message := "The operator has deployed the agent0-connector."
+	message := "The operator has deployed the kubectl connector."
 	if !deployed {
 		reason = agent0ConnectorFailureReason(reconcileErr)
 		message = agent0ConnectorFailureMessage(reason, reconcileErr)
@@ -196,7 +198,7 @@ func (m *Agent0ConnectorManager) reportAgent0ConnectorStatus(
 		ctx,
 		operatorConfigurationResource,
 		func(resource *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-			return resource.SetAgent0ConnectorStatus(deployed, reason, message)
+			return resource.SetKubectlConnectorStatus(deployed, reason, message)
 		},
 	)
 	if err != nil {
@@ -226,7 +228,7 @@ func (m *Agent0ConnectorManager) reportAgent0ConnectorDisabled(
 		ctx,
 		operatorConfigurationResource,
 		func(resource *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-			return resource.SetAgent0ConnectorStatus(false, StatusReasonDisabled, agent0ConnectorDisabledMessage)
+			return resource.SetKubectlConnectorStatus(false, StatusReasonDisabled, agent0ConnectorDisabledMessage)
 		},
 	)
 	if err != nil {
@@ -240,7 +242,7 @@ func (m *Agent0ConnectorManager) reportAgent0ConnectorDisabled(
 }
 
 // updateAgent0ConnectorStatus applies the given modification to the status of the Dash0OperatorConfiguration resource
-// and reports whether it changed anything. The resource is read again for every attempt: the agent0-connector is
+// and reports whether the outcome changed. The resource is read again for every attempt: the agent0-connector is
 // reconciled from three independent triggers, which can collide with each other and with the status update of the
 // operator configuration controller.
 func (m *Agent0ConnectorManager) updateAgent0ConnectorStatus(
@@ -254,8 +256,11 @@ func (m *Agent0ConnectorManager) updateAgent0ConnectorStatus(
 		if err := m.Get(ctx, client.ObjectKeyFromObject(operatorConfigurationResource), resource); err != nil {
 			return err
 		}
+		// A status that an older operator version has written only to status.agent0Connector needs to be written once
+		// to status.kubectlConnector as well, even if the outcome itself did not change.
+		mirrorMissing := resource.Status.KubectlConnectorStatusNeedsMirroring()
 		changed = modify(resource)
-		if !changed {
+		if !changed && !mirrorMissing {
 			return nil
 		}
 		return m.Status().Update(ctx, resource)

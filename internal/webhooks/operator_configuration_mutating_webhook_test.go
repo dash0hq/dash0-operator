@@ -82,7 +82,7 @@ var _ = Describe("The mutating webhook for the operator configuration resource",
 				g.Expect(spec.CollectNodeLabelsAndAnnotations.Enabled).To(Equal(new(false)))
 				g.Expect(spec.TelemetryCollection.Enabled).To(Equal(new(true)))
 				// the mutating webhook does not default agent0Connector.enabled
-				g.Expect(spec.Agent0Connector.Enabled).To(BeNil())
+				g.Expect(spec.KubectlConnector.Enabled).To(BeNil())
 			})
 		})
 
@@ -183,7 +183,7 @@ var _ = Describe("The mutating webhook for the operator configuration resource",
 	DescribeTable("should never modify agent0Connector.enabled",
 		func(enabled *bool) {
 			spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
-				Agent0Connector: dash0v1alpha1.Agent0Connector{
+				KubectlConnector: dash0v1alpha1.KubectlConnector{
 					Enabled: enabled,
 				},
 			}
@@ -192,7 +192,7 @@ var _ = Describe("The mutating webhook for the operator configuration resource",
 				normalizeOperatorConfigurationResourceSpec(admission.Request{}, &spec, logger)
 
 			Expect(errorResponse).To(BeNil())
-			Expect(spec.Agent0Connector.Enabled).To(Equal(enabled))
+			Expect(spec.KubectlConnector.Enabled).To(Equal(enabled))
 		},
 		Entry("unset: stays unset, so the operator resolves it against the Helm value", nil),
 		Entry("explicitly false: kept", new(false)),
@@ -921,6 +921,78 @@ var _ = Describe("The mutating webhook for the operator configuration resource",
 					Exports: []dash0common.Export{*GrpcExportTest()},
 				},
 			}),
+	)
+})
+
+var _ = Describe("The mutating webhook for the operator configuration resource and the deprecated agent0Connector fields", func() {
+	// The CRD schema of the deprecated fields does not describe their content, so the webhook is what keeps wrong
+	// types from being stored.
+	DescribeTable("should deny wrong-typed values and unknown keys",
+		func(specJson string, expectedMessage string) {
+			request := admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Name:      OperatorConfigurationResourceName,
+					Operation: admissionv1.Create,
+					Object: runtime.RawExtension{
+						Raw: []byte(`{"apiVersion":"operator.dash0.com/v1alpha1","kind":"Dash0OperatorConfiguration",` +
+							`"metadata":{"name":"` + OperatorConfigurationResourceName + `"},"spec":` + specJson + `}`),
+					},
+				},
+			}
+
+			response := NewOperatorConfigurationMutatingWebhookHandler(k8sClient).Handle(ctx, request)
+
+			Expect(response.Allowed).To(BeFalse())
+			Expect(response.Result.Message).To(ContainSubstring(expectedMessage))
+		},
+		Entry("spec.agent0Connector.enabled is a string",
+			`{"agent0Connector":{"enabled":"yes"}}`, "spec.agent0Connector.enabled of type bool"),
+		Entry("spec.agent0Connector is a string",
+			`{"agent0Connector":"oops"}`, "spec.agent0Connector of type v1alpha1.KubectlConnector"),
+		Entry("spec.components.agent0Connector.maxConcurrentCommands is a string",
+			`{"components":{"agent0Connector":{"maxConcurrentCommands":"abc"}}}`,
+			"spec.components.agent0Connector.maxConcurrentCommands of type int32"),
+		Entry("spec.components.agent0Connector.allowedKubectlCommands.get is a string",
+			`{"components":{"agent0Connector":{"allowedKubectlCommands":{"get":"no"}}}}`,
+			"spec.components.agent0Connector.allowedKubectlCommands.get of type bool"),
+		Entry("spec.agent0Connector has an unknown key",
+			`{"agent0Connector":{"enabld":false}}`, `spec.agent0Connector: json: unknown field "enabld"`),
+		Entry("spec.components.agent0Connector has an unknown key",
+			`{"components":{"agent0Connector":{"maxConcurrentCmds":3}}}`,
+			`spec.components.agent0Connector: json: unknown field "maxConcurrentCmds"`),
+		Entry("spec.components.agent0Connector.allowedKubectlCommands has an unknown key",
+			`{"components":{"agent0Connector":{"allowedKubectlCommands":{"bogus":true}}}}`,
+			`spec.components.agent0Connector: json: unknown field "bogus"`),
+		Entry("spec.components.agent0Connector.containerResources has an unknown key",
+			`{"components":{"agent0Connector":{"containerResources":{"limit":{"memory":"1Gi"}}}}}`,
+			`spec.components.agent0Connector: json: unknown field "limit"`),
+	)
+
+	DescribeTable("should allow valid deprecated fields",
+		func(specJson string) {
+			request := admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Name:      OperatorConfigurationResourceName,
+					Operation: admissionv1.Create,
+					Object: runtime.RawExtension{
+						Raw: []byte(`{"apiVersion":"operator.dash0.com/v1alpha1","kind":"Dash0OperatorConfiguration",` +
+							`"metadata":{"name":"` + OperatorConfigurationResourceName + `"},"spec":` + specJson + `}`),
+					},
+				},
+			}
+
+			response := NewOperatorConfigurationMutatingWebhookHandler(k8sClient).Handle(ctx, request)
+
+			Expect(response.Allowed).To(BeTrue())
+		},
+		Entry("spec.agent0Connector.enabled", `{"agent0Connector":{"enabled":false}}`),
+		Entry("every kind of key in spec.components.agent0Connector",
+			`{"components":{"agent0Connector":{"maxConcurrentCommands":3,"enablePprof":true,`+
+				`"allowedKubectlCommands":{"get":true,"logs":true},`+
+				`"containerResources":{"limits":{"memory":"320Mi"},"requests":{"memory":"96Mi"},"gomemlimit":"190MiB"},`+
+				`"labels":{"a":"b"},"annotations":{"a":"b"},"podLabels":{"a":"b"},"podAnnotations":{"a":"b"},`+
+				`"tolerations":[{"key":"k","operator":"Exists"}],`+
+				`"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[]}}}}}`),
 	)
 })
 

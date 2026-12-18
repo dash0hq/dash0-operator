@@ -20,8 +20,8 @@ import (
 )
 
 // allowedKubectlCommandsSettings names the settings that enable or disable kubectl commands, for rejection messages.
-const allowedKubectlCommandsSettings = "(via the Helm value operator.agent0Connector.allowedKubectlCommands, or " +
-	"spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)"
+const allowedKubectlCommandsSettings = "(via the Helm value operator.kubectlConnector.allowedKubectlCommands, or " +
+	"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)"
 
 // supportedKubectlCommands is the allowlist of kubectl commands the executor can run at all. Everything else is
 // rejected, independent of the command allowlist that has been configured. The list deliberately contains only kubectl
@@ -39,7 +39,7 @@ const allowedKubectlCommandsSettings = "(via the Helm value operator.agent0Conne
 //
 // Maintenance note: The list of supported commands is duplicated in the template
 // dash0-operator.agent0ConnectorAllowedKubectlCommands in helm-chart/dash0-operator/templates/_helpers.tpl and in
-// operator.agent0Connector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml, see
+// operator.kubectlConnector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml, see
 // TestHelmChartListsEverySupportedKubectlCommand. The operator's Agent0ConnectorAllowedKubectlCommands type in
 // api/operator/v1alpha1/component_settings_types.go needs one field per command as well.
 var supportedKubectlCommands = map[string]struct{}{

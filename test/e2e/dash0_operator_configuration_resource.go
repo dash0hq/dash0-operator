@@ -353,7 +353,7 @@ func undeployDash0OperatorConfigurationResource() {
 		))).To(Succeed())
 }
 
-// workloadDeployStatus normalizes Agent0ConnectorStatus and SyntheticsWorkerStatus, which are structurally
+// workloadDeployStatus normalizes KubectlConnectorStatus and SyntheticsWorkerStatus, which are structurally
 // identical but distinct generated types, so verifyOptionalWorkloadIsReportedAsDeployed/Disabled can handle both.
 type workloadDeployStatus struct {
 	deployed bool
@@ -432,7 +432,7 @@ func verifyOptionalWorkloadIsReportedAsDisabled(
 }
 
 func agent0ConnectorDeployStatus(operatorConfiguration dash0v1alpha1.Dash0OperatorConfiguration) *workloadDeployStatus {
-	s := operatorConfiguration.Status.Agent0Connector
+	s := operatorConfiguration.Status.KubectlConnector
 	if s == nil {
 		return nil
 	}
@@ -443,7 +443,7 @@ func verifyAgent0ConnectorIsReportedAsDeployed(operatorConfigurationResourceName
 	verifyOptionalWorkloadIsReportedAsDeployed(
 		operatorConfigurationResourceName,
 		"agent0-connector",
-		"agent0Connector",
+		"kubectlConnector",
 		agent0ConnectorDeployStatus,
 		agent0connector.StatusReasonDeployed,
 		agent0ConnectorEventReasons,
@@ -457,7 +457,7 @@ func verifyNoAgent0ConnectorStatusOrEvent(operatorConfigurationResourceName stri
 	By("verifying that the operator configuration resource has no agent0-connector status entry and no event")
 	Consistently(func(g Gomega) {
 		operatorConfiguration := loadOperatorConfigurationResource(g, operatorConfigurationResourceName)
-		g.Expect(operatorConfiguration.Status.Agent0Connector).To(BeNil())
+		g.Expect(operatorConfiguration.Status.KubectlConnector).To(BeNil())
 		g.Expect(agent0ConnectorEventReasons(g, string(operatorConfiguration.UID))).To(BeEmpty())
 	}, 10*time.Second, pollingInterval).Should(Succeed())
 }
@@ -466,7 +466,7 @@ func verifyAgent0ConnectorIsReportedAsDisabled(operatorConfigurationResourceName
 	verifyOptionalWorkloadIsReportedAsDisabled(
 		operatorConfigurationResourceName,
 		"agent0-connector",
-		"agent0Connector",
+		"kubectlConnector",
 		agent0ConnectorDeployStatus,
 		agent0connector.StatusReasonDisabled,
 		agent0ConnectorEventReasons,
@@ -474,7 +474,7 @@ func verifyAgent0ConnectorIsReportedAsDisabled(operatorConfigurationResourceName
 	)
 }
 
-// updateOperatorConfigurationAgent0ConnectorEnabled sets spec.agent0Connector.enabled on the given operator
+// updateOperatorConfigurationAgent0ConnectorEnabled sets spec.kubectlConnector.enabled on the given operator
 // configuration resource, which is how a user opts out of the agent0-connector and back in again.
 func updateOperatorConfigurationAgent0ConnectorEnabled(operatorConfigurationResourceName string, enabled bool) {
 	Expect(
@@ -486,7 +486,7 @@ func updateOperatorConfigurationAgent0ConnectorEnabled(operatorConfigurationReso
 			"--type",
 			"merge",
 			"-p",
-			fmt.Sprintf(`{"spec":{"agent0Connector":{"enabled":%t}}}`, enabled),
+			fmt.Sprintf(`{"spec":{"kubectlConnector":{"enabled":%t}}}`, enabled),
 		))).To(Succeed())
 }
 
