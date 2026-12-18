@@ -1,53 +1,122 @@
-# Agent0 Kubernetes Integration
+# Kubectl Connector
 
-[Agent0](https://www.dash0.com/agent0) is Dash0's observability and SRE assistant.
-It investigates incidents, analyzes telemetry across signals, and answers questions about your systems.
+The kubectl connector is a component of the Dash0 operator that runs **read-only** `kubectl` commands in your cluster on demand, on behalf of Dash0.
+It is the one workload the operator deploys that Dash0 reaches from the outside, and it does so over an outbound connection that the connector opens itself.
 
-Sometimes telemetry alone does not tell the full story though.
-When a pod is restarting, a workload is not receiving traffic, or a rollout is stuck, the answer is in the state of the cluster: resource limits, readiness probes, node conditions, service selectors, and so on.
-Without access to that state, Agent0 can describe the symptom, but it might not be able to find the root cause.
+Two use cases are built on the kubectl connector:
 
-The Agent0 Kubernetes integration closes that gap.
-It lets Agent0 run **read-only** `kubectl` commands in your cluster, on demand, while an investigation is running — the same commands you would run yourself, executed from inside the cluster and returned to Agent0 as if it had a terminal attached to it.
+* **Agent0.**
+  [Agent0](https://www.dash0.com/agent0) is Dash0's observability and SRE assistant.
+  It investigates incidents, analyzes telemetry across signals, and answers questions about your systems.
+  Sometimes telemetry alone does not tell the full story though: when a pod is restarting, a workload is not receiving traffic, or a rollout is stuck, the answer is in the state of the cluster, such as resource limits, readiness probes, node conditions or service selectors.
+  With the kubectl connector, Agent0 can run the same `kubectl` commands you would run yourself while an investigation is running, executed from inside the cluster and returned to Agent0 as if it had a terminal attached to it.
+* **Reading the YAML of Kubernetes resources on demand.**
+  Dash0 can show the current YAML of a Kubernetes resource of your cluster by reading it through the kubectl connector when it is requested.
+  The YAML is not collected or stored up front, it is read from the cluster at the time it is asked for.
+  This works from operator version 0.159.0 on.
 
-> **Note:** The Agent0 Kubernetes integration is currently in beta.
+Both use cases share the same deployment, the same permissions, and the same security mechanisms, which are described below.
+
+> **Note:** The kubectl connector is currently in beta.
 > It is disabled by default.
 
 ## Table of Contents
 
+- [Names and Operator Versions](#names-and-operator-versions)
+- [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields)
 - [How It Works](#how-it-works)
 - [Benefits](#benefits)
 - [Security](#security)
-- [Enabling the Integration](#enabling-the-integration)
+- [Enabling the Kubectl Connector](#enabling-the-kubectl-connector)
 - [Opting Out via the Dash0OperatorConfiguration Resource](#opting-out-via-the-dash0operatorconfiguration-resource)
 - [Verifying the Setup](#verifying-the-setup)
-- [Disabling the Integration Again](#disabling-the-integration-again)
+- [Disabling the Kubectl Connector Again](#disabling-the-kubectl-connector-again)
+
+## Names and Operator Versions
+
+Until operator version 0.164.0, this component was called the agent0-connector, because Agent0 was its only user.
+The Helm values, the fields of the `Dash0OperatorConfiguration` resource and the name of this documentation page carried that name.
+Now that more than Agent0 uses the component, the customer-facing names are being changed to "kubectl connector".
+
+| Operator version        | Helm values                                                              | `Dash0OperatorConfiguration` fields                                  |
+|-------------------------|--------------------------------------------------------------------------|----------------------------------------------------------------------|
+| 0.159.0 to 0.164.0      | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`            | `spec.agent0Connector`, `spec.components.agent0Connector`, `status.agent0Connector` |
+| 0.165.0 and later       | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`          | `spec.kubectlConnector`, `spec.components.kubectlConnector`, `status.kubectlConnector` |
+
+Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
+The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
+
+The names of the Kubernetes resources the operator creates for the kubectl connector have **not** changed.
+The deployment is still called `dash0-operator-agent0-connector` (with the Helm release name or `operator.managedResourceNamePrefix` in place of `dash0-operator`), the cluster roles are still called `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro`, the label values still contain `agent0-connector`, and the container image is still `ghcr.io/dash0hq/agent0-connector`.
+Upgrading the operator therefore does not create a second deployment next to the existing one, and does not restart a running kubectl connector.
+Renaming these resources is planned for a later release.
+
+## Renamed Helm Values and Operator Configuration Fields
+
+Starting with operator version 0.165.0, the settings of the kubectl connector live under `operator.kubectlConnector` instead of `operator.agent0Connector`, and the image settings under `operator.kubectlConnectorImage` instead of `operator.agent0ConnectorImage`.
+All sub-values have kept their names, for example `operator.agent0Connector.serverAddress` is now `operator.kubectlConnector.serverAddress`.
+
+### The Old Names Still Work
+
+The old Helm values are deprecated, but they keep working, so that upgrading the operator does not require any change to your values:
+
+* Every value that you set under `operator.agent0Connector` or `operator.agent0ConnectorImage` is applied.
+* Values that you do not set keep the defaults of `operator.kubectlConnector` and `operator.kubectlConnectorImage`.
+* When a value is set under both names, **the old name wins**.
+  This also holds when the old value equals the default, or is `false`, `0` or empty: `operator.agent0Connector.enabled=false` overrules `operator.kubectlConnector.enabled=true`.
+  The chart cannot distinguish a value you set under the new name from a default, hence the deprecated name takes precedence for as long as it is present.
+  Remove `operator.agent0Connector` (and `operator.agent0ConnectorImage`) to make the new values effective.
+* Maps and nested values are merged key by key, lists replace the other list as a whole.
+* `helm install` and `helm upgrade` print a deprecation notice when one of the old values is set.
+
+To migrate, move your settings from `operator.agent0Connector` to `operator.kubectlConnector` and remove the old key in the same `helm upgrade`.
+
+For the `Dash0OperatorConfiguration` resource:
+
+* `spec.agent0Connector`, `spec.components.agent0Connector` and `status.agent0Connector` are deprecated, but still part of the schema, so that existing resources and manifests that are applied again by a GitOps tool are accepted unchanged.
+* The operator reads `spec.agent0Connector.enabled` when `spec.kubectlConnector.enabled` is not set.
+  An opt-out in an existing resource (`spec.agent0Connector.enabled: false`) therefore survives the upgrade.
+  When `spec.kubectlConnector.enabled` is set, it wins.
+* The operator reads `spec.components.agent0Connector` when `spec.components.kubectlConnector` is not set.
+  When `spec.components.kubectlConnector` is set, the deprecated field is ignored as a whole, the settings of the two are not merged.
+* The operator writes its status to `status.kubectlConnector`, and writes the same value to `status.agent0Connector` as well, so that tools that read the old field keep working.
+* The schema of the deprecated fields does not list their sub-fields, but the operator validates the content like the one of the new fields.
+* When you create or change a resource that sets `spec.agent0Connector` or `spec.components.agent0Connector`, the operator's admission webhook accepts it and returns a warning that names the deprecated field and the field to use instead, which `kubectl apply` prints.
+  The operator also writes one warning line to its log for every generation of such a resource.
+
+Use the new field names when you create or change a `Dash0OperatorConfiguration` resource.
+
+### Rolling Back to an Older Operator Version
+
+When you roll back to an operator version that uses the old names (0.164.0 or earlier), set the renamed Helm values under their old names again: an older chart does not know `operator.kubectlConnector`, so values set there are silently ignored, and the kubectl connector falls back to its defaults (that is, it is disabled).
+The same applies to `spec.kubectlConnector` and `spec.components.kubectlConnector` in the `Dash0OperatorConfiguration` resource, which older operator versions do not read: use `spec.agent0Connector` and `spec.components.agent0Connector` there.
+A `helm rollback` restores the values of the earlier release, so it needs no manual change.
 
 ## How It Works
 
-When the integration is enabled, the operator deploys one additional workload into the operator's namespace, the **agent0-connector**.
+When the kubectl connector is enabled, the operator deploys one additional workload into the operator's namespace.
 It is a small deployment plus a dedicated service account, cluster role and cluster role binding.
 
-The agent0-connector opens a single **outbound**, TLS-secured connection to the Dash0 backend.
-It uses this connection to wait for incoming `kubectl` command requests from Agent0.
-The agent0-connector does not listen on any port, it does not need an ingress, and it does not require you to open your Kubernetes API server to the internet or hand any cluster credentials to Dash0.
+The kubectl connector opens a single **outbound**, TLS-secured connection to the Dash0 backend.
+It uses this connection to wait for incoming `kubectl` command requests.
+The kubectl connector does not listen on any port, it does not need an ingress, and it does not require you to open your Kubernetes API server to the internet or hand any cluster credentials to Dash0.
 Clusters behind a firewall or NAT work without extra network configuration.
 
-When Agent0 needs to look at your cluster during an investigation, it sends a `kubectl` command over that connection.
-The agent0-connector validates the command, runs it inside the cluster with its own restricted read-only service account, and returns the output and exit code.
-Every cluster with a connected agent0-connector shows up to Agent0 as a `kubectl` context it can switch to, so Agent0 can work across several clusters in one investigation.
+When Dash0 needs to look at your cluster, for example because Agent0 is running an investigation, or because someone asks for the YAML of a resource, it sends a `kubectl` command over that connection.
+The kubectl connector validates the command, runs it inside the cluster with its own restricted read-only service account, and returns the output and exit code.
+Every cluster with a connected kubectl connector shows up to Agent0 as a `kubectl` context it can switch to, so Agent0 can work across several clusters in one investigation.
 
-Nothing is executed proactively or on a schedule: the connector is idle until Agent0 asks a question on your behalf.
+Nothing is executed proactively or on a schedule: the connector is idle until a request arrives.
 
 ## Benefits
 
 * **The desired state, not just the observed state.**
   The operator's collectors already report that a pod was OOM-killed, that a rollout happened, or that a node went `NotReady`, as metrics and as Kubernetes events.
   What no telemetry signal carries is the manifest behind it: the memory limit that is too low, the readiness probe with a one-second timeout, the image tag that changed, the node selector that nothing matches.
-  That is what turns a symptom into a root cause, and being able to read it is what the Agent0 Kubernetes integration adds.
+  That is what turns a symptom into a root cause, and being able to read it is what the kubectl connector adds.
 * **Resource types that emit no telemetry at all.**
   Services and their selectors, endpoint slices, ingresses, network policies, persistent volume claims and storage classes, resource quotas and limit ranges, horizontal pod autoscalers, pod disruption budgets, RBAC objects, admission webhook configurations, node taints and allocatable capacity.
-  A service whose selector matches nothing, or a network policy that drops the traffic, produces no telemetry saying so — it is only visible in the resources themselves.
+  A service whose selector matches nothing, or a network policy that drops the traffic, produces no telemetry saying so, it is only visible in the resources themselves.
 * **No manual copy-and-paste.**
   No more pasting `kubectl` output into a chat window to get help interpreting it.
 * **No inbound access to your cluster.**
@@ -56,41 +125,41 @@ Nothing is executed proactively or on a schedule: the connector is idle until Ag
 * **Namespaces without telemetry.**
   Log and event collection are enabled per namespace, so a namespace nobody has onboarded yet is exactly the one with nothing to look at in Dash0.
   Agent0 can still inspect it if you ask it to, which also makes "why is this namespace not sending any data" a question it can answer.
-* **You stay in control of the level of access Agent0 has.**
-  The permissions Agent0 effectively has in your cluster are Kubernetes RBAC rules that you can inspect, and narrow (or widen) at any time.
+* **You stay in control of the level of access.**
+  The permissions the kubectl connector effectively has in your cluster are Kubernetes RBAC rules that you can inspect, and narrow (or widen) at any time.
 * **Multi-cluster investigations.**
-  Each cluster running an agent0-connector is available to Agent0 as a separate context.
+  Each cluster running a kubectl connector is available to Agent0 as a separate context.
 * **Diagnostics for the operator itself.**
   The default permissions include the Dash0 custom resources and the third-party resources the operator reconciles, so Agent0 can also help troubleshoot your Dash0 operator setup.
 
 ## Security
 
 Giving an AI assistant access to a production cluster is a decision that deserves scrutiny.
-The integration is therefore built in layers:
+The kubectl connector is therefore built in layers:
 * the RBAC rules bound what is possible at the Kubernetes level,
-* the built-in command validation bounds what the agent0-connector will even attempt, and
-* the built-in secret redaction bounds what can leave the cluster, preventing secret exfiltration via the Agent0 integration.
+* the built-in command validation bounds what the kubectl connector will even attempt, and
+* the built-in secret redaction bounds what can leave the cluster, preventing secret exfiltration via the kubectl connector, whichever Dash0 feature requests the data.
 
 ### Read-Only by Design
 
-The service account of the agent0-connector is granted the verbs `get` and `list` only.
+The service account of the kubectl connector is granted the verbs `get` and `list` only.
 There is no `create`, `update`, `patch`, `delete`, `watch`, `exec`, or `port-forward`, and no wildcard verb.
-Agent0 cannot change anything in your cluster through this integration, and it cannot get a shell into any of your containers.
+Neither Agent0 nor any other client can change anything in your cluster through the kubectl connector, and none can get a shell into any of your containers.
 
 This read-only restriction is enforced, not merely documented: if you configure custom RBAC rules (see below) that contain any other verb, this is considered a validation error and the Helm installation fails.
 
 By default, the connector has **no access to Kubernetes secrets and no access to ConfigMaps** at all.
 
-The agent0-connector uses a dedicated service account with a restricted ClusterRole.
+The kubectl connector uses a dedicated service account with a restricted ClusterRole.
 The restricted permissions that it grant apply to every namespace.
-The agent0-connector is not restricted to the namespaces with a Dash0Monitoring resource.
+The kubectl connector is not restricted to the namespaces with a Dash0Monitoring resource.
 
 ### Customizable RBAC Rules
 
 By default, the operator grants read-only access to a fixed set of well-known resource types: pods, the workload resource types, namespaces, nodes, services and other core resources, the networking and storage resource types, RBAC objects, resource metrics for `kubectl top`, the Dash0 custom resources, and the Prometheus and Perses custom resources the operator reconciles.
 You can review the default resource types it has access to [here](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml).
 
-You can replace that list entirely with the Helm value `operator.agent0Connector.clusterRole.rules`, either to grant access to fewer resource types, or to add a resource type the defaults do not cover.
+You can replace that list entirely with the Helm value `operator.kubectlConnector.clusterRole.rules`, either to grant access to fewer resource types, or to add a resource type the defaults do not cover.
 See [Restricting or Widening the Permissions](#restricting-or-widening-the-permissions) below.
 
 `kubectl`'s API discovery is normally covered by the `system:discovery` cluster role, which is bound to the group `system:authenticated`.
@@ -112,7 +181,7 @@ Prefer the explicit list over the wildcard `nonResourceURLs: ["*"]`: the wildcar
 
 ### Command Validation
 
-On top of RBAC, the agent0-connector validates every incoming command before executing it.
+On top of RBAC, the kubectl connector validates every incoming command before executing it.
 This is defense in depth: even a request that RBAC would permit is rejected when it does not fit the read-only contract.
 
 * **Only `kubectl`.**
@@ -181,48 +250,49 @@ Likewise, if you grant access to additional resource types via custom RBAC rules
 
 ### Workload Hardening
 
-The agent0-connector pod runs as a non-root user, with a read-only root filesystem, without privilege escalation, and with all Linux capabilities dropped.
+The kubectl connector pod runs as a non-root user, with a read-only root filesystem, without privilege escalation, and with all Linux capabilities dropped.
 It has a memory limit and does not request or use persistent storage.
 
-## Enabling the Integration
+## Enabling the Kubectl Connector
 
-The integration needs to be enabled via the Helm chart.
+The kubectl connector needs to be enabled via the Helm chart.
 
 ```console
 helm upgrade --install \
   --namespace dash0-system \
   --reset-then-reuse-values \
-  --set operator.agent0Connector.enabled=true \
-  --set operator.agent0Connector.serverAddress=REPLACE THIS WITH THE OUTBOUND-CONNECTOR ENDPOINT, SEE BELOW \
-  --set operator.agent0Connector.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
+  --set operator.kubectlConnector.enabled=true \
+  --set operator.kubectlConnector.serverAddress=REPLACE THIS WITH THE OUTBOUND-CONNECTOR ENDPOINT, SEE BELOW \
+  --set operator.kubectlConnector.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
 
-Both `serverAddress` and a token are mandatory when `operator.agent0Connector.enabled` is `true`.
+Both `serverAddress` and a token are mandatory when `operator.kubectlConnector.enabled` is `true`.
 The `serverAddress` can be copied from https://app.dash0.com/goto/settings/endpoints?endpoint_type=outbound_connector.
 The authorization token is the same kind of token used for the configuration and telemetry export.
 Auth tokens can be managed and copied from https://app.dash0.com/settings/auth-tokens.
 
 ### Helm Values
 
-All values live under `operator.agent0Connector` and are ignored when `operator.agent0Connector.enabled` is `false`.
+All values live under `operator.kubectlConnector` and are ignored when `operator.kubectlConnector.enabled` is `false`.
+With operator versions up to 0.164.0, and as a deprecated alias in later versions, they live under `operator.agent0Connector`, see [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields).
 
 | Value                         | Default                      | Description                                          |
 |-------------------------------|------------------------------|------------------------------------------------------|
-| `enabled`                     | `false`                      | Deploys the agent0-connector, enables the feature    |
+| `enabled`                     | `false`                      | Deploys the kubectl connector, enables the feature    |
 | `serverAddress`               | `""`                         | The Dash0 Outbound Connector endpoint, see above     |
 | `token`                       |                              | Dash0 auth token; alternatively use `secretRef`      |
 | `secretRef.name`              |                              | Name of the secret holding the auth token            |
 | `secretRef.key`               |                              | Key within that secret, ignored when `token` is set  |
 | `maxConcurrentCommands`       | `2`                          | How many commands run at the same time               |
-| `containerResources`          | 256Mi limit / 64Mi request   | Resource settings for the agent0-connector container |
+| `containerResources`          | 256Mi limit / 64Mi request   | Resource settings for the kubectl connector container |
 | `clusterRole.rules`           | `[]` (the built-in defaults) | Custom read-only RBAC rules, replacing the defaults  |
-| `allowedKubectlCommands`      | all except `logs`, `events`  | The `kubectl` commands Agent0 may run, see below     |
+| `allowedKubectlCommands`      | all except `logs`, `events`  | The `kubectl` commands the connector may run, see below     |
 | `labels`, `annotations`       | `{}`                         | Additional labels and annotations for the deployment |
 | `podLabels`, `podAnnotations` | `{}`                         | Additional labels and annotations for the pod        |
-| `tolerations`                 | `[]`                         | Tolerations for the agent0-connector pod             |
-| `nodeAffinity`                | Linux nodes not opted out    | Node affinity for the agent0-connector pod           |
+| `tolerations`                 | `[]`                         | Tolerations for the kubectl connector pod             |
+| `nodeAffinity`                | Linux nodes not opted out    | Node affinity for the kubectl connector pod           |
 
 ### Providing the Authorization Token via a Secret
 
@@ -231,7 +301,7 @@ Create the secret in the operator's namespace:
 
 ```console
 kubectl create secret generic \
-  dash0-agent0-connector-authorization-secret \
+  dash0-kubectl-connector-authorization-secret \
   --namespace dash0-system \
   --from-literal=token=auth_...your-token-here...
 ```
@@ -240,24 +310,24 @@ Then reference it:
 
 ```yaml
 operator:
-  agent0Connector:
+  kubectlConnector:
     enabled: true
     serverAddress: <the address provided by Dash0>
     secretRef:
-      name: dash0-agent0-connector-authorization-secret
+      name: dash0-kubectl-connector-authorization-secret
       key: token
 ```
 
 If both `token` and `secretRef` are provided, `token` has priority and `secretRef` is ignored.
 
-### Using the Operator Only for the Agent0 Kubernetes Integration
+### Using the Operator Only for the Kubectl Connector
 
-You can also deploy the operator only to manage the agent0-connector, without collecting telemetry or using any of its other capabilities.
+You can also deploy the operator only to manage the kubectl connector, without collecting telemetry or using any of its other capabilities.
 
-The operator only deploys the agent0-connector while a `Dash0OperatorConfiguration` resource exists, so the `Dash0OperatorConfiguration` needs to be created manually, or you can let the Helm chart create it.
+The operator only deploys the kubectl connector while a `Dash0OperatorConfiguration` resource exists, so the `Dash0OperatorConfiguration` needs to be created manually, or you can let the Helm chart create it.
 The latter requires `operator.dash0Export` to be enabled, with an endpoint and a token.
 
-The following values deploy only the agent0-connector, and keep the operator's self-monitoring enabled, that is, the operator still sends its own telemetry to Dash0 (but does not collect any other telemetry in the cluster):
+The following values deploy only the kubectl connector, and keep the operator's self-monitoring enabled, that is, the operator still sends its own telemetry to Dash0 (but does not collect any other telemetry in the cluster):
 
 ```yaml
 operator:
@@ -267,7 +337,7 @@ operator:
     token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
     # omitting the apiEndpoint setting disables the Dash0 API synchronization feature
   telemetryCollectionEnabled: false
-  agent0Connector:
+  kubectlConnector:
     enabled: true
     serverAddress: REPLACE THIS WITH THE OUTBOUND-CONNECTOR ENDPOINT
     token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
@@ -279,18 +349,18 @@ Refer to [Configuring the Dash0 Backend Connection](configuration.md#configuring
 
 ### Restricting or Widening the Permissions
 
-The Helm value `operator.agent0Connector.clusterRole.rules` **replaces** the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml), it is not merged with the default rules.
+The Helm value `operator.kubectlConnector.clusterRole.rules` **replaces** the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml), it is not merged with the default rules.
 To start from the current defaults, read them from the cluster and edit the copy:
 
 ```console
 kubectl get clusterrole dash0-operator-manager-agent0-connector-ro -o yaml
 ```
 
-A minimal, deliberately narrow example that only allows Agent0 to look at pods, the workload resources, and a few core resource types (namespaces, nodes, services):
+A minimal, deliberately narrow example that only allows looking at pods, the workload resources, and a few core resource types (namespaces, nodes, services):
 
 ```yaml
 operator:
-  agent0Connector:
+  kubectlConnector:
     clusterRole:
       rules:
         - apiGroups: [""]
@@ -327,12 +397,12 @@ A few things to keep in mind:
 
 ### Allowed kubectl Commands
 
-The Helm value `operator.agent0Connector.allowedKubectlCommands` controls which `kubectl` commands the agent0-connector executes on behalf of Agent0.
+The Helm value `operator.kubectlConnector.allowedKubectlCommands` controls which `kubectl` commands the kubectl connector executes on behalf of Dash0.
 The defaults are:
 
 ```yaml
 operator:
-  agent0Connector:
+  kubectlConnector:
     allowedKubectlCommands:
       api-resources: true
       api-versions: true
@@ -348,9 +418,9 @@ operator:
 
 Helm merges the map you provide with these defaults.
 To disable a command that is enabled by default, set it to `false` explicitly; commands you do not list keep their default value.
-This setting can only restrict the set of commands, it cannot add new ones: commands the agent0-connector always rejects (like `kubectl describe`, or any command that modifies the cluster) cannot be enabled here.
+This setting can only restrict the set of commands, it cannot add new ones: commands the kubectl connector always rejects (like `kubectl describe`, or any command that modifies the cluster) cannot be enabled here.
 Listing a key that is not in the list above, or disabling all commands, makes the Helm installation fail.
-Disabling `get` is not recommended, it is the command Agent0 relies on most; to switch off the integration, set `operator.agent0Connector.enabled=false` instead.
+Disabling `get` is not recommended, it is the command that Agent0 and the YAML read rely on most; to switch off the kubectl connector, set `operator.kubectlConnector.enabled=false` instead.
 
 `kubectl logs` and `kubectl events` are disabled by default, because their output is not redacted (see [What Is Not Redacted](#what-is-not-redacted)).
 Only enable them if you are sure that no credentials, API tokens, secrets or customer PII end up in the logs or events in your cluster.
@@ -361,7 +431,7 @@ To enable both commands, set the respective flags and add the required rules to 
 
 ```yaml
 operator:
-  agent0Connector:
+  kubectlConnector:
     allowedKubectlCommands:
       logs: true
       events: true
@@ -378,22 +448,22 @@ operator:
 
 ### Concurrency and Sizing
 
-`operator.agent0Connector.maxConcurrentCommands` (default: `2`) controls how many commands run at the same time.
+`operator.kubectlConnector.maxConcurrentCommands` (default: `2`) controls how many commands run at the same time.
 The limit is memory-bound, not CPU-bound: a single command can peak at roughly 90 MiB, which is what the default memory limit of 256Mi accommodates for two concurrent commands.
 
 Raising `maxConcurrentCommands` therefore requires raising `containerResources.limits.memory` and `containerResources.gomemlimit` accordingly, otherwise the pod can be OOM-killed when several large responses coincide.
-Consider raising it when several Agent0 sessions routinely work with the same cluster at the same time.
+Consider raising it when several clients, for example several Agent0 sessions, routinely work with the same cluster at the same time.
 Lowering it to `1` is not recommended: one slow command then blocks every request behind it until it times out.
 
 ### Scheduling the Pod
 
-By default, the agent0-connector pod is scheduled on any Linux node that is not labelled `dash0.com/enable=false`.
-Use `operator.agent0Connector.tolerations` and `operator.agent0Connector.nodeAffinity` to change that, for example to keep it off tainted nodes or to pin it to a specific node pool.
+By default, the kubectl connector pod is scheduled on any Linux node that is not labelled `dash0.com/enable=false`.
+Use `operator.kubectlConnector.tolerations` and `operator.kubectlConnector.nodeAffinity` to change that, for example to keep it off tainted nodes or to pin it to a specific node pool.
 
 ## Opting Out via the Dash0OperatorConfiguration Resource
 
 The Helm value is the master switch.
-In addition, the `Dash0OperatorConfiguration` resource has an **opt-out** switch, which is useful to disable the integration temporarily without running `helm`.
+In addition, the `Dash0OperatorConfiguration` resource has an **opt-out** switch, which is useful to disable the kubectl connector temporarily without running `helm`.
 
 ```yaml
 apiVersion: operator.dash0.com/v1alpha1
@@ -401,7 +471,7 @@ kind: Dash0OperatorConfiguration
 metadata:
   name: dash0-operator-configuration-resource
 spec:
-  agent0Connector:
+  kubectlConnector:
     enabled: false
 ```
 
@@ -409,26 +479,28 @@ The semantics are:
 
 * The setting is optional.
   When it is absent, the Helm value decides.
-* Setting it to `false` prevents the operator from deploying the agent0-connector, even when the integration is enabled via Helm.
-* Setting it to `true` while the integration is disabled via Helm is a validation error.
-  This resource can only opt out of the Helm value, it cannot enable the integration on its own — the connector needs configuration (the server address, the token, the RBAC permissions) that only the Helm chart provides, plus RBAC permissions that are only granted when the Helm flag is enabled.
+* Setting it to `false` prevents the operator from deploying the kubectl connector, even when the kubectl connector is enabled via Helm.
+* Setting it to `true` while the kubectl connector is disabled via Helm is a validation error.
+  This resource can only opt out of the Helm value, it cannot enable the kubectl connector on its own — the connector needs configuration (the server address, the token, the RBAC permissions) that only the Helm chart provides, plus RBAC permissions that are only granted when the Helm flag is enabled.
 * Using this setting is not supported when the Helm chart manages the `Dash0OperatorConfiguration` resource, that is, when `operator.dash0Export.enabled=true`.
   In that case, use the Helm value instead.
 
 ## Verifying the Setup
 
-The operator records the outcome of its last attempt to deploy the agent0-connector in the status of the `Dash0OperatorConfiguration` resource:
+The operator records the outcome of its last attempt to deploy the kubectl connector in the status of the `Dash0OperatorConfiguration` resource:
 
 ```console
 kubectl get dash0operatorconfiguration \
   dash0-operator-configuration-resource \
-  -o jsonpath='{.status.agent0Connector}'
+  -o jsonpath='{.status.kubectlConnector}'
 ```
 
-`deployed: true` means the operator successfully created the agent0-connector's service account, cluster role, cluster role binding and deployment.
-If the integration is disabled via the `Dash0OperatorConfiguration` resource, it is reported as `deployed: false` with `reason: Disabled`.
-If the integration is enabled but deploying it failed, this is reported with a corresponding reason and a human-readable message.
-If the integration is disabled via Helm, the operator will not attempt to install it and will not add anything about it to the `Dash0OperatorConfiguration` resource's status.
+`status.agent0Connector` holds the same value as long as it is deprecated, see [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields).
+
+`deployed: true` means the operator successfully created the kubectl connector's service account, cluster role, cluster role binding and deployment.
+If the kubectl connector is disabled via the `Dash0OperatorConfiguration` resource, it is reported as `deployed: false` with `reason: Disabled`.
+If the kubectl connector is enabled but deploying it failed, this is reported with a corresponding reason and a human-readable message.
+If the kubectl connector is disabled via Helm, the operator will not attempt to install it and will not add anything about it to the `Dash0OperatorConfiguration` resource's status.
 
 Note that the status reports the deployment, not the pod: a successfully created deployment can still fail to start.
 Check the workload itself and its logs for that:
@@ -441,11 +513,11 @@ kubectl logs --namespace dash0-system deployment/dash0-operator-agent0-connector
 (If you have set `operator.managedResourceNamePrefix`, substitute its value for the `dash0-operator` prefix.
 Otherwise, substitute the Helm release name.)
 
-## Disabling the Integration Again
+## Disabling the Kubectl Connector Again
 
-Setting `spec.agent0Connector.enabled: false` in the `Dash0OperatorConfiguration` resource makes the operator remove the agent0-connector and its resources again.
+Setting `spec.kubectlConnector.enabled: false` (or the deprecated `spec.agent0Connector.enabled: false`) in the `Dash0OperatorConfiguration` resource makes the operator remove the kubectl connector and its resources again.
 (This is only available in clusters where the Dash0OperatorConfiguration resource is not automatically managed by the operator via the Helm chart.)
 
-Flipping the Helm value `operator.agent0Connector.enabled` from `true` to `false` via `helm upgrade` behaves differently: the operator will **not** remove the agent0-connector deployment nor its service account, cluster roles and cluster role bindings.
-It cannot, because `operator.agent0Connector.enabled=false` also removes the RBAC permissions the operator would need to delete those resources.
-The recommended path is to uninstall the operator entirely and re-install it with `operator.agent0Connector.enabled=false`.
+Flipping the Helm value `operator.kubectlConnector.enabled` from `true` to `false` via `helm upgrade` behaves differently: the operator will **not** remove the kubectl connector deployment nor its service account, cluster roles and cluster role bindings.
+It cannot, because `operator.kubectlConnector.enabled=false` also removes the RBAC permissions the operator would need to delete those resources.
+The recommended path is to uninstall the operator entirely and re-install it with `operator.kubectlConnector.enabled=false`.

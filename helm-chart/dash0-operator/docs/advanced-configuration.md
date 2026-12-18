@@ -304,11 +304,11 @@ The following Helm values control the resource settings, all nested under the to
 | `collectors.signalControlCollectorContainerResources` | SignalControl collector container | `memory: 1Gi` | `memory: 1Gi` |
 | `collectors.signalControlCollectorConfigurationReloaderContainerResources` | SignalControl collector configuration reloader | `memory: 12Mi` | `memory: 26Mi` |
 | `targetAllocator.containerResources` | target-allocator container | `cpu: 200m`, `memory: 128Mi` | `cpu: 200m`, `memory: 500Mi` |
-| `agent0Connector.containerResources` | agent0-connector container | `memory: 64Mi` | `memory: 256Mi` |
+| `kubectlConnector.containerResources` | kubectl connector container | `memory: 64Mi` | `memory: 256Mi` |
 | `ebpfProfiler.containerResources` | eBPF profiler container | `cpu: 100m`, `memory: 256Mi`; 96Mi more with [OOM profiling](profiling.md#out-of-memory-profiles) | `memory: 640Mi`; 96Mi more with OOM profiling |
 | `debuginfoProxy.containerResources` | debuginfo proxy container | `cpu: 10m`, `memory: 32Mi` | `memory: 128Mi` |
 
-For every container above except the operator manager, `gomemlimit` is left empty by default and the operator derives it from the container's memory limit (about 80%, or about 60% for the agent0-connector, which also runs `kubectl` as a child process, and for the eBPF profiler, whose eBPF maps take kernel memory outside the Go heap).
+For every container above except the operator manager, `gomemlimit` is left empty by default and the operator derives it from the container's memory limit (about 80%, or about 60% for the kubectl connector, which also runs `kubectl` as a child process, and for the eBPF profiler, whose eBPF maps take kernel memory outside the Go heap).
 For the three collector containers it additionally derives the internal `memory_limiter` thresholds, keeping `GOMEMLIMIT < memory_limiter soft limit < memory_limiter hard limit < memory limit`; keep their memory limit at or above the `500Mi` default to leave enough off-heap headroom.
 Set `gomemlimit` explicitly only to override the derived value; for a collector it must stay below the derived soft limit, or the operator logs a warning.
 
@@ -453,7 +453,7 @@ operator:
   targetAllocator:
     nodeAffinity: <custom_node_affinity>
 
-  agent0Connector:
+  kubectlConnector:
     nodeAffinity: <custom_node_affinity>
 
   ebpfProfiler:
@@ -465,7 +465,7 @@ operator:
 
 ### Adding Custom Labels and Annotations to the Collector Resources
 
-Additional labels and annotations can be added to the collector resources, the target-allocator resource, the agent0-connector resource, and the eBPF profiler and debuginfo proxy resources managed by the operator, both to the workload objects (the daemonsets and the deployments) and to their pods.
+Additional labels and annotations can be added to the collector resources, the target-allocator resource, the kubectl connector resource, and the eBPF profiler and debuginfo proxy resources managed by the operator, both to the workload objects (the daemonsets and the deployments) and to their pods.
 These are merged with the labels and annotations the operator sets itself; the operator-managed entries always take precedence, so they cannot be overridden.
 
 ```yaml
@@ -512,7 +512,7 @@ operator:
     podAnnotations:
       my-pod-annotation: my-value
 
-  agent0Connector:
+  kubectlConnector:
     enabled: true
     # [... other settings like serverAddress etc.]
     labels:
