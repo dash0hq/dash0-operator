@@ -996,6 +996,13 @@ spec:
       kind: numeric
       spec:
         threshold: 0.7
+        levels:
+          - value: 0
+            label: The answer does not address the question.
+          - value: 0.5
+            label: The answer addresses only part of the question.
+          - value: 1
+            label: The answer fully addresses the question.
 ```
 
 * The name of the resource (`metadata.name`) is the name of the eval in Dash0.
@@ -1010,14 +1017,22 @@ spec:
 * In `spec.judge.userPrompt`, an attribute key in double curly braces (like `{{ gen_ai.input.messages }}`) is replaced
   with the value of that span or resource attribute.
   A span is skipped when a referenced attribute is missing or empty, unless `spec.judge.allowPartialPrompt` is `true`.
-* `spec.judge.output.kind` is `numeric` (a score between 0 and 1, with an optional `spec.threshold`), `boolean`
-  (no `spec`) or `categorical` (a list of labels in `spec.options`, each with an optional `intent` of `positive`,
-  `neutral` or `negative`).
+* `spec.judge.output.kind` is `numeric` (a score between 0 and 1, with an optional `spec.threshold` and optional
+  `spec.levels`), `boolean` (no `spec`) or `categorical` (a list of labels in `spec.options`, each with an optional
+  `intent` of `positive`, `neutral` or `negative`).
   The output kind cannot change after the eval has been created: Kubernetes rejects such a change.
   To use a different output kind, create a new resource with a different name (and delete the old one, if it is no
   longer needed).
   Deleting the resource and creating it again with the same name does not work: Dash0 keeps the deleted eval under
   the same identifier, and rejects the new output kind.
+* `spec.judge.output.spec.levels` describes what each score of a numeric output means, and the judge uses the levels
+  as its scoring rubric.
+  Each level has a `value` and a non-empty `label`.
+  There are 2 to 9 levels in ascending order, and their values go from 0 to 1 in equal steps, for example 0, 0.5, 1
+  or 0, 0.333, 0.667, 1.
+  A value may be up to 0.001 off its exact step.
+  Dash0 rejects other levels, and the status of the resource shows the error.
+  Leave the levels out, or set an empty list, when the system prompt holds the rubric.
 * Do not put secrets into the prompts.
 
 The operator creates the evals in the dataset of the Dash0 API connection that applies to their namespace,

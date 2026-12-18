@@ -134,7 +134,7 @@ type Dash0GenerativeAiEvaluationJudge struct {
 // +kubebuilder:validation:XValidation:rule="self.kind == oldSelf.kind",message="kind cannot change after the eval has been created; to use a different kind, create a new resource with a different name"
 // +kubebuilder:validation:XValidation:rule="self.kind != 'boolean' || !has(self.spec)",message="spec must not be set when kind is 'boolean'"
 // +kubebuilder:validation:XValidation:rule="self.kind != 'numeric' || !has(self.spec) || !has(self.spec.options)",message="spec.options must not be set when kind is 'numeric'"
-// +kubebuilder:validation:XValidation:rule="self.kind != 'categorical' || (has(self.spec) && has(self.spec.options) && !has(self.spec.threshold))",message="spec.options must be set and spec.threshold must not be set when kind is 'categorical'"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'categorical' || (has(self.spec) && has(self.spec.options) && !has(self.spec.threshold) && !has(self.spec.levels))",message="spec.options must be set, and spec.threshold and spec.levels must not be set when kind is 'categorical'"
 type Dash0GenerativeAiEvaluationJudgeOutput struct {
 	// numeric: a score between 0 and 1, 1 is the best result. boolean: true means the eval passed. categorical: one of
 	// the labels in spec.options.
@@ -155,12 +155,35 @@ type Dash0GenerativeAiEvaluationJudgeOutputSpec struct {
 	// +kubebuilder:validation:Maximum=1
 	Threshold *float64 `json:"threshold,omitempty"`
 
+	// For numeric outputs: score levels that describe what each score means. The judge receives them as its scoring
+	// rubric. There are 2 to 9 levels in ascending order, and their values go from 0 to 1 in equal steps, for
+	// example 0, 0.5, 1 or 0, 0.333, 0.667, 1. A value may be up to 0.001 off its exact step. Leave them out when the
+	// system prompt holds the rubric; an empty list counts as no levels.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=9
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0 || size(self) >= 2",message="levels must be empty or have at least 2 items"
+	Levels []Dash0GenerativeAiEvaluationJudgeOutputNumericLevel `json:"levels,omitempty"`
+
 	// For categorical outputs: the labels the judge can choose from.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MinItems=1
 	// +listType=map
 	// +listMapKey=label
 	Options []Dash0GenerativeAiEvaluationJudgeOutputCategoricalOption `json:"options,omitempty"`
+}
+
+// Dash0GenerativeAiEvaluationJudgeOutputNumericLevel is one score level of a numeric output.
+type Dash0GenerativeAiEvaluationJudgeOutputNumericLevel struct {
+	// The score this level stands for, between 0 and 1.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	Value float64 `json:"value"`
+
+	// What a result at this level looks like.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Label string `json:"label"`
 }
 
 // Dash0GenerativeAiEvaluationJudgeOutputCategoricalOption is one label of a categorical output.

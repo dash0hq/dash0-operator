@@ -171,9 +171,6 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.GenerativeAiEvaluationSpec](),
-		allowedDifferences: map[string]string{
-			"only in client: judge.output.spec.levels": "not supported by Dash0GenerativeAiEvaluation yet",
-		},
 	}},
 	{"Dash0Team", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0teams.yaml",
