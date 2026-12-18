@@ -38,7 +38,7 @@ const allowedKubectlCommandsSettings = "(via the Helm value operator.kubectlConn
 // (e.g. allowing "kubectl auth can-i", but not other "kubectl auth" subcommands).
 //
 // Maintenance note: The list of supported commands is duplicated in the template
-// dash0-operator.agent0ConnectorAllowedKubectlCommands in helm-chart/dash0-operator/templates/_helpers.tpl and in
+// dash0-operator.kubectlConnectorAllowedKubectlCommands in helm-chart/dash0-operator/templates/_helpers.tpl and in
 // operator.kubectlConnector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml, see
 // TestHelmChartListsEverySupportedKubectlCommand. The operator's Agent0ConnectorAllowedKubectlCommands type in
 // api/operator/v1alpha1/component_settings_types.go needs one field per command as well.

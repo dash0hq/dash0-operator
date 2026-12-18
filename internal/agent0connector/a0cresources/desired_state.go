@@ -38,7 +38,7 @@ const (
 
 	// allowedKubectlCommandsEnvVarName is the environment variable through which the agent0-connector workload
 	// receives the comma-separated list of kubectl commands it may execute (see the Helm value
-	// operator.agent0Connector.allowedKubectlCommands or spec.components.agent0Connector.allowedKubectlCommands). The
+	// operator.kubectlConnector.allowedKubectlCommands or spec.components.kubectlConnector.allowedKubectlCommands). The
 	// variable is required, the agent0-connector terminates with an error if it is absent, empty, cannot be parsed, or
 	// contains a kubectl command the agent0-connector does not support.
 	allowedKubectlCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS"
@@ -47,13 +47,13 @@ const (
 	// the extra config specifies a value below 1. It is bounded by memory: a request that returns the maximum output
 	// size costs about 90 MiB, most of it in the kubectl child process and in parsing the output in order to redact
 	// credentials from it. Raising it requires raising the container's memory limit and GOMEMLIMIT as well, which is why
-	// it is configurable via the Helm value operator.agent0Connector.maxConcurrentCommands (or
-	// spec.components.agent0Connector.maxConcurrentCommands). It mirrors defaultMaxConcurrentCommands in
+	// it is configurable via the Helm value operator.kubectlConnector.maxConcurrentCommands (or
+	// spec.components.kubectlConnector.maxConcurrentCommands). It mirrors defaultMaxConcurrentCommands in
 	// images/agent0-connector/src/grpc/grpcclient.go, the fallback within the workload itself.
 	defaultMaxConcurrentCommands int32 = 2
 
 	// pprofPort is the port on which the agent0-connector serves pprof on the loopback address, if pprof is enabled via
-	// the Helm value operator.agent0Connector.enablePprof or spec.components.agent0Connector.enablePprof.
+	// the Helm value operator.kubectlConnector.enablePprof or spec.components.kubectlConnector.enablePprof.
 	pprofPort = "1777"
 
 	// label values
@@ -439,8 +439,8 @@ func assembleClusterRole(c *util.Agent0ConnectorConfig, extraConfig util.ExtraCo
 
 // clusterRoleRules returns the rules for the agent0-connector's cluster role: the rules from the extra config map if
 // there are any, the default RBAC rules (defaultAgent0ConnectorRbacRules) otherwise. The Helm chart renders rules into
-// the extra config map when either operator.agent0Connector.clusterRole.rules (which replace the default rules) or
-// operator.agent0Connector.clusterRole.additionalRules (which the chart merges with its copy of the default rules) is
+// the extra config map when either operator.kubectlConnector.clusterRole.rules (which replace the default rules) or
+// operator.kubectlConnector.clusterRole.additionalRules (which the chart merges with its copy of the default rules) is
 // set.
 func clusterRoleRules(extraConfig util.ExtraConfig) []rbacv1.PolicyRule {
 	if len(extraConfig.Agent0ConnectorClusterRoleRules) > 0 {
@@ -454,7 +454,7 @@ func clusterRoleRules(extraConfig util.ExtraConfig) []rbacv1.PolicyRule {
 // cluster; the check here also covers an extra config map that has been edited directly.
 //
 // The allowed verbs and the self subject review carve-out are duplicated in the named template
-// dash0-operator.agent0ConnectorCustomClusterRoleRules in helm-chart/dash0-operator/templates/_helpers.tpl. Both need
+// dash0-operator.kubectlConnectorCustomClusterRoleRules in helm-chart/dash0-operator/templates/_helpers.tpl. Both need
 // to be changed together: a verb that only the Helm chart rejects fails the installation, while a verb that only this
 // function rejects makes the operator skip the agent0-connector without surfacing an error, see ErrMisconfigured.
 func validateClusterRoleRules(rules []rbacv1.PolicyRule) error {

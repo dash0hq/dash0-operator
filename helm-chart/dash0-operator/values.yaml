@@ -1731,7 +1731,7 @@ operator:
   # on-demand reading of the YAML of Kubernetes resources in the Dash0 UI. See docs/kubectl-connector.md.
   #
   # The settings in operator.kubectlConnector (and operator.kubectlConnectorImage) have been renamed from
-  # operator.agent0Connector (and operator.agent0ConnectorImage), as of operator version 0.165.0. The old names are
+  # operator.agent0Connector (and operator.agent0ConnectorImage), as of operator version 0.166.0. The old names are
   # deprecated, but still work: every setting that is provided via operator.agent0Connector is applied, and when a
   # setting is provided via both names, the value from operator.agent0Connector takes precedence. This is also the case
   # for values equal to the default, for example operator.agent0Connector.enabled=false overrules

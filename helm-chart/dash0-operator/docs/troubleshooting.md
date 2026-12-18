@@ -71,7 +71,7 @@ To get a heap profile from the Edge Proxy (only present when SignalControl is en
 
 To get a heap profile from the kubectl connector (only present when the kubectl connector is enabled):
 
-1. Deploy the operator manager with the additional Helm value `operator.kubectlConnector.enablePprof=true` (or `operator.agent0Connector.enablePprof=true` with operator versions up to 0.164.0).
+1. Deploy the operator manager with the additional Helm value `operator.kubectlConnector.enablePprof=true` (or `operator.agent0Connector.enablePprof=true` with operator versions up to 0.165.0).
    Note that this will restart the kubectl connector pod.
 2. Take note of the namespace the operator is deployed in (default: `dash0-system`).
 3. Run `kubectl get pod -n <operator-namespace> -l app.kubernetes.io/name=dash0-agent0-connector` to get the name of the kubectl connector pod.

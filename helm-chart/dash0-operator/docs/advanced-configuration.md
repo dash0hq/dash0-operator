@@ -406,7 +406,7 @@ operator:
       effect: NoSchedule
 ```
 
-In the same fashion, tolerations can also be configured for the Dash0 operator manager (Helm value `operator.tolerations`), the OpenTelemetry collector deployment for collecting cluster metrics (Helm value `operator.collectors.deploymentTolerations`), the SignalControl collector deployment (Helm value `operator.collectors.signalControlCollectorTolerations`), the OpenTelemetry target-allocator deployment (Helm value `operator.targetAllocator.tolerations`), the agent0-connector deployment (Helm value `operator.agent0Connector.tolerations`), the eBPF profiler daemonset (Helm value `operator.ebpfProfiler.tolerations`) and the debuginfo proxy daemonset (Helm value `operator.debuginfoProxy.tolerations`).
+In the same fashion, tolerations can also be configured for the Dash0 operator manager (Helm value `operator.tolerations`), the OpenTelemetry collector deployment for collecting cluster metrics (Helm value `operator.collectors.deploymentTolerations`), the SignalControl collector deployment (Helm value `operator.collectors.signalControlCollectorTolerations`), the OpenTelemetry target-allocator deployment (Helm value `operator.targetAllocator.tolerations`), the kubectl connector deployment (Helm value `operator.kubectlConnector.tolerations`), the eBPF profiler daemonset (Helm value `operator.ebpfProfiler.tolerations`) and the debuginfo proxy daemonset (Helm value `operator.debuginfoProxy.tolerations`).
 
 Changing Helm settings while the operator is already running requires a `helm upgrade`/`helm upgrade --reset-then-reuse-values`, or a sync of the changed values in ArgoCD or Flux, to take effect.
 
