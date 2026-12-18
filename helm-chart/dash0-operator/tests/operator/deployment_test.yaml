@@ -69,7 +69,7 @@ tests:
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[17].value
-          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
       - equal:
           path: spec.template.spec.containers[0].env[18].name
           value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
@@ -964,7 +964,7 @@ tests:
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[24].value
-          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
       - equal:
           path: spec.template.spec.containers[0].env[25].name
           value: DASH0_DEVELOPMENT_MODE
@@ -3031,3 +3031,51 @@ tests:
           content:
             name: DASH0_MANAGED_RESOURCE_NAME_PREFIX
             value: a234567890123456789012345
+
+  - it: should pass the browser checks switch to the operator manager
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: synthetics.example.com:443
+          browserChecks:
+            enabled: true
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+            value: "true"
+
+  - it: should not pass the browser checks switch by default
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: synthetics.example.com:443
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+            value: "true"
+
+  - it: should reject browser checks on GKE Autopilot
+    set:
+      operator:
+        gke:
+          autopilot:
+            enabled: true
+        syntheticsWorker:
+          enabled: true
+          browserChecks:
+            enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.browserChecks.enabled cannot be combined with operator.gke.autopilot.enabled=true. Browser checks are not supported on GKE Autopilot yet."
