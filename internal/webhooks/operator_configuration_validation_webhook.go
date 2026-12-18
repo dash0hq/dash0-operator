@@ -222,15 +222,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
-	if response, denied := h.validateSyntheticsWorkerEnabledConsistency(spec, request, logger); denied {
-		return response
-	}
-
-	if response, denied := h.validateSyntheticsWorkerHasInstances(spec, request, logger); denied {
-		return response
-	}
-
-	if response, denied := h.validateSyntheticsWorkerBrowserChecks(spec, request, logger); denied {
+	if response, denied := h.validateSyntheticsWorker(spec, request, logger); denied {
 		return response
 	}
 
@@ -653,6 +645,21 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker
 	}
 	logger.Warn(ErrorMessageSyntheticsWorkerDisabledViaHelm)
 	return admission.Denied(ErrorMessageSyntheticsWorkerDisabledViaHelm), true
+}
+
+// validateSyntheticsWorker runs the validations of spec.syntheticsWorker and returns the first denial.
+func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) (admission.Response, bool) {
+	if response, denied := h.validateSyntheticsWorkerEnabledConsistency(spec, request, logger); denied {
+		return response, true
+	}
+	if response, denied := h.validateSyntheticsWorkerHasInstances(spec, request, logger); denied {
+		return response, true
+	}
+	return h.validateSyntheticsWorkerBrowserChecks(spec, request, logger)
 }
 
 // validateSyntheticsWorkerBrowserChecks rejects a request that newly enables browser checks for a synthetics-worker
