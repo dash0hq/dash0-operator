@@ -1,3 +1,5 @@
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson -}}
+{{- $kubectlConnectorImage := include "dash0-operator.kubectlConnectorImageValues" . | fromJson -}}
 {{- $selfManagedCertificates := include "dash0-operator.selfManagedCertificates" . }}
 {{- if and .Values.operator.ebpfProfilerEnabled (not .Values.operator.telemetryCollectionEnabled) }}
 {{- fail "Error: operator.ebpfProfilerEnabled requires operator.telemetryCollectionEnabled=true." }}
@@ -275,35 +277,35 @@ spec:
         {{- end }}
         {{- end }}
         - name: DASH0_AGENT0_CONNECTOR_IMAGE
-          value: {{ include "dash0-operator.agent0ConnectorImage" . | quote }}
-        {{- if .Values.operator.agent0ConnectorImage.pullPolicy }}
+          value: {{ include "dash0-operator.kubectlConnectorImage" . | quote }}
+        {{- if $kubectlConnectorImage.pullPolicy }}
         - name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
-          value: {{ .Values.operator.agent0ConnectorImage.pullPolicy }}
+          value: {{ $kubectlConnectorImage.pullPolicy }}
         {{- end }}
-        {{- if .Values.operator.agent0Connector.enabled }}
-        {{- if not .Values.operator.agent0Connector.serverAddress }}
-        {{- fail "Error: operator.agent0Connector.enabled is set to true, but you did not provide a value for operator.agent0Connector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
-        {{- end }}{{/* closes "not .Values.operator.agent0Connector.serverAddress" */}}
+        {{- if $kubectlConnector.enabled }}
+        {{- if not $kubectlConnector.serverAddress }}
+        {{- fail "Error: operator.kubectlConnector.enabled is set to true, but you did not provide a value for operator.kubectlConnector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
+        {{- end }}{{/* closes "not $kubectlConnector.serverAddress" */}}
         - name: DASH0_AGENT0_CONNECTOR_ENABLED
           value: "true"
         - name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
-          value: {{ .Values.operator.agent0Connector.serverAddress | quote }}
-        {{- if .Values.operator.agent0Connector.token }}
+          value: {{ $kubectlConnector.serverAddress | quote }}
+        {{- if $kubectlConnector.token }}
         - name: DASH0_AGENT0_CONNECTOR_TOKEN
-          value: {{ .Values.operator.agent0Connector.token | quote }}
-        {{- else if (and .Values.operator.agent0Connector.secretRef.name .Values.operator.agent0Connector.secretRef.key) }}
+          value: {{ $kubectlConnector.token | quote }}
+        {{- else if (and $kubectlConnector.secretRef.name $kubectlConnector.secretRef.key) }}
         - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
-          value: {{ .Values.operator.agent0Connector.secretRef.name | quote }}
+          value: {{ $kubectlConnector.secretRef.name | quote }}
         - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY
-          value: {{ .Values.operator.agent0Connector.secretRef.key | quote }}
-        {{- else }}{{/* else for "Values.operator.agent0Connector.token" / "else if (and .Values.operator.agent0Connector.secretRef.name .Values.operator.agent0Connector.secretRef.key)" */}}
-        {{- fail "Error: operator.agent0Connector.enabled is set to true, but neither operator.agent0Connector.token nor operator.agent0Connector.secretRef.name & operator.agent0Connector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.token" */}}
-        {{- if .Values.operator.agent0Connector.insecure }}
+          value: {{ $kubectlConnector.secretRef.key | quote }}
+        {{- else }}{{/* else for "Values.operator.kubectlConnector.token" / "else if (and $kubectlConnector.secretRef.name $kubectlConnector.secretRef.key)" */}}
+        {{- fail "Error: operator.kubectlConnector.enabled is set to true, but neither operator.kubectlConnector.token nor operator.kubectlConnector.secretRef.name & operator.kubectlConnector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
+        {{- end }}{{/* closes "if $kubectlConnector.token" */}}
+        {{- if $kubectlConnector.insecure }}
         - name: DASH0_AGENT0_CONNECTOR_INSECURE
           value: "true"
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.insecure" */}}
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.enabled" */}}
+        {{- end }}{{/* closes "if $kubectlConnector.insecure" */}}
+        {{- end }}{{/* closes "if $kubectlConnector.enabled" */}}
         - name: DASH0_SYNTHETICS_WORKER_IMAGE
           value: {{ include "dash0-operator.syntheticsWorkerImage" . | quote }}
         {{- if .Values.operator.syntheticsWorkerImage.pullPolicy }}
