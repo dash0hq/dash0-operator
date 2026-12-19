@@ -30,7 +30,8 @@ type Dash0TimeSeriesAggregationSpec struct {
 	Enabled bool `json:"enabled"`
 
 	// Precedence when more than one rule matches a metric. Lower values are evaluated first (higher precedence).
-	// Defaults to 0. Rules with equal priority are ordered deterministically by creation time, then by id.
+	// Allowed values are 0 to 4. When not set, the Dash0 API stores the rule with priority 2. Rules with equal priority
+	// are ordered deterministically by creation time, then by id.
 	// +kubebuilder:validation:Optional
 	Priority int `json:"priority,omitempty"`
 
