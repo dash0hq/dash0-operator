@@ -3084,8 +3084,8 @@ func setupSyntheticsWorkerManager(
 }
 
 // agent0ConnectorAuthorization builds the Dash0 authorization configuration for the agent0-connector workload from the
-// operator's environment variables. A literal token (operator.agent0Connector.token) takes precedence over a secret
-// reference (operator.agent0Connector.secretRef); if neither is configured, an empty authorization is returned (the
+// operator's environment variables. A literal token (operator.kubectlConnector.token) takes precedence over a secret
+// reference (operator.kubectlConnector.secretRef); if neither is configured, an empty authorization is returned (the
 // Helm chart enforces that one is provided when Agent0 connector is enabled).
 func agent0ConnectorAuthorization(envVars environmentVariables) dash0common.Authorization {
 	if envVars.agent0ConnectorToken != "" {

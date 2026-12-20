@@ -879,8 +879,8 @@ func TestValidateCommandRequest(t *testing.T) {
 }
 
 // viaAllowedKubectlCommands is the part of the rejection reasons that names the settings for the allowed commands.
-const viaAllowedKubectlCommands = `(via the Helm value operator.agent0Connector.allowedKubectlCommands, or ` +
-	`spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)`
+const viaAllowedKubectlCommands = `(via the Helm value operator.kubectlConnector.allowedKubectlCommands, or ` +
+	`spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)`
 
 // getEventsDisabled is the reason with which "kubectl get events" is rejected while "kubectl events" is disabled.
 const getEventsDisabled = `reading events via "kubectl get" is not allowed, because the kubectl command "events" has ` +
@@ -1110,14 +1110,14 @@ var kubectlCommandRedactionRationale = map[string]string{
 	"events": "Renders Event objects, whose messages are emitted by the kubelet and by controllers rather than " +
 		"copied from the content of a resource. Allowing access to events is a judgement: an admission webhook is free " +
 		"to quote what was submitted to it into a rejection message, which the connector cannot reliably redact. Events " +
-		"are supported, but disabled by default (see operator.agent0Connector.allowedKubectlCommands in the Helm " +
+		"are supported, but disabled by default (see operator.kubectlConnector.allowedKubectlCommands in the Helm " +
 		"chart's values.yaml). Users have to explicitly opt-in.",
 	"top": "prints a CPU/memory usage table only",
 	"auth": "restricted to \"can-i\", see allowedSubcommandsPerKubectlCommand; it answers with yes/no or with the rule " +
 		"list of the agent0-connector's own service account, never with the content of a resource",
 	"version": "prints the client and server version only",
 	"logs": "Streams the raw log output of a container. Logs cannot be reliably redacted. Logs are supported, but " +
-		"disabled by default (see operator.agent0Connector.allowedKubectlCommands in the Helm chart's values.yaml). " +
+		"disabled by default (see operator.kubectlConnector.allowedKubectlCommands in the Helm chart's values.yaml). " +
 		"Users have to explicitly opt-in.",
 }
 

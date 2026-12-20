@@ -697,7 +697,7 @@ cluster roles should match snapshot:
           - delete
           - get
           - list
-cluster roles should match snapshot with agent0-connector enabled:
+cluster roles should match snapshot with kubectl connector enabled:
   1: |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: ClusterRole

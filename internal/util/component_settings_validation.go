@@ -91,15 +91,21 @@ func validateOperatorConfigurationComponents(
 			targetAllocator.ContainerResources, defaults.TargetAllocatorContainerResources)...)
 		errs = append(errs, validateWorkloadSettings(p, targetAllocator.WorkloadSettings)...)
 	}
-	if agent0Connector := components.Agent0Connector; agent0Connector != nil {
-		p := path.Child(componentAgent0Connector)
-		errs = append(errs, validateContainerResourcesWithGoMemLimit(p.Child("containerResources"),
-			agent0Connector.ContainerResources, defaults.Agent0ConnectorContainerResources)...)
-		if agent0Connector.AllowedKubectlCommands != nil {
-			errs = append(errs, validateAllowedKubectlCommands(p.Child("allowedKubectlCommands"),
-				agent0Connector.AllowedKubectlCommands, defaults.Agent0ConnectorAllowedKubectlCommands)...)
+	if kubectlConnector, fieldName := components.EffectiveKubectlConnector(); kubectlConnector != nil {
+		p := path.Child(fieldName)
+		if maxConcurrentCommands := kubectlConnector.MaxConcurrentCommands; maxConcurrentCommands != nil &&
+			*maxConcurrentCommands < 1 {
+			// The schema of the deprecated agent0Connector field does not enforce the minimum.
+			errs = append(errs, field.Invalid(p.Child("maxConcurrentCommands"), *maxConcurrentCommands,
+				"must be greater than or equal to 1"))
 		}
-		errs = append(errs, validateWorkloadSettings(p, agent0Connector.WorkloadSettings)...)
+		errs = append(errs, validateContainerResourcesWithGoMemLimit(p.Child("containerResources"),
+			kubectlConnector.ContainerResources, defaults.Agent0ConnectorContainerResources)...)
+		if kubectlConnector.AllowedKubectlCommands != nil {
+			errs = append(errs, validateAllowedKubectlCommands(p.Child("allowedKubectlCommands"),
+				kubectlConnector.AllowedKubectlCommands, defaults.Agent0ConnectorAllowedKubectlCommands)...)
+		}
+		errs = append(errs, validateWorkloadSettings(p, kubectlConnector.WorkloadSettings)...)
 	}
 	if profiler := components.EbpfProfiler; profiler != nil {
 		p := path.Child(componentEbpfProfiler)
@@ -394,7 +400,7 @@ func validateSysctls(path *field.Path, sysctls []corev1.Sysctl) field.ErrorList 
 // the defaults, since the agent0-connector terminates without any allowed command.
 func validateAllowedKubectlCommands(
 	path *field.Path,
-	settings *dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands,
+	settings *dash0v1alpha1.KubectlConnectorAllowedKubectlCommands,
 	defaults map[string]bool,
 ) field.ErrorList {
 	for _, allowed := range mergeAllowedKubectlCommands(defaults, settings) {
@@ -403,8 +409,8 @@ func validateAllowedKubectlCommands(
 		}
 	}
 	return field.ErrorList{field.Forbidden(path,
-		"at least one kubectl command needs to be enabled, set spec.agent0Connector.enabled to false instead if "+
-			"Agent0 should not execute any kubectl command")}
+		"at least one kubectl command needs to be enabled, set spec.kubectlConnector.enabled to false instead if "+
+			"the kubectl connector should not execute any kubectl command")}
 }
 
 func validatePriorityClassName(path *field.Path, priorityClassName string) field.ErrorList {

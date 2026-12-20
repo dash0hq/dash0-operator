@@ -1276,7 +1276,7 @@ for, shown with its name.
 Updates use PUT with full replacement semantics. Omitting `spec.examples` removes the rule's previously stored
 examples in Dash0. Examples persist with the rule and do not expire according to telemetry retention settings.
 Use only synthetic, non-secret data. Do not copy production telemetry, credentials, or personal data into examples.
-Users with Kubernetes read access to the rule, including the agent0-connector under its default RBAC rules, can read
+Users with Kubernetes read access to the rule, including the kubectl connector under its default RBAC rules, can read
 its examples. Credential redaction does not cover arbitrary values inside OTLP attributes or log bodies.
 
 The operator derives a stable origin from the cluster identity, dataset, Kubernetes namespace, and resource name,

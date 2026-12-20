@@ -775,7 +775,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		DescribeTable("should exclude the agent0-connector from the namespace filter unless the resource opts out, and never collect its pod logs",
 			func(enabledInResource *bool, expectExclusion bool) {
 				operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
-				operatorConfiguration.Spec.Agent0Connector.Enabled = enabledInResource
+				operatorConfiguration.Spec.KubectlConnector.Enabled = enabledInResource
 				_, _, err := managerWithAgent0Connector.CreateOrUpdateOpenTelemetryCollectorResources(
 					ctx,
 					util.ExtraConfigDefaults,
