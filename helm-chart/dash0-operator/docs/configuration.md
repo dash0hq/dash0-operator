@@ -109,7 +109,7 @@ Here is a list of configuration options for this resource:
   It is a validation error to set `telemetryCollection.enabled=false` and `kubernetesObjectCollection.enabled=true` at the same time.
   See [Kubernetes Object Collection](#kubernetes-object-collection) for the supported cluster size and for sizing the collector beyond it.
 
-* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects">**`spec.kubernetesObjectCollection.collectClusterScopedObjects`**</span></a>: An opt-out for collecting the manifests of cluster-scoped objects (nodes and persistent volumes).
+* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects">**`spec.kubernetesObjectCollection.collectClusterScopedObjects`**</span></a>: An opt-out for collecting the manifests of cluster-scoped objects (nodes, persistent volumes and [cluster-scoped custom resources](#operatorconfigurationresource.spec.kubernetesObjectCollection.customResources)).
   It does not enable Kubernetes object collection on its own: cluster-scoped objects are only collected when `kubernetesObjectCollection.enabled` is `true` and at least one namespace has opted into Kubernetes object collection via its Dash0Monitoring resource.
   This setting is optional, it defaults to `true`.
 
@@ -122,6 +122,7 @@ Here is a list of configuration options for this resource:
 
 * <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.customResources"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.customResources">**`spec.kubernetesObjectCollection.customResources`**</span></a>: Custom resource kinds whose manifests are collected in addition to the built-in kinds, under the same conditions: objects of namespaced kinds in every namespace that has opted into Kubernetes object collection, objects of cluster-scoped kinds cluster-wide.
   Each entry has the API group (`group`, for example `cert-manager.io`) and the plural resource name (`resource`, for example `certificates`) of a kind.
+  Custom resources leave the cluster unredacted except for literal environment variable values and the manifest copies described [above](#operatorconfigurationresource.spec.kubernetesObjectCollection.enabled); read the [limitations and recommendations](#kubernetes-object-collection) before listing a kind.
   Objects are collected when they are created or deleted, and once on every collector start; set `includeUpdates: true` on an entry to collect their updates as well.
   Many controllers update the status of their objects on a timer, which turns every update into a log record.
   The operator needs read access to every listed kind, which the Helm chart grants for the kinds in `operator.kubernetesObjectCollection.customResources`.
@@ -633,6 +634,8 @@ Collecting the manifests of Kubernetes objects is off by default and needs two o
   Changing the setting takes effect once the collector has reloaded its configuration, which can take a minute or two; config maps created or deleted until then are collected with the previous setting.
   Disabling it does not remove data that was already sent.
 * **Secrets:** Secrets are never collected.
+* **Custom resource content:** Custom resources are not redacted beyond literal environment variable values and the known manifest-copy annotations.
+  Some kinds embed credentials, for example the Helm values in Argo CD applications (`spec.source.helm.values`) or Flux Helm releases (`spec.values`), and these leave the cluster as they are.
 * **Many namespaces:** Every collected kind, including every listed custom resource kind, opens one watch per monitored namespace.
   The more kinds and namespaces, the longer it takes after a collector start until all objects are sent: in a test with 300 monitored namespaces, about 9 minutes.
   At around 450 monitored namespaces, the collector is expected to run out of memory at its default limits.
@@ -643,6 +646,7 @@ Collecting the manifests of Kubernetes objects is off by default and needs two o
 
 * Leave `collectConfigMapData` disabled unless you know that no config map in the monitored namespaces contains credentials.
   Keep credentials in secrets, which are never collected.
+* List only custom resource kinds whose objects hold no credentials.
 * Start below roughly 10,000 objects across the monitored namespaces, and scale up gradually while watching the memory usage of the cluster-metrics-collector pod.
   Replica sets usually dominate that count: Kubernetes keeps ten old replica sets per deployment by default (`revisionHistoryLimit`), so about 500 deployments at typical pod counts already reach 10,000 objects.
 * If the collector runs out of memory, raise the requests and limits of `operator.collectors.deploymentCollectorContainerResources`.

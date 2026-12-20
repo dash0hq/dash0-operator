@@ -465,9 +465,9 @@ type KubernetesObjectCollection struct {
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Opt-out for collecting the manifests of nodes and persistent volumes. Defaults to `true`. They are only collected
-	// if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring resource has opted into
-	// Kubernetes object collection.
+	// Opt-out for collecting the manifests of nodes, persistent volumes and cluster-scoped custom resources. Defaults to
+	// `true`. They are only collected if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring
+	// resource has opted into Kubernetes object collection.
 	//
 	// +kubebuilder:validation:Optional
 	CollectClusterScopedObjects *bool `json:"collectClusterScopedObjects,omitempty"`

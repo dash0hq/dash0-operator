@@ -126,6 +126,9 @@ receivers:
   # via watch events only.
   k8s_objects/default:
     include_initial_state: true
+    # The operator's discovery cache still lists a custom resource kind after its definition was deleted; with the
+    # default error_mode (propagate), the receiver would fail to start on that kind and take the collector down.
+    error_mode: ignore
     {{- if .DeploymentCollectorLeaderElection }}
     k8s_leader_elector: k8s_leader_elector
     {{- end }}
@@ -190,6 +193,7 @@ receivers:
       - '{{ $namespace }}'
       {{- end }}
     {{- range $i, $customResource := .KubernetesObjectCollectionCustomResources }}
+    {{- if or $customResource.Namespaced $.CollectClusterScopedObjects }}
     - name: '{{ $customResource.Resource }}'
       group: '{{ $customResource.Group }}'
       mode: watch
@@ -203,6 +207,7 @@ receivers:
       - '{{ $namespace }}'
       {{- end }}
       {{- end }}
+    {{- end }}
     {{- end }}
     {{- if .CollectClusterScopedObjects }}
     - name: nodes

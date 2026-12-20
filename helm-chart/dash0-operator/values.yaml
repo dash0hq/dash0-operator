@@ -226,8 +226,8 @@ operator:
     # enabled only show up once they change.
     enabled: false
 
-    # An opt-out for collecting the manifests of cluster-scoped objects (nodes and persistent volumes). If set to
-    # false, the operator will not collect the manifests of nodes and persistent volumes. This setting is optional, it
+    # An opt-out for collecting the manifests of cluster-scoped objects (nodes, persistent volumes and cluster-scoped
+    # custom resources). If set to false, the operator will not collect them. This setting is optional, it
     # defaults to true. It does not enable Kubernetes object collection on its own, see
     # operator.kubernetesObjectCollection.enabled above.
     collectClusterScopedObjects: true
@@ -243,7 +243,9 @@ operator:
     # cluster-scoped kinds cluster-wide. None are collected by default. Each entry needs the API group and the plural
     # resource name of the kind; objects are collected when they are created or deleted, and once on every collector
     # start, unless includeUpdates is set to true. Many controllers update the status of their objects on a timer, which
-    # turns every update into a log record. Example:
+    # turns every update into a log record. Custom resources leave the cluster unredacted except for keys named value,
+    # and some kinds embed credentials, for example the Helm values in Argo CD applications or Flux Helm releases; see
+    # "Kubernetes Object Collection" in the operator documentation before listing a kind. Example:
     #
     # customResources:
     #   - group: cert-manager.io

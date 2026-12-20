@@ -644,9 +644,9 @@ rules:
   - watch
 {{- range $customResource := .Values.operator.kubernetesObjectCollection.customResources }}
 - apiGroups:
-  - {{ $customResource.group | quote }}
+  - {{ required "Each entry in operator.kubernetesObjectCollection.customResources needs a group." $customResource.group | quote }}
   resources:
-  - {{ $customResource.resource | quote }}
+  - {{ required "Each entry in operator.kubernetesObjectCollection.customResources needs a resource." $customResource.resource | quote }}
   verbs:
   - get
   - list

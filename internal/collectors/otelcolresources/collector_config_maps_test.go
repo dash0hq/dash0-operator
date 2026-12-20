@@ -6770,16 +6770,22 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				Equal([]any{"pods", "replicasets"}))
 		})
 
+		customResources := []CollectedCustomResource{
+			{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+			{Group: "cert-manager.io", Resource: "clusterissuers", IncludeUpdates: true},
+		}
+
 		It("should collect custom resources in the namespaces with Kubernetes object collection or cluster-wide", func() {
 			defaultInstance := renderK8sObjectsDefaultInstance(&oTelColConfig{
-				OperatorNamespace: OperatorNamespace,
-				NamePrefix:        namePrefix,
-				Exporters:         cmTestSingleDefaultOtlpExporter(),
-				KubernetesObjectCollectionCustomResources: []CollectedCustomResource{
-					{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
-					{Group: "cert-manager.io", Resource: "clusterissuers", IncludeUpdates: true},
-				},
+				OperatorNamespace:           OperatorNamespace,
+				NamePrefix:                  namePrefix,
+				Exporters:                   cmTestSingleDefaultOtlpExporter(),
+				CollectClusterScopedObjects: true,
+				KubernetesObjectCollectionCustomResources: customResources,
 			})
+
+			// A listed kind whose definition was deleted since the operator resolved it must not stop the collector.
+			Expect(defaultInstance["error_mode"]).To(Equal("ignore"))
 
 			certificates := k8sObjectsReceiverObject(defaultInstance, "certificates")
 			Expect(certificates).To(Equal(map[string]any{
@@ -6795,6 +6801,19 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				"group": "cert-manager.io",
 				"mode":  "watch",
 			}))
+		})
+
+		It("should not collect cluster-scoped custom resources if cluster-scoped objects are disabled", func() {
+			defaultInstance := renderK8sObjectsDefaultInstance(&oTelColConfig{
+				OperatorNamespace:           OperatorNamespace,
+				NamePrefix:                  namePrefix,
+				Exporters:                   cmTestSingleDefaultOtlpExporter(),
+				CollectClusterScopedObjects: false,
+				KubernetesObjectCollectionCustomResources: customResources,
+			})
+
+			Expect(k8sObjectsReceiverObject(defaultInstance, "certificates")).ToNot(BeNil())
+			Expect(k8sObjectsReceiverObject(defaultInstance, "clusterissuers")).To(BeNil())
 		})
 
 		k8sObjectsTransformStatements := func(collectConfigMapData bool) []any {
