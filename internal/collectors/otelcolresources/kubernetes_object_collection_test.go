@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: Copyright 2026 Dash0 Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package otelcolresources
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/go-logr/logr/funcr"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
+	"github.com/dash0hq/dash0-operator/internal/util/logd"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("The Kubernetes object collection of custom resources", func() {
+	var (
+		logged []string
+		logger logd.Logger
+		// readable lists the kinds the operator may read, keyed by group/resource.
+		readable map[schema.GroupResource]bool
+		// accessReviewError, if set, is returned for every SelfSubjectAccessReview.
+		accessReviewError error
+		manager           *OTelColResourceManager
+	)
+
+	BeforeEach(func() {
+		logged = nil
+		logger = logd.NewLogger(funcr.New(func(_ string, args string) {
+			logged = append(logged, args)
+		}, funcr.Options{}))
+		readable = map[schema.GroupResource]bool{}
+		accessReviewError = nil
+
+		restMapper := meta.NewDefaultRESTMapper(nil)
+		restMapper.Add(
+			schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"},
+			meta.RESTScopeNamespace,
+		)
+		restMapper.Add(
+			schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "ClusterIssuer"},
+			meta.RESTScopeRoot,
+		)
+		restMapper.Add(schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"}, meta.RESTScopeNamespace)
+
+		k8sClient := fake.NewClientBuilder().
+			WithScheme(clientgoscheme.Scheme).
+			WithRESTMapper(restMapper).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Create: func(
+					ctx context.Context,
+					c client.WithWatch,
+					obj client.Object,
+					opts ...client.CreateOption,
+				) error {
+					review, isReview := obj.(*authorizationv1.SelfSubjectAccessReview)
+					if !isReview {
+						return c.Create(ctx, obj, opts...)
+					}
+					if accessReviewError != nil {
+						return accessReviewError
+					}
+					attributes := review.Spec.ResourceAttributes
+					Expect(attributes.Namespace).To(BeEmpty())
+					review.Status.Allowed =
+						readable[schema.GroupResource{Group: attributes.Group, Resource: attributes.Resource}]
+					return nil
+				},
+			}).
+			Build()
+		manager = &OTelColResourceManager{Client: k8sClient}
+	})
+
+	resolve := func(customResources ...dash0v1alpha1.KubernetesObjectCollectionCustomResource) []CollectedCustomResource {
+		return manager.resolveCollectedCustomResources(context.Background(), customResources, logger)
+	}
+
+	It("should determine the scope of readable kinds and default to not collecting updates", func() {
+		readable[schema.GroupResource{Group: "cert-manager.io", Resource: "certificates"}] = true
+		readable[schema.GroupResource{Group: "cert-manager.io", Resource: "clusterissuers"}] = true
+
+		Expect(resolve(
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificates"},
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{
+				Group:          "cert-manager.io",
+				Resource:       "clusterissuers",
+				IncludeUpdates: new(true),
+			},
+		)).To(Equal([]CollectedCustomResource{
+			{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+			{Group: "cert-manager.io", Resource: "clusterissuers", IncludeUpdates: true},
+		}))
+		Expect(logged).To(BeEmpty())
+	})
+
+	DescribeTable("should skip a kind with a warning",
+		func(customResource dash0v1alpha1.KubernetesObjectCollectionCustomResource, expectedLogMessage string) {
+			readable[schema.GroupResource{Group: "apps", Resource: "deployments"}] = true
+			readable[schema.GroupResource{Group: "example.com", Resource: "widgets"}] = true
+
+			Expect(resolve(customResource)).To(BeEmpty())
+			Expect(strings.Join(logged, "\n")).To(ContainSubstring(expectedLogMessage))
+		},
+		Entry("that is collected anyway",
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "apps", Resource: "deployments"},
+			"the operator collects this kind anyway"),
+		Entry("that does not exist",
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "example.com", Resource: "widgets"},
+			"the kind does not exist in the cluster"),
+		Entry("that the operator cannot read",
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificates"},
+			"the operator cannot read this kind"),
+	)
+
+	It("should skip a kind if the operator's access cannot be checked", func() {
+		accessReviewError = errors.New("connection refused")
+
+		Expect(resolve(
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificates"},
+		)).To(BeEmpty())
+		Expect(strings.Join(logged, "\n")).To(ContainSubstring("the operator's access cannot be checked"))
+	})
+})

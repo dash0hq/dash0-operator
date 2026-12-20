@@ -148,6 +148,62 @@ receivers:
       {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
       - '{{ $namespace }}'
       {{- end }}
+    - name: services
+      mode: watch
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    - name: ingresses
+      group: networking.k8s.io
+      mode: watch
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    - name: networkpolicies
+      group: networking.k8s.io
+      mode: watch
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    - name: persistentvolumeclaims
+      mode: watch
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    - name: serviceaccounts
+      mode: watch
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    # Many tools rewrite config maps on a timer (leader election, status), which would turn every rewrite into a record.
+    - name: configmaps
+      mode: watch
+      exclude_watch_type:
+      - MODIFIED
+      namespaces:
+      {{- range $i, $namespace := .NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+    {{- range $i, $customResource := .KubernetesObjectCollectionCustomResources }}
+    - name: '{{ $customResource.Resource }}'
+      group: '{{ $customResource.Group }}'
+      mode: watch
+      {{- if not $customResource.IncludeUpdates }}
+      exclude_watch_type:
+      - MODIFIED
+      {{- end }}
+      {{- if $customResource.Namespaced }}
+      namespaces:
+      {{- range $j, $namespace := $.NamespacesWithKubernetesObjectCollection }}
+      - '{{ $namespace }}'
+      {{- end }}
+      {{- end }}
+    {{- end }}
     {{- if .CollectClusterScopedObjects }}
     - name: nodes
       mode: watch
@@ -580,6 +636,17 @@ processors:
           # this list leave the cluster unredacted, see docs/configuration.md.
           - delete_matching_keys(log.body["object"]["metadata"]["annotations"], "^(kubectl\\.kubernetes\\.io/last-applied-configuration|kapp\\.k14s\\.io/original|objectset\\.rio\\.cattle\\.io/applied|banzaicloud\\.com/last-applied)$") where log.body["object"]["metadata"]["annotations"] != nil
           - delete_key(log.body["object"]["status"], "images") where log.body["object"]["status"]["images"] != nil
+          {{- if not .CollectConfigMapData }}
+          # Config maps leave the cluster as metadata only, unless the customer opted into their data. The redaction
+          # processor only masks keys named value, it would not catch credentials in them.
+          - delete_key(log.body["object"], "data") where log.body["object"]["apiVersion"] == "v1" and log.body["object"]["kind"] == "ConfigMap"
+          - delete_key(log.body["object"], "binaryData") where log.body["object"]["apiVersion"] == "v1" and log.body["object"]["kind"] == "ConfigMap"
+          {{- end }}
+          # Dash0 cuts log bodies above 1 MiB, which leaves a manifest that no longer parses. Manifests close to that
+          # size keep their apiVersion, kind and metadata, and are marked as truncated. This runs after all other
+          # deletions, so that only what would actually be sent counts towards the size.
+          - set(log.attributes["k8s.object.truncated"], true) where Len(String(log.body)) > 1000000
+          - keep_keys(log.body["object"], ["apiVersion", "kind", "metadata"]) where log.attributes["k8s.object.truncated"] == true
 
   # Masks literal environment variable values (spec.containers[*].env[*].value) at any depth of the manifest. OTTL
   # cannot iterate arrays, the redaction processor walks maps and slices recursively. References
@@ -589,16 +656,18 @@ processors:
     blocked_key_patterns:
     - ^value$
 
-  # Samples MODIFIED manifest records at one per interval per object; the emitted record is the first of the window.
-  # The include_fields key deliberately leaves out the status fields that metrics already report (replica counts), and
-  # keeps the ones they cannot reconstruct (phase, conditions, container statuses).
+  # Samples MODIFIED pod manifest records at one per interval per object; the emitted record is the first of the window.
+  # The include_fields key deliberately leaves out the status fields that metrics already report, and keeps the ones
+  # they cannot reconstruct (phase, conditions, container statuses).
   log_dedup/k8s_objects:
     interval: 30s
     # The conditions guard is required: without it, log_dedup adds log_count and first/last_observed_timestamp
     # attributes to every record on the shared pipeline, Kubernetes events included. Restricting to MODIFIED also keeps
     # the initial-state burst out of the processor's unbounded buffer; ADDED and DELETED never dedup anyway.
+    # Only pods are deduplicated: since the emitted record is the first of the window, deduplicating the workloads
+    # would leave a finished rollout looking unfinished, and the other kinds rarely change.
     conditions:
-      - IsMap(log.body) and log.body["type"] == "MODIFIED"
+      - IsMap(log.body) and log.body["type"] == "MODIFIED" and log.body["object"]["kind"] == "Pod" and log.body["object"]["apiVersion"] == "v1"
     include_fields:
       - body.type
       - body.object.metadata.uid

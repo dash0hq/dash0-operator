@@ -1739,6 +1739,31 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].args[10]
           value: --operator-configuration-kubernetes-object-collection-collect-cluster-scoped-objects=false
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --operator-configuration-kubernetes-object-collection-collect-config-map-data=true
+
+  - it: should enable collecting config map data
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: https://ingress.dash0.com
+          token: "very-secret-dash0-auth-token"
+          apiEndpoint: https://api.dash0.com
+        kubernetesObjectCollection:
+          enabled: true
+          collectConfigMapData: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[10]
+          value: --operator-configuration-kubernetes-object-collection-collect-cluster-scoped-objects=true
+      - equal:
+          path: spec.template.spec.containers[0].args[11]
+          value: --operator-configuration-kubernetes-object-collection-collect-config-map-data=true
 
   - it: should disable pod label and annotation collection
     documentSelector:

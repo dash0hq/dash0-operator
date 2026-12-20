@@ -131,6 +131,8 @@ type oTelColConfig struct {
 	CollectNodeLabelsAndAnnotationsEnabled           bool
 	KubernetesObjectCollectionEnabled                bool
 	CollectClusterScopedObjects                      bool
+	CollectConfigMapData                             bool
+	KubernetesObjectCollectionCustomResources        []CollectedCustomResource
 	K8sAttributesDisableReplicasetInformer           bool
 	K8sAttributesDisableJobInformer                  bool
 	K8sAttributesWaitForMetadata                     bool
@@ -1888,7 +1890,7 @@ func assembleClusterRoleForDeployment(config *oTelColConfig) *rbacv1.ClusterRole
 	// - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/k8sclusterreceiver/README.md#rbac
 	// - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/k8seventsreceiver/README.md#rbac
 	// - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/k8sattributesprocessor/README.md#cluster-scoped-rbac
-	return &rbacv1.ClusterRole{
+	clusterRole := &rbacv1.ClusterRole{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "ClusterRole",
 			APIVersion: rbacApiVersion,
@@ -1972,6 +1974,37 @@ func assembleClusterRoleForDeployment(config *oTelColConfig) *rbacv1.ClusterRole
 			},
 		},
 	}
+	if config.KubernetesObjectCollectionEnabled {
+		clusterRole.Rules = append(clusterRole.Rules, kubernetesObjectCollectionRules(config)...)
+	}
+	return clusterRole
+}
+
+// kubernetesObjectCollectionRules returns the permissions the k8s_objects receiver needs beyond those of the other
+// receivers. The operator can only grant permissions it holds itself, see resolveCollectedCustomResources.
+func kubernetesObjectCollectionRules(config *oTelColConfig) []rbacv1.PolicyRule {
+	readVerbs := []string{"get", "list", "watch"}
+	rules := make([]rbacv1.PolicyRule, 0, 2+len(config.KubernetesObjectCollectionCustomResources))
+	rules = append(rules,
+		rbacv1.PolicyRule{
+			APIGroups: []string{""},
+			Resources: []string{"configmaps", "persistentvolumeclaims", "serviceaccounts"},
+			Verbs:     readVerbs,
+		},
+		rbacv1.PolicyRule{
+			APIGroups: []string{"networking.k8s.io"},
+			Resources: []string{"ingresses", "networkpolicies"},
+			Verbs:     readVerbs,
+		},
+	)
+	for _, customResource := range config.KubernetesObjectCollectionCustomResources {
+		rules = append(rules, rbacv1.PolicyRule{
+			APIGroups: []string{customResource.Group},
+			Resources: []string{customResource.Resource},
+			Verbs:     readVerbs,
+		})
+	}
+	return rules
 }
 
 func assembleClusterRoleBindingForDeployment(config *oTelColConfig) *rbacv1.ClusterRoleBinding {

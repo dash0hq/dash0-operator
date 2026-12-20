@@ -208,9 +208,10 @@ operator:
   # Settings for collecting the manifests of Kubernetes objects.
   kubernetesObjectCollection:
     # An opt-in for collecting the manifests of Kubernetes objects. If set to true, the operator will collect the
-    # manifests of pods and workloads in every namespace whose Dash0Monitoring resource has
-    # kubernetesObjectCollection.enabled=true, as well as the manifests of nodes and persistent volumes. This setting
-    # is optional, it defaults to false.
+    # manifests of pods, workloads, services, ingresses, network policies, persistent volume claims, service accounts
+    # and config maps in every namespace whose Dash0Monitoring resource has kubernetesObjectCollection.enabled=true,
+    # as well as the manifests of nodes and persistent volumes. Config maps are collected without their data, and only
+    # when they are created or deleted. Secrets are never collected. This setting is optional, it defaults to false.
     #
     # This setting has no effect if operator.dash0Export.enabled is false, as no Dash0OperatorConfiguration
     # resource will be created by the Helm chart then.
@@ -230,6 +231,32 @@ operator:
     # defaults to true. It does not enable Kubernetes object collection on its own, see
     # operator.kubernetesObjectCollection.enabled above.
     collectClusterScopedObjects: true
+
+    # An opt-in for collecting the data and binaryData of config maps. Config maps can contain credentials, which
+    # then leave the cluster unredacted; see "Kubernetes Object Collection" in the operator documentation before
+    # enabling it. Like operator.kubernetesObjectCollection.enabled, this value is only used when the Helm chart
+    # creates the Dash0OperatorConfiguration resource. This setting is optional, it defaults to false.
+    collectConfigMapData: false
+
+    # Custom resource kinds whose manifests are collected in addition to the built-in kinds: objects of namespaced
+    # kinds in every namespace whose Dash0Monitoring resource has kubernetesObjectCollection.enabled=true, objects of
+    # cluster-scoped kinds cluster-wide. None are collected by default. Each entry needs the API group and the plural
+    # resource name of the kind; objects are collected when they are created or deleted, and once on every collector
+    # start, unless includeUpdates is set to true. Many controllers update the status of their objects on a timer, which
+    # turns every update into a log record. Example:
+    #
+    # customResources:
+    #   - group: cert-manager.io
+    #     resource: certificates
+    #     includeUpdates: true
+    #   - group: argoproj.io
+    #     resource: applications
+    #
+    # This setting grants the operator read access to the listed kinds, which it needs to grant the same access to the
+    # collector. If the Dash0OperatorConfiguration resource is not managed by the Helm chart, list the kinds in its
+    # spec.kubernetesObjectCollection.customResources as well. Kinds that the operator cannot read, or whose custom
+    # resource definition is not installed, are skipped.
+    # customResources: []
 
   # An opt-out for collecting pod labels and annotations as resource attributes. If set to false, the operator will
   # not collect convert pod labels and annotations to resource attributes. This setting is optional, it defaults to

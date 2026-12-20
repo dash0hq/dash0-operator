@@ -66,10 +66,8 @@ type EventCollection struct {
 }
 
 type KubernetesObjectCollection struct {
-	// Opt-in for sending the manifests of pods, deployments, replica sets, stateful sets and daemon sets in the target
-	// namespace to Dash0 as log records. Defaults to `false`. Values of environment variables and the annotations in
-	// which deploy tools (kubectl, kapp, Rancher) store a copy of the whole manifest are removed before the manifests
-	// leave the cluster.
+	// Opt-in for sending the manifests of Kubernetes objects in the target namespace to Dash0 as log records, see the
+	// operator documentation for the kinds and the removed data. Defaults to `false`.
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`

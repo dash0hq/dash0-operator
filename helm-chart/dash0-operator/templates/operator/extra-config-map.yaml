@@ -448,6 +448,11 @@ data:
       {{- toYaml .Values.operator.transform | nindent 6 }}
     {{- end }}
 
+    {{- if .Values.operator.kubernetesObjectCollection.customResources }}
+    kubernetesObjectCollectionCustomResources:
+      {{- toYaml .Values.operator.kubernetesObjectCollection.customResources | nindent 6 }}
+    {{- end }}
+
     {{- if .Values.operator.syntheticsWorker.enabled }}
     {{- if include "dash0-operator.createOperatorConfigurationResource" . }}
     {{- if not .Values.operator.syntheticsWorker.instances }}

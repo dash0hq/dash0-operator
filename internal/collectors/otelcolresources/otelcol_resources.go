@@ -168,6 +168,11 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 			operatorConfigurationResource.Spec.KubernetesObjectCollection.CollectClusterScopedObjects,
 			true,
 		)
+	collectConfigMapData :=
+		pointers.ReadBoolPointerWithDefault(
+			operatorConfigurationResource.Spec.KubernetesObjectCollection.CollectConfigMapData,
+			false,
+		)
 	prometheusCrdSupportEnabled =
 		pointers.ReadBoolPointerWithDefault(
 			operatorConfigurationResource.Spec.PrometheusCrdSupport.Enabled,
@@ -196,6 +201,14 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		}
 	}
 	clusterName = operatorConfigurationResource.Spec.ClusterName
+	var collectedCustomResources []CollectedCustomResource
+	if kubernetesObjectCollectionEnabled {
+		collectedCustomResources = m.resolveCollectedCustomResources(
+			ctx,
+			operatorConfigurationResource.Spec.KubernetesObjectCollection.CustomResources,
+			logger,
+		)
+	}
 	kubeletStatsReceiverConfig := util.KubeletStatsReceiverConfig{Enabled: false}
 	// The kubeletstats receiver only runs in the collector daemonset, which SCE-only mode does not deploy.
 	if !m.collectorConfig.SignalControlSceOnlyMode {
@@ -237,6 +250,8 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		CollectNodeLabelsAndAnnotationsEnabled:           collectNodeLabelsAndAnnotationsEnabled,
 		KubernetesObjectCollectionEnabled:                kubernetesObjectCollectionEnabled,
 		CollectClusterScopedObjects:                      collectClusterScopedObjects,
+		CollectConfigMapData:                             collectConfigMapData,
+		KubernetesObjectCollectionCustomResources:        collectedCustomResources,
 		K8sAttributesDisableReplicasetInformer:           m.collectorConfig.K8sAttributesDisableReplicasetInformer,
 		K8sAttributesDisableJobInformer:                  m.collectorConfig.K8sAttributesDisableJobInformer,
 		K8sAttributesWaitForMetadata:                     m.collectorConfig.K8sAttributesWaitForMetadata,

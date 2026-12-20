@@ -976,6 +976,40 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(findObjectByName(desiredState, ExpectedDeploymentCollectorConfigMapName)).ToNot(BeNil())
 	})
 
+	It("should grant the deployment collector read access to the collected kinds only with object collection", func() {
+		hasRuleFor := func(clusterRole *rbacv1.ClusterRole, group string, resource string) bool {
+			for _, rule := range clusterRole.Rules {
+				if slices.Contains(rule.APIGroups, group) && slices.Contains(rule.Resources, resource) {
+					Expect(rule.Verbs).To(ConsistOf("get", "list", "watch"))
+					return true
+				}
+			}
+			return false
+		}
+		customResources := []CollectedCustomResource{{Group: "cert-manager.io", Resource: "certificates"}}
+
+		withoutObjectCollection := assembleClusterRoleForDeployment(&oTelColConfig{
+			NamePrefix: namePrefix,
+			KubernetesObjectCollectionCustomResources: customResources,
+		})
+		Expect(hasRuleFor(withoutObjectCollection, "", "configmaps")).To(BeFalse())
+		Expect(hasRuleFor(withoutObjectCollection, "networking.k8s.io", "ingresses")).To(BeFalse())
+		Expect(hasRuleFor(withoutObjectCollection, "cert-manager.io", "certificates")).To(BeFalse())
+
+		withObjectCollection := assembleClusterRoleForDeployment(&oTelColConfig{
+			NamePrefix:                                namePrefix,
+			KubernetesObjectCollectionEnabled:         true,
+			KubernetesObjectCollectionCustomResources: customResources,
+		})
+		for _, resource := range []string{"configmaps", "persistentvolumeclaims", "serviceaccounts"} {
+			Expect(hasRuleFor(withObjectCollection, "", resource)).To(BeTrue(), resource)
+		}
+		Expect(hasRuleFor(withObjectCollection, "networking.k8s.io", "ingresses")).To(BeTrue())
+		Expect(hasRuleFor(withObjectCollection, "networking.k8s.io", "networkpolicies")).To(BeTrue())
+		Expect(hasRuleFor(withObjectCollection, "cert-manager.io", "certificates")).To(BeTrue())
+		Expect(hasRuleFor(withObjectCollection, "", "secrets")).To(BeFalse())
+	})
+
 	It("should use the Signal Control collector image only for the Signal Control collector", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,

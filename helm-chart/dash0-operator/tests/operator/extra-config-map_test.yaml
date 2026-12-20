@@ -2753,6 +2753,30 @@ tests:
           path: data['extra.yaml']
           pattern: "browserChecks:\\n\\s+enabled: true"
 
+  - it: should render the custom resources for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: |-
+            .*
+            kubernetesObjectCollectionCustomResources:
+              - group: cert-manager.io
+                includeUpdates: true
+                resource: certificates
+
+  - it: should not render custom resources for Kubernetes object collection by default
+    asserts:
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: kubernetesObjectCollectionCustomResources
+
   - it: should not render the synthetics-worker instances if the synthetics-worker is disabled
     set:
       operator:

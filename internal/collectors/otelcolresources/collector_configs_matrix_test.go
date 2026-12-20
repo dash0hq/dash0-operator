@@ -47,6 +47,19 @@ type collectorConfigMatrixEntry struct {
 	targetAllocatorMtlsConfig                TargetAllocatorMtlsConfig
 }
 
+// matrixCustomResources are a namespaced and a cluster-scoped custom resource kind, one of them with updates.
+var matrixCustomResources = []CollectedCustomResource{
+	{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+	{Group: "cert-manager.io", Resource: "clusterissuers", IncludeUpdates: true},
+}
+
+func toggleMatrixCustomResources(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.KubernetesObjectCollectionCustomResources = nil
+	if enabled {
+		e.config.KubernetesObjectCollectionCustomResources = matrixCustomResources
+	}
+}
+
 // renderedCollectorConfig represents a rendered collector configuration together with the name of its matrix entry and
 // the collector type it belongs to.
 type renderedCollectorConfig struct {
@@ -108,6 +121,8 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 			CollectNamespaceLabelsAndAnnotationsEnabled:      true,
 			CollectNodeLabelsAndAnnotationsEnabled:           true,
 			CollectClusterScopedObjects:                      true,
+			CollectConfigMapData:                             true,
+			KubernetesObjectCollectionCustomResources:        matrixCustomResources,
 			K8sAttributesDisableReplicasetInformer:           true,
 			K8sAttributesDisableJobInformer:                  true,
 			K8sAttributesWaitForMetadata:                     true,
@@ -506,6 +521,16 @@ func matrixSettings() []matrixSetting {
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				e.config.CollectClusterScopedObjects = enabled
 			},
+		},
+		{
+			name: "collect-config-map-data",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.CollectConfigMapData = enabled
+			},
+		},
+		{
+			name:   "kubernetes-object-collection-custom-resources",
+			toggle: toggleMatrixCustomResources,
 		},
 		{
 			name: "prometheus-scraping",
