@@ -5,6 +5,7 @@ package otelcolresources
 
 import (
 	"context"
+	"strings"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -34,25 +35,28 @@ var builtInCollectedResources = map[schema.GroupResource]bool{
 	{Group: "networking.k8s.io", Resource: "networkpolicies"}: true,
 }
 
+// isDash0Group reports whether the group is one of the operator's own API groups. Their objects hold credentials, like
+// the ingest token in the operator configuration resource, which the collector would send unredacted.
+func isDash0Group(group string) bool {
+	return group == "dash0.com" || strings.HasSuffix(group, ".dash0.com")
+}
+
 // resolveCollectedCustomResources returns the custom resource kinds from the operator configuration resource that
 // exist in the cluster and that the operator can read, together with their scope. Every other kind is skipped with a
 // warning: the collector would not start with a kind that does not exist, and the operator cannot grant the collector
-// access to a kind it cannot read itself.
+// access to a kind it cannot read itself. Kinds are returned with the group and plural resource name the API server
+// uses, since the receiver only matches those, whereas the RESTMapper also resolves singular and mixed-case names.
 func (m *OTelColResourceManager) resolveCollectedCustomResources(
 	ctx context.Context,
 	customResources []dash0v1alpha1.KubernetesObjectCollectionCustomResource,
 	logger logd.Logger,
 ) []CollectedCustomResource {
 	var collected []CollectedCustomResource
+	seen := map[schema.GroupResource]bool{}
 	for _, customResource := range customResources {
-		groupResource := schema.GroupResource{Group: customResource.Group, Resource: customResource.Resource}
-		kindLogger := logger.WithValues("customResource", groupResource.String())
-		if builtInCollectedResources[groupResource] {
-			kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
-				"kubernetesObjectCollection.customResources, the operator collects this kind anyway.")
-			continue
-		}
-		mapping, err := m.restMappingFor(groupResource)
+		listed := schema.GroupResource{Group: customResource.Group, Resource: customResource.Resource}
+		kindLogger := logger.WithValues("customResource", listed.String())
+		mapping, err := m.restMappingFor(listed)
 		if err != nil {
 			if meta.IsNoMatchError(err) {
 				kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
@@ -63,6 +67,25 @@ func (m *OTelColResourceManager) resolveCollectedCustomResources(
 			}
 			continue
 		}
+		groupResource := mapping.Resource.GroupResource()
+		if groupResource != listed {
+			kindLogger = logger.WithValues("customResource", groupResource.String())
+		}
+		if builtInCollectedResources[groupResource] {
+			kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
+				"kubernetesObjectCollection.customResources, the operator collects this kind anyway.")
+			continue
+		}
+		if isDash0Group(groupResource.Group) {
+			kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
+				"kubernetesObjectCollection.customResources, the operator does not collect its own resources.")
+			continue
+		}
+		if seen[groupResource] {
+			kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
+				"kubernetesObjectCollection.customResources, the kind is already listed.")
+			continue
+		}
 		allowed, err := m.canReadObjects(ctx, groupResource)
 		if err != nil {
 			kindLogger.ErrorAsWarnTelemetryCollectionIssue(err, "Skipping a custom resource entry in "+
@@ -71,13 +94,15 @@ func (m *OTelColResourceManager) resolveCollectedCustomResources(
 		}
 		if !allowed {
 			kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
-				"kubernetesObjectCollection.customResources, the operator cannot read this kind. Add it to " +
-				"operator.kubernetesObjectCollection.customResources in the Helm values to grant the access.")
+				"kubernetesObjectCollection.customResources, the operator cannot read this kind. Add it with its " +
+				"plural resource name to operator.kubernetesObjectCollection.customResources in the Helm values to " +
+				"grant the access.")
 			continue
 		}
+		seen[groupResource] = true
 		collected = append(collected, CollectedCustomResource{
-			Group:          customResource.Group,
-			Resource:       customResource.Resource,
+			Group:          groupResource.Group,
+			Resource:       groupResource.Resource,
 			Namespaced:     mapping.Scope.Name() == meta.RESTScopeNameNamespace,
 			IncludeUpdates: pointers.ReadBoolPointerWithDefault(customResource.IncludeUpdates, false),
 		})

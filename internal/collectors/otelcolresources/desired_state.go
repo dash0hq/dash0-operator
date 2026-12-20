@@ -1998,6 +1998,9 @@ func kubernetesObjectCollectionRules(config *oTelColConfig) []rbacv1.PolicyRule 
 		},
 	)
 	for _, customResource := range config.KubernetesObjectCollectionCustomResources {
+		if !customResource.Namespaced && !config.CollectClusterScopedObjects {
+			continue
+		}
 		rules = append(rules, rbacv1.PolicyRule{
 			APIGroups: []string{customResource.Group},
 			Resources: []string{customResource.Resource},

@@ -128,7 +128,7 @@ Here is a list of configuration options for this resource:
   Many controllers update the status of their objects on a timer, which turns every update into a log record.
   The operator needs read access to every listed kind, which the Helm chart grants for the kinds in `operator.kubernetesObjectCollection.customResources`.
   If the operator configuration resource is created by the Helm chart, that Helm value also fills this list.
-  Kinds that the operator cannot read, or whose custom resource definition is not installed, are skipped with a warning in the operator manager's log.
+  Kinds that the operator cannot read, or whose custom resource definition is not installed, are skipped with a warning in the operator manager's log, as are the Dash0 operator's own resources, which hold credentials such as the Dash0 auth token.
   This setting is optional, no custom resources are collected by default.
 
 * <a href="#operatorconfigurationresource.spec.collectPodLabelsAndAnnotations.enabled"><span id="operatorconfigurationresource.spec.collectPodLabelsAndAnnotations.enabled">**`spec.collectPodLabelsAndAnnotations.enabled`**</span></a>: If enabled, the operator will collect all Kubernetes pod labels and annotations and convert them to resource attributes for all spans, log records and metrics.

@@ -53,6 +53,10 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 			meta.RESTScopeRoot,
 		)
 		restMapper.Add(schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"}, meta.RESTScopeNamespace)
+		restMapper.Add(
+			schema.GroupVersionKind{Group: "operator.dash0.com", Version: "v1alpha1", Kind: "Dash0OperatorConfiguration"},
+			meta.RESTScopeRoot,
+		)
 
 		k8sClient := fake.NewClientBuilder().
 			WithScheme(clientgoscheme.Scheme).
@@ -104,9 +108,33 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 		Expect(logged).To(BeEmpty())
 	})
 
+	It("should collect a kind listed with a singular or mixed-case name under its plural resource name", func() {
+		readable[schema.GroupResource{Group: "cert-manager.io", Resource: "certificates"}] = true
+
+		Expect(resolve(
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "Certificate"},
+		)).To(Equal([]CollectedCustomResource{
+			{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+		}))
+		Expect(logged).To(BeEmpty())
+	})
+
+	It("should collect a kind that is listed twice only once", func() {
+		readable[schema.GroupResource{Group: "cert-manager.io", Resource: "certificates"}] = true
+
+		Expect(resolve(
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificates"},
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificate"},
+		)).To(Equal([]CollectedCustomResource{
+			{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+		}))
+		Expect(strings.Join(logged, "\n")).To(ContainSubstring("the kind is already listed"))
+	})
+
 	DescribeTable("should skip a kind with a warning",
 		func(customResource dash0v1alpha1.KubernetesObjectCollectionCustomResource, expectedLogMessage string) {
 			readable[schema.GroupResource{Group: "apps", Resource: "deployments"}] = true
+			readable[schema.GroupResource{Group: "operator.dash0.com", Resource: "dash0operatorconfigurations"}] = true
 			readable[schema.GroupResource{Group: "example.com", Resource: "widgets"}] = true
 
 			Expect(resolve(customResource)).To(BeEmpty())
@@ -115,6 +143,12 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 		Entry("that is collected anyway",
 			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "apps", Resource: "deployments"},
 			"the operator collects this kind anyway"),
+		Entry("that belongs to the operator itself",
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{
+				Group:    "operator.dash0.com",
+				Resource: "dash0operatorconfigurations",
+			},
+			"the operator does not collect its own resources"),
 		Entry("that does not exist",
 			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "example.com", Resource: "widgets"},
 			"the kind does not exist in the cluster"),
