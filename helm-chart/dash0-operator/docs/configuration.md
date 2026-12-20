@@ -102,6 +102,7 @@ Here is a list of configuration options for this resource:
   Values of environment variables and the annotations in which well-known deploy tools (kubectl, kapp, Rancher) store a serialized copy of the whole manifest are removed from the manifests before they leave the cluster.
   Config maps are collected when they are created or deleted, not when they change, and without their `data` and `binaryData` unless [`collectConfigMapData`](#operatorconfigurationresource.spec.kubernetesObjectCollection.collectConfigMapData) is `true`.
   Secrets are never collected.
+  Changes of a pod are sent at most once every 30 seconds; changes of all other kinds are sent as they happen, so a rollout sends one record per status change of the deployment and its replica sets.
   A manifest that is larger than 1,000,000 bytes after these removals is reduced to its `apiVersion`, `kind` and `metadata`, and its log record gets the attribute `k8s.object.truncated=true`.
   Annotations of other tools that embed manifest copies are not recognized and leave the cluster unredacted.
   Manifests from the operator's own namespace are never collected.
