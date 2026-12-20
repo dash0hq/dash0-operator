@@ -6589,6 +6589,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(ReadFromMap(collectorConfig, []string{"processors", "transform/k8s_objects"})).To(BeNil())
 			Expect(ReadFromMap(collectorConfig, []string{"processors", "redaction/k8s_objects"})).To(BeNil())
 			Expect(ReadFromMap(collectorConfig, []string{"processors", "log_dedup/k8s_objects"})).To(BeNil())
+			Expect(ReadFromMap(collectorConfig, []string{"processors", "transform/k8s_objects_size_limit"})).To(BeNil())
 			pipelines := readPipelines(collectorConfig)
 			Expect(readPipelineReceivers(pipelines, "logs/k8sevents")).To(ConsistOf("k8s_events"))
 		})
@@ -6712,11 +6713,13 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				transformIndex := indexOfPipelineEntry(pipelineProcessors, "transform/k8s_objects")
 				redactionIndex := indexOfPipelineEntry(pipelineProcessors, "redaction/k8s_objects")
 				logDedupIndex := indexOfPipelineEntry(pipelineProcessors, "log_dedup/k8s_objects")
+				sizeLimitIndex := indexOfPipelineEntry(pipelineProcessors, "transform/k8s_objects_size_limit")
 				k8sAttributesIndex := indexOfPipelineEntry(pipelineProcessors, "k8s_attributes")
 				Expect(transformIndex).To(BeNumerically(">=", 0))
 				Expect(redactionIndex).To(BeNumerically(">", transformIndex))
 				Expect(logDedupIndex).To(BeNumerically(">", redactionIndex))
-				Expect(k8sAttributesIndex).To(BeNumerically(">", logDedupIndex))
+				Expect(sizeLimitIndex).To(BeNumerically(">", logDedupIndex))
+				Expect(k8sAttributesIndex).To(BeNumerically(">", sizeLimitIndex))
 				if eventCollectionEnabled {
 					Expect(pipelineReceivers).To(ContainElement("k8s_events"))
 					Expect(pipelineProcessors).To(ContainElement("transform/k8s_events"))
@@ -6816,7 +6819,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(k8sObjectsReceiverObject(defaultInstance, "clusterissuers")).To(BeNil())
 		})
 
-		k8sObjectsTransformStatements := func(collectConfigMapData bool) []any {
+		k8sObjectsStatements := func(processor string, collectConfigMapData bool) []any {
 			configMap, err := assembleDeploymentCollectorConfigMap(
 				&oTelColConfig{
 					OperatorNamespace:    OperatorNamespace,
@@ -6833,7 +6836,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			)
 			Expect(err).ToNot(HaveOccurred())
 			collectorConfig := parseConfigMapContent(configMap)
-			transformRaw := ReadFromMap(collectorConfig, []string{"processors", "transform/k8s_objects"})
+			transformRaw := ReadFromMap(collectorConfig, []string{"processors", processor})
 			Expect(transformRaw).ToNot(BeNil())
 			return transformRaw.(map[string]any)["log_statements"].([]any)[0].(map[string]any)["statements"].([]any)
 		}
@@ -6850,17 +6853,18 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		}
 
 		It("should remove the data of config maps and truncate large objects", func() {
-			statements := k8sObjectsTransformStatements(false)
-			Expect(statements).To(ContainElements(removeConfigMapData...))
-			Expect(statements).To(ContainElements(truncateLargeObjects...))
+			Expect(k8sObjectsStatements("transform/k8s_objects", false)).To(ContainElements(removeConfigMapData...))
+			Expect(k8sObjectsStatements("transform/k8s_objects_size_limit", false)).To(
+				ContainElements(truncateLargeObjects...))
 		})
 
 		It("should keep the data of config maps if the customer opted into it, and still truncate large objects", func() {
-			statements := k8sObjectsTransformStatements(true)
+			statements := k8sObjectsStatements("transform/k8s_objects", true)
 			for _, statement := range removeConfigMapData {
 				Expect(statements).ToNot(ContainElement(statement))
 			}
-			Expect(statements).To(ContainElements(truncateLargeObjects...))
+			Expect(k8sObjectsStatements("transform/k8s_objects_size_limit", true)).To(
+				ContainElements(truncateLargeObjects...))
 		})
 	})
 

@@ -647,11 +647,6 @@ processors:
           - delete_key(log.body["object"], "data") where log.body["object"]["apiVersion"] == "v1" and log.body["object"]["kind"] == "ConfigMap"
           - delete_key(log.body["object"], "binaryData") where log.body["object"]["apiVersion"] == "v1" and log.body["object"]["kind"] == "ConfigMap"
           {{- end }}
-          # Dash0 cuts log bodies above 1 MiB, which leaves a manifest that no longer parses. Manifests close to that
-          # size keep their apiVersion, kind and metadata, and are marked as truncated. This runs after all other
-          # deletions, so that only what would actually be sent counts towards the size.
-          - set(log.attributes["k8s.object.truncated"], true) where Len(String(log.body)) > 1000000
-          - keep_keys(log.body["object"], ["apiVersion", "kind", "metadata"]) where log.attributes["k8s.object.truncated"] == true
 
   # Masks literal environment variable values (spec.containers[*].env[*].value) at any depth of the manifest. OTTL
   # cannot iterate arrays, the redaction processor walks maps and slices recursively. References
@@ -682,6 +677,20 @@ processors:
       - body.object.status.phase
       - body.object.status.conditions
       - body.object.status.containerStatuses
+
+  # Dash0 cuts log bodies above 1 MiB, which leaves a manifest that no longer parses. Manifests close to that size keep
+  # their apiVersion, kind and metadata, and are marked as truncated. This runs after the deletions, the redaction and
+  # the deduplication, so that only what would actually be sent counts towards the size, and records that are dropped
+  # anyway are not serialized to measure it.
+  transform/k8s_objects_size_limit:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        conditions:
+          - IsMap(log.body) and log.body["object"] != nil
+        statements:
+          - set(log.attributes["k8s.object.truncated"], true) where Len(String(log.body)) > 1000000
+          - keep_keys(log.body["object"], ["apiVersion", "kind", "metadata"]) where log.attributes["k8s.object.truncated"] == true
   {{- end }}
 
   # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. The
@@ -975,6 +984,7 @@ service:
         - transform/k8s_objects
         - redaction/k8s_objects
         - log_dedup/k8s_objects
+        - transform/k8s_objects_size_limit
         {{- end }}
         - k8s_attributes
         - transform/cluster_and_operator_attributes
