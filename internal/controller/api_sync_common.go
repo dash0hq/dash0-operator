@@ -372,6 +372,23 @@ func (s *synchronizationResults) allSynchronizationErrors() []map[string]string 
 	return allSyncErrors
 }
 
+// hasRetryableSynchronizationError reports whether the synchronization of at least one item failed with an error that
+// is retried, see isRetryableHttpStatusCode.
+func (s *synchronizationResults) hasRetryableSynchronizationError() bool {
+	for _, resultPerApiConfig := range s.resultsPerApiConfig {
+		requestsResult := resultPerApiConfig.resourceToRequestsResult
+		if requestsResult == nil {
+			continue
+		}
+		for itemName := range requestsResult.SynchronizationErrors {
+			if isRetryableHttpStatusCode(requestsResult.SynchronizationErrorStatusCodes[itemName]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *synchronizationResults) resourceSyncStatus() dash0common.Dash0ApiResourceSynchronizationStatus {
 	var hasError, hasSuccess bool
 
@@ -414,7 +431,8 @@ func firstSynchronizationErrorAndStatusCode(result *ResourceToRequestsResult) (s
 
 // synchronizeViaApiAndUpdateStatus synchronizes the given dash0ApiResource to the Dash0 API. It either upserts or
 // deletes the corresponding Dash0 API object(s), depending on the action. For upserts it
-// then writes the synchronization result to the status of the resource.
+// then writes the synchronization result to the status of the resource. It returns the synchronization results, which
+// are empty when the resource has not been synchronized because a precondition is not met.
 //
 // The synchronization is executed for every validated API config (preconditionChecksResult.validatedApiConfigs).
 //
@@ -430,8 +448,8 @@ func synchronizeViaApiAndUpdateStatus(
 	ownedResource client.Object,
 	action apiAction,
 	logger logd.Logger,
-) {
-	synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
+) synchronizationResults {
+	return synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 		ctx,
 		apiSyncReconciler,
 		dash0ApiResource,
@@ -457,6 +475,9 @@ func synchronizeViaApiAndUpdateStatus(
 //
 // For Dash0 resource types (Dash0View etc.), pass a pointer of the corresponding type as ownedResource. For
 // third-party resource types (PersesDashboard, PrometheusRule) pass nil for ownedResource.
+//
+// It returns the synchronization results, which are empty when the resource has not been synchronized because a
+// precondition is not met.
 func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 	ctx context.Context,
 	apiSyncReconciler ApiSyncReconciler,
@@ -465,7 +486,7 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 	action apiAction,
 	originsInNamespace *existingOriginsInNamespace,
 	logger logd.Logger,
-) {
+) synchronizationResults {
 	preconditionChecksResult := validatePreconditionsAndPreprocess(
 		ctx,
 		apiSyncReconciler,
@@ -479,7 +500,7 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 		} else {
 			apiSyncFailures.delete(syncKey)
 		}
-		return
+		return synchronizationResults{}
 	}
 
 	resourceHasBeenDeleted := action == deleteAction
@@ -694,6 +715,7 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 		resourceHasBeenDeleted,
 		logger,
 	)
+	return syncResults
 }
 
 // writeOwnedResourceStatus writes a synchronization result to the status of a resource owned by the operator. The

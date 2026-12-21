@@ -18,7 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
-	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -357,32 +356,6 @@ var _ = Describe("The synchronization retry runnable", func() {
 			Expect(failingController.reconciled).To(BeEmpty())
 			Expect(workingController.reconciled).To(ConsistOf(workingController.requests))
 		})
-
-		It("lists only the owned resources that have a retryable synchronization error", func() {
-			viewReconciler := NewViewReconciler(
-				k8sClient,
-				k8sClient,
-				types.UID("test-cluster-uid"),
-				&DummyLeaderElectionAware{Leader: true},
-				recorder,
-				testApiClientPool(),
-			)
-
-			createViewWithSynchronizationError(ctx, "view-server-error", 503, "server error")
-			createViewWithSynchronizationError(ctx, "view-client-error", 400, "bad request")
-			createViewWithSynchronizationError(ctx, "view-successful", 0, "")
-			DeferCleanup(func() {
-				deleteViewIfItExists(ctx, "view-server-error")
-				deleteViewIfItExists(ctx, "view-client-error")
-				deleteViewIfItExists(ctx, "view-successful")
-			})
-
-			requests, err := viewReconciler.CreateReconcileRequestsForRetryableSyncErrors(ctx)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(requests).To(ConsistOf(reconcile.Request{
-				NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: "view-server-error"},
-			}))
-		})
 	})
 })
 
@@ -409,40 +382,6 @@ func (s *recordingOwnedIacController) Reconcile(
 ) (reconcile.Result, error) {
 	s.reconciled = append(s.reconciled, request)
 	return reconcile.Result{}, nil
-}
-
-func createViewWithSynchronizationError(ctx context.Context, name string, httpStatusCode int, syncError string) {
-	view := &dash0v1alpha1.Dash0View{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: TestNamespaceName},
-		Spec: dash0v1alpha1.Dash0ViewSpec{
-			Type:    "resources",
-			Display: dash0v1alpha1.Dash0ViewDisplay{Name: name},
-		},
-	}
-	Expect(k8sClient.Create(ctx, view)).To(Succeed())
-
-	syncStatus := dash0common.Dash0ApiResourceSynchronizationStatusSuccessful
-	if syncError != "" {
-		syncStatus = dash0common.Dash0ApiResourceSynchronizationStatusFailed
-	}
-	view.Status = dash0v1alpha1.Dash0ViewStatus{
-		SynchronizationStatus: syncStatus,
-		SynchronizedAt:        metav1.Now(),
-		SynchronizationResults: []dash0v1alpha1.Dash0ViewSynchronizationResultPerEndpointAndDataset{
-			{
-				SynchronizationStatus: syncStatus,
-				Dash0ApiEndpoint:      ApiEndpointTest,
-				SynchronizationError:  syncError,
-				HttpStatusCode:        httpStatusCode,
-			},
-		},
-	}
-	Expect(k8sClient.Status().Update(ctx, view)).To(Succeed())
-}
-
-func deleteViewIfItExists(ctx context.Context, name string) {
-	view := &dash0v1alpha1.Dash0View{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: TestNamespaceName}}
-	Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, view))).To(Succeed())
 }
 
 func startWatching(ctx context.Context, resourceReconciler ThirdPartyResourceReconciler) {

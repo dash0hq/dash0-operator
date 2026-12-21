@@ -1549,8 +1549,6 @@ func allOwnedIacResourceSynchronizationControllers(
 	datasetReconciler *controller.DatasetReconciler,
 	timeSeriesAggregationReconciler *controller.TimeSeriesAggregationReconciler,
 	generativeAiEvaluationReconciler *controller.GenerativeAiEvaluationReconciler,
-	viewReconciler *controller.ViewReconciler,
-	telemetryTransformationRuleReconciler *controller.TelemetryTransformationRuleReconciler,
 	samplingRuleReconciler *controller.SamplingRuleReconciler,
 ) []controller.OwnedIacResourceSynchronizationController {
 	controllers := []controller.OwnedIacResourceSynchronizationController{
@@ -1563,8 +1561,6 @@ func allOwnedIacResourceSynchronizationControllers(
 		teamReconciler,
 		datasetReconciler,
 		timeSeriesAggregationReconciler,
-		viewReconciler,
-		telemetryTransformationRuleReconciler,
 	}
 	if samplingRuleReconciler != nil {
 		controllers = append(controllers, samplingRuleReconciler)
@@ -1620,6 +1616,33 @@ func setupSLOReconciler(
 	}
 	leaderElectionAwareRunnable.AddLeaderElectionClient(sloReconciler)
 	return sloReconciler, nil
+}
+
+// setupApiSyncControllers registers every controller that synchronizes Kubernetes resources to the Dash0 API with the
+// manager and the leader election aware runnable. Together with the loops that add the same controllers to the API
+// clients, the namespaced API clients and the self-monitoring clients, this is the only place where they are wired.
+func setupApiSyncControllers(
+	ctx context.Context,
+	mgr ctrl.Manager,
+	apiSyncControllers []controller.ApiSyncController,
+	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
+	startupK8sClient client.Client,
+) error {
+	setup := controller.ApiSyncControllerSetup{
+		StartupK8sClient: startupK8sClient,
+		Retries: controller.SynchronizationRetrySettings{
+			Enabled:  envVars.iacPeriodicRetryEnabled,
+			MaxDelay: envVars.iacPeriodicRetryInterval,
+		},
+		Logger: setupLog,
+	}
+	for _, apiSyncController := range apiSyncControllers {
+		if err := apiSyncController.SetupApiSyncController(ctx, mgr, setup); err != nil {
+			return fmt.Errorf("unable to set up the %s reconciler: %w", apiSyncController.Kind(), err)
+		}
+		leaderElectionAwareRunnable.AddLeaderElectionClient(apiSyncController)
+	}
+	return nil
 }
 
 // setupSynchronizationRetryRunnable adds the periodic synchronization retry runnable to the manager, unless it has been
@@ -2378,19 +2401,6 @@ func startDash0Controllers(
 		return err
 	}
 
-	viewReconciler := controller.NewViewReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		mgr.GetEventRecorder("dash0-view-controller"),
-		apiClientPool,
-	)
-	if err := viewReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the view reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(viewReconciler)
-
 	notificationChannelReconciler := controller.NewNotificationChannelReconciler(
 		k8sClient,
 		mgr.GetAPIReader(),
@@ -2485,17 +2495,32 @@ func startDash0Controllers(
 	}
 	leaderElectionAwareRunnable.AddLeaderElectionClient(signalToMetricsReconciler)
 
-	telemetryTransformationRuleReconciler := controller.NewTelemetryTransformationRuleReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := telemetryTransformationRuleReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the telemetry transformation rule reconciler: %w", err)
+	apiSyncControllers := []controller.ApiSyncController{
+		controller.NewViewReconciler(
+			k8sClient,
+			mgr.GetAPIReader(),
+			clusterUid,
+			leaderElectionAwareRunnable,
+			mgr.GetEventRecorder("dash0-view-controller"),
+			apiClientPool,
+		),
+		controller.NewTelemetryTransformationRuleReconciler(
+			k8sClient,
+			mgr.GetAPIReader(),
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
 	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(telemetryTransformationRuleReconciler)
+	if err := setupApiSyncControllers(
+		ctx,
+		mgr,
+		apiSyncControllers,
+		leaderElectionAwareRunnable,
+		startupTasksK8sClient,
+	); err != nil {
+		return err
+	}
 
 	persesDashboardSynchronizationQueue =
 		controller.NewThirdPartyResourceSyncQueue("dash0-perses-dashboard-synchronization-queue")
@@ -2561,8 +2586,6 @@ func startDash0Controllers(
 			datasetReconciler,
 			timeSeriesAggregationReconciler,
 			generativeAiEvaluationReconciler,
-			viewReconciler,
-			telemetryTransformationRuleReconciler,
 			samplingRuleReconciler,
 		),
 	); err != nil {
@@ -2576,7 +2599,6 @@ func startDash0Controllers(
 	apiClients := []controller.ApiClient{
 		syntheticCheckReconciler,
 		sloReconciler,
-		viewReconciler,
 		notificationChannelReconciler,
 		spamFilterReconciler,
 		teamReconciler,
@@ -2584,12 +2606,14 @@ func startDash0Controllers(
 		timeSeriesAggregationReconciler,
 		generativeAiEvaluationReconciler,
 		signalToMetricsReconciler,
-		telemetryTransformationRuleReconciler,
 		persesDashboardCrdReconciler,
 		prometheusRuleCrdReconciler,
 	}
 	if samplingRuleReconciler != nil {
 		apiClients = append(apiClients, samplingRuleReconciler)
+	}
+	for _, apiSyncController := range apiSyncControllers {
+		apiClients = append(apiClients, apiSyncController)
 	}
 	operatorConfigurationReconciler := controller.NewOperatorConfigurationReconciler(
 		k8sClient,
@@ -2621,7 +2645,6 @@ func startDash0Controllers(
 		[]controller.NamespacedApiClient{
 			syntheticCheckReconciler,
 			sloReconciler,
-			viewReconciler,
 			notificationChannelReconciler,
 			spamFilterReconciler,
 			teamReconciler,
@@ -2629,12 +2652,14 @@ func startDash0Controllers(
 			timeSeriesAggregationReconciler,
 			generativeAiEvaluationReconciler,
 			signalToMetricsReconciler,
-			telemetryTransformationRuleReconciler,
 			persesDashboardCrdReconciler,
 			prometheusRuleCrdReconciler,
 		},
 		samplingRuleReconciler,
 	)
+	for _, apiSyncController := range apiSyncControllers {
+		namespacedApiClients = append(namespacedApiClients, apiSyncController)
+	}
 	monitoringReconciler := controller.NewMonitoringReconciler(
 		k8sClient,
 		clientset,
@@ -2702,12 +2727,10 @@ func startDash0Controllers(
 		teamReconciler,
 		datasetReconciler,
 		sloReconciler,
-		viewReconciler,
 		spamFilterReconciler,
 		timeSeriesAggregationReconciler,
 		generativeAiEvaluationReconciler,
 		signalToMetricsReconciler,
-		telemetryTransformationRuleReconciler,
 		persesDashboardCrdReconciler,
 		prometheusRuleCrdReconciler,
 		&controller.ApiSyncMetrics{},
@@ -2715,6 +2738,9 @@ func startDash0Controllers(
 	}
 	if samplingRuleReconciler != nil {
 		selfMonitoringClients = append(selfMonitoringClients, samplingRuleReconciler)
+	}
+	for _, apiSyncController := range apiSyncControllers {
+		selfMonitoringClients = append(selfMonitoringClients, apiSyncController)
 	}
 	oTelSdkStarter.WaitForOTelConfig(selfMonitoringClients)
 
