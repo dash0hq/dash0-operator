@@ -260,7 +260,18 @@ func (r *TelemetryTransformationRuleReconciler) Reconcile(
 	}
 	unstructuredResource, err := telemetryTransformationRuleToMap(resource)
 	if err != nil {
-		return reconcile.Result{}, err
+		msg := "cannot serialize the telemetry transformation rule resource"
+		logger.Error(err, msg)
+		if action != deleteAction {
+			writeOwnedResourceStatus(
+				ctx,
+				r,
+				resource,
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
+				logger,
+			)
+		}
+		return reconcile.Result{}, nil
 	}
 	synchronizeViaApiAndUpdateStatus(ctx, r, unstructuredResource, resource, action, logger)
 	return reconcile.Result{}, nil
@@ -351,20 +362,22 @@ func (r *TelemetryTransformationRuleReconciler) ApplySynchronizationResultToStat
 	synchronizedResource client.Object, generation int64, results synchronizationResults,
 ) {
 	resource := synchronizedResource.(*dash0v1alpha1.Dash0TelemetryTransformationRule)
-	results.writeCommonStatus(
+	replaceSynchronizationResults := results.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &resource.Status.SynchronizationStatus,
-			synchronizedAt:        &resource.Status.SynchronizedAt,
-			observedGeneration:    &resource.Status.ObservedGeneration,
-			validationIssues:      &resource.Status.ValidationIssues,
+			synchronizationStatus:        &resource.Status.SynchronizationStatus,
+			synchronizedAt:               &resource.Status.SynchronizedAt,
+			observedGeneration:           &resource.Status.ObservedGeneration,
+			synchronizationSkippedReason: &resource.Status.SynchronizationSkippedReason,
+			validationIssues:             &resource.Status.ValidationIssues,
 		},
 	)
 	for _, issues := range results.validationIssues {
 		resource.Status.ValidationIssues = append(resource.Status.ValidationIssues, issues...)
 	}
-	resource.Status.SynchronizationResults = make([]dash0v1alpha1.Dash0TelemetryTransformationRuleSynchronizationResultPerEndpointAndDataset,
-		0, len(results.resultsPerApiConfig))
+	ruleSyncResults :=
+		make([]dash0v1alpha1.Dash0TelemetryTransformationRuleSynchronizationResultPerEndpointAndDataset,
+			0, len(results.resultsPerApiConfig))
 	for _, result := range results.resultsPerApiConfig {
 		message, status := firstSynchronizationErrorAndStatusCode(result.resourceToRequestsResult)
 		entry := dash0v1alpha1.Dash0TelemetryTransformationRuleSynchronizationResultPerEndpointAndDataset{
@@ -379,7 +392,10 @@ func (r *TelemetryTransformationRuleReconciler) ApplySynchronizationResultToStat
 			entry.Dash0Id = result.successfullySynchronized[0].Labels.Id
 			entry.Dash0Origin = result.successfullySynchronized[0].Labels.Origin
 		}
-		resource.Status.SynchronizationResults = append(resource.Status.SynchronizationResults, entry)
+		ruleSyncResults = append(ruleSyncResults, entry)
+	}
+	if replaceSynchronizationResults || resource.Status.SynchronizationResults == nil {
+		resource.Status.SynchronizationResults = ruleSyncResults
 	}
 }
 

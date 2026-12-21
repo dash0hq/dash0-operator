@@ -309,6 +309,15 @@ type preconditionValidationResult struct {
 	// resource should be synchronized (as opposed to synchronization not being configured).
 	preconditionFailure apiSyncPreconditionFailure
 
+	// notSynchronizedReason explains why the resource will not be synchronized when synchronizeResource is false
+	// because synchronization is not configured, a precondition is not met, or the resource could not be processed.
+	notSynchronizedReason string
+
+	// apiConfigUnavailable is true when the only reason for notSynchronizedReason is that no Dash0 API config is
+	// available (yet), for example while the operator starts. A skipped synchronization for this reason does not
+	// overwrite a status that already reports a synchronization of the current generation.
+	apiConfigUnavailable bool
+
 	// syncDisabledViaLabel = false means that the resource has the label dash0.com/enable=false set; this will turn
 	// any create/update event for the object into a delete request (for most purposes it would be enough to ignore
 	// resources with that label, but when a resource has been synchronized earlier, and then the dash0.com/enable=false
@@ -337,23 +346,42 @@ type synchronizationResults struct {
 	validationIssues    map[string][]string
 	resultsPerApiConfig []synchronizationResultPerApiConfig
 	isDeletion          bool
+
+	// notSynchronizedReason is set when the resource has not been synchronized because synchronization is not
+	// configured for it, a precondition is not met or the resource could not be processed. Only used for resource types
+	// owned by the operator.
+	notSynchronizedReason string
 }
 
 // ownedResourceCommonStatus holds pointers to the status fields that all resource types owned by the operator have in
 // common.
 type ownedResourceCommonStatus struct {
-	synchronizationStatus *dash0common.Dash0ApiResourceSynchronizationStatus
-	synchronizedAt        *metav1.Time
-	observedGeneration    *int64
-	validationIssues      *[]string
+	synchronizationStatus        *dash0common.Dash0ApiResourceSynchronizationStatus
+	synchronizedAt               **metav1.Time
+	observedGeneration           *int64
+	synchronizationSkippedReason *string
+	validationIssues             *[]string
 }
 
-// writeCommonStatus sets the status fields that all resource types owned by the operator have in common.
-func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) {
+// writeCommonStatus sets the status fields that all resource types owned by the operator have in common, and reports
+// whether the synchronization results per endpoint and dataset need to be replaced. That is only the case when the
+// resource has actually been synchronized; when the synchronization has been skipped, the results and the timestamp of
+// the most recent synchronization are kept.
+func (s *synchronizationResults) writeCommonStatus(generation int64, status ownedResourceCommonStatus) bool {
 	*status.observedGeneration = generation
-	*status.synchronizationStatus = s.resourceSyncStatus()
-	*status.validationIssues = nil
-	*status.synchronizedAt = metav1.Time{Time: time.Now()}
+	switch {
+	case s.notSynchronizedReason != "":
+		*status.synchronizationStatus = dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized
+		*status.synchronizationSkippedReason = s.notSynchronizedReason
+		*status.validationIssues = nil
+		return false
+	default:
+		*status.synchronizationStatus = s.resourceSyncStatus()
+		*status.synchronizationSkippedReason = ""
+		*status.validationIssues = nil
+		*status.synchronizedAt = &metav1.Time{Time: time.Now()}
+		return true
+	}
 }
 
 func (s *synchronizationResults) totalProcessed() int {
@@ -478,6 +506,9 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 			recordApiSyncPreconditionFailure(ctx, syncKey, action, preconditionChecksResult.preconditionFailure)
 		} else {
 			apiSyncFailures.delete(syncKey)
+		}
+		if action != deleteAction {
+			writeSkippedSynchronizationResult(ctx, apiSyncReconciler, ownedResource, preconditionChecksResult, logger)
 		}
 		return
 	}
@@ -696,12 +727,49 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 	)
 }
 
+// writeSkippedSynchronizationResult writes the reason why a resource has not been synchronized to the status of the
+// resource, for resource types owned by the operator. For third-party resource types, nothing is written.
+// When the synchronization has been skipped only because no Dash0 API config is available, a status that already
+// reports a synchronization of the current generation of the resource is kept.
+func writeSkippedSynchronizationResult(
+	ctx context.Context,
+	apiSyncReconciler ApiSyncReconciler,
+	ownedResource client.Object,
+	preconditionChecksResult *preconditionValidationResult,
+	logger logd.Logger,
+) {
+	ownedResourceReconciler, ok := apiSyncReconciler.(OwnedResourceReconciler)
+	if !ok || ownedResource == nil {
+		return
+	}
+	if preconditionChecksResult.apiConfigUnavailable && statusReportsSynchronizationOfCurrentGeneration(ownedResource) {
+		logger.Debug(
+			fmt.Sprintf(
+				"No Dash0 API config is available for the %s %s/%s, keeping its status, which reports a "+
+					"synchronization of the current generation.",
+				apiSyncReconciler.KindDisplayName(),
+				ownedResource.GetNamespace(),
+				ownedResource.GetName(),
+			),
+		)
+		return
+	}
+	syncResults := synchronizationResults{notSynchronizedReason: preconditionChecksResult.notSynchronizedReason}
+	writeOwnedResourceStatus(ctx, ownedResourceReconciler, ownedResource, syncResults, logger)
+}
+
 // writeOwnedResourceStatus writes a synchronization result to the status of a resource owned by the operator. The
 // status of the same resource can be written by several reconciles at the same time. When the update fails with a
-// conflict, the resource is read again and the result is applied again on top of the current state of the resource,
-// unless a result of a newer generation of the resource has been written in the meantime, or the resource has been
-// deleted and recreated under the same name. The observed generation
-// that is written is always the generation of the resource that has been reconciled.
+// conflict, the resource is read again and
+//   - the result is dropped when the resource has been deleted and recreated under the same name in the meantime;
+//   - a result of an actual synchronization is applied again on top of the current state of the resource, unless a
+//     result of a newer generation of the resource has been written in the meantime;
+//   - a skipped synchronization (syncResults.notSynchronizedReason) is dropped when the status has been changed in the
+//     meantime by a writer that has processed the same or a newer generation of the resource, since that writer has
+//     newer information. A status that reports an older generation is overwritten.
+//
+// When only other parts of the resource have changed, the result is applied again in both cases. The observed
+// generation that is written is always the generation of the resource that has been reconciled.
 func writeOwnedResourceStatus(
 	ctx context.Context,
 	reconciler OwnedResourceReconciler,
@@ -710,6 +778,8 @@ func writeOwnedResourceStatus(
 	logger logd.Logger,
 ) {
 	reconciledGeneration := ownedResource.GetGeneration()
+	statusAsRead := statusOf(ownedResource)
+	isSkipped := syncResults.notSynchronizedReason != ""
 
 	reconciler.ApplySynchronizationResultToStatus(ownedResource, reconciledGeneration, syncResults)
 	err := reconciler.K8sClient().Status().Update(ctx, ownedResource)
@@ -720,6 +790,8 @@ func writeOwnedResourceStatus(
 				reconciler,
 				ownedResource,
 				reconciledGeneration,
+				statusAsRead,
+				isSkipped,
 				syncResults,
 				logger,
 			)
@@ -746,6 +818,8 @@ func applySynchronizationResultToCurrentState(
 	reconciler OwnedResourceReconciler,
 	ownedResource client.Object,
 	reconciledGeneration int64,
+	statusAsRead map[string]any,
+	isSkipped bool,
 	syncResults synchronizationResults,
 	logger logd.Logger,
 ) error {
@@ -772,20 +846,37 @@ func applySynchronizationResultToCurrentState(
 		)
 		return nil
 	}
-	observedGeneration, found, _ := unstructured.NestedInt64(statusOf(currentResource), "observedGeneration")
-	if found && observedGeneration > reconciledGeneration {
-		logger.Debug(
-			fmt.Sprintf(
-				"The status of the %s %s/%s already reports generation %d, dropping the synchronization result of "+
-					"generation %d.",
-				reconciler.KindDisplayName(),
-				ownedResource.GetNamespace(),
-				ownedResource.GetName(),
-				observedGeneration,
-				reconciledGeneration,
-			),
-		)
-		return nil
+	currentStatus := statusOf(currentResource)
+	if !reflect.DeepEqual(currentStatus, statusAsRead) {
+		observedGeneration, found, _ := unstructured.NestedInt64(currentStatus, "observedGeneration")
+		if isSkipped && found && observedGeneration >= reconciledGeneration {
+			logger.Debug(
+				fmt.Sprintf(
+					"The status of the %s %s/%s has been changed concurrently and reports generation %d, dropping "+
+						"the result of the skipped synchronization of generation %d.",
+					reconciler.KindDisplayName(),
+					ownedResource.GetNamespace(),
+					ownedResource.GetName(),
+					observedGeneration,
+					reconciledGeneration,
+				),
+			)
+			return nil
+		}
+		if !isSkipped && found && observedGeneration > reconciledGeneration {
+			logger.Debug(
+				fmt.Sprintf(
+					"The status of the %s %s/%s already reports generation %d, dropping the synchronization result of "+
+						"generation %d.",
+					reconciler.KindDisplayName(),
+					ownedResource.GetNamespace(),
+					ownedResource.GetName(),
+					observedGeneration,
+					reconciledGeneration,
+				),
+			)
+			return nil
+		}
 	}
 	reconciler.ApplySynchronizationResultToStatus(currentResource, reconciledGeneration, syncResults)
 	return reconciler.K8sClient().Status().Update(ctx, currentResource)
@@ -800,6 +891,22 @@ func statusOf(resource client.Object) map[string]any {
 	}
 	status, _, _ := unstructured.NestedMap(unstructuredResource, "status")
 	return status
+}
+
+// statusReportsSynchronizationOfCurrentGeneration reports whether the status of an owned resource reports a
+// synchronization attempt (successful, partially successful or failed) of the current generation of the resource.
+func statusReportsSynchronizationOfCurrentGeneration(ownedResource client.Object) bool {
+	status := statusOf(ownedResource)
+	observedGeneration, found, err := unstructured.NestedInt64(status, "observedGeneration")
+	if err != nil || !found || observedGeneration != ownedResource.GetGeneration() {
+		return false
+	}
+	synchronizationStatus, found, err := unstructured.NestedString(status, "synchronizationStatus")
+	if err != nil || !found {
+		return false
+	}
+	return synchronizationStatus != "" &&
+		synchronizationStatus != string(dash0common.Dash0ApiResourceSynchronizationStatusNotSynchronized)
 }
 
 // validatePreconditionsAndPreprocess checks whether a resource can be synchronized to the Dash0 API and applies common
@@ -857,6 +964,11 @@ func validatePreconditionsAndPreprocess(
 		return &preconditionValidationResult{
 			synchronizeResource: false,
 			preconditionFailure: apiSyncPreconditionFailureMonitoringResourceLookup,
+			notSynchronizedReason: fmt.Sprintf(
+				"An error occurred when looking up the Dash0 monitoring resource in namespace %s: %v",
+				namespace,
+				err,
+			),
 		}
 	}
 	if monitoringRes == nil {
@@ -870,6 +982,10 @@ func validatePreconditionsAndPreprocess(
 		)
 		return &preconditionValidationResult{
 			synchronizeResource: false,
+			notSynchronizedReason: fmt.Sprintf(
+				"There is no Dash0 monitoring resource in namespace %s.",
+				namespace,
+			),
 		}
 	}
 	monitoringResource := monitoringRes.(*dash0v1beta1.Dash0Monitoring)
@@ -914,11 +1030,24 @@ func validatePreconditionsAndPreprocess(
 		// export but no Dash0 API connection, i.e. synchronization is not configured for this namespace.
 		var preconditionFailure apiSyncPreconditionFailure
 		var logAttributes []any
+		notSynchronizedReason := fmt.Sprintf(
+			"The Dash0 monitoring resource in namespace %s has a Dash0 export without a Dash0 API endpoint, "+
+				"synchronization to the Dash0 API is not configured for this namespace.",
+			namespace,
+		)
+		apiConfigUnavailable := false
 		if monitoringResource.HasDash0ApiAccessConfigured() {
+			apiConfigUnavailable = true
 			preconditionFailure = apiSyncPreconditionFailureApiConfigUnavailable
 			logAttributes = apiSyncPreconditionFailureLogAttributes(
 				newApiSyncResourceKey(apiSyncReconciler, namespace, name),
 				preconditionFailure,
+			)
+			notSynchronizedReason = fmt.Sprintf(
+				"The Dash0 API config of the Dash0 monitoring resource in namespace %s is not available (yet). "+
+					"Either the monitoring resource has not been reconciled so far, or its Dash0 auth token cannot "+
+					"be resolved.",
+				namespace,
 			)
 		}
 		logger.Warn(
@@ -931,8 +1060,10 @@ func validatePreconditionsAndPreprocess(
 			logAttributes...,
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
-			preconditionFailure: preconditionFailure,
+			synchronizeResource:   false,
+			preconditionFailure:   preconditionFailure,
+			notSynchronizedReason: notSynchronizedReason,
+			apiConfigUnavailable:  apiConfigUnavailable,
 		}
 	}
 
@@ -988,6 +1119,12 @@ func validatePreconditionsAndPreprocess(
 		)
 		return &preconditionValidationResult{
 			synchronizeResource: false,
+			notSynchronizedReason: fmt.Sprintf(
+				"No valid Dash0 API config is available, neither in the Dash0 monitoring resource in namespace %s "+
+					"nor in the Dash0 operator configuration resource.",
+				namespace,
+			),
+			apiConfigUnavailable: true,
 		}
 	}
 
@@ -1003,7 +1140,8 @@ func validatePreconditionsAndPreprocess(
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
+			synchronizeResource:   false,
+			notSynchronizedReason: "The resource object is absent or empty.",
 		}
 	}
 
@@ -1022,7 +1160,8 @@ func validatePreconditionsAndPreprocess(
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
+			synchronizeResource:   false,
+			notSynchronizedReason: "The resource has no spec.",
 		}
 	}
 
@@ -1062,7 +1201,9 @@ func validatePreconditionsForClusterScopedResource(
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
+			synchronizeResource:   false,
+			notSynchronizedReason: "No valid Dash0 API config is available in the Dash0 operator configuration resource.",
+			apiConfigUnavailable:  true,
 		}
 	}
 
@@ -1086,7 +1227,8 @@ func validatePreconditionsForClusterScopedResource(
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
+			synchronizeResource:   false,
+			notSynchronizedReason: "The resource object is absent or empty.",
 		}
 	}
 
@@ -1103,7 +1245,8 @@ func validatePreconditionsForClusterScopedResource(
 			),
 		)
 		return &preconditionValidationResult{
-			synchronizeResource: false,
+			synchronizeResource:   false,
+			notSynchronizedReason: "The resource has no spec.",
 		}
 	}
 

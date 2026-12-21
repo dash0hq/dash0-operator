@@ -345,7 +345,7 @@ func (r *NotificationChannelReconciler) Reconcile(
 				ctx,
 				r,
 				notificationChannelResource,
-				synchronizationResults{},
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
 				logger,
 			)
 		}
@@ -537,13 +537,14 @@ func (r *NotificationChannelReconciler) ApplySynchronizationResultToStatus(
 ) {
 	notificationChannel := synchronizedResource.(*dash0v1beta1.Dash0NotificationChannel)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &notificationChannel.Status.SynchronizationStatus,
-			synchronizedAt:        &notificationChannel.Status.SynchronizedAt,
-			observedGeneration:    &notificationChannel.Status.ObservedGeneration,
-			validationIssues:      &notificationChannel.Status.ValidationIssues,
+			synchronizationStatus:        &notificationChannel.Status.SynchronizationStatus,
+			synchronizedAt:               &notificationChannel.Status.SynchronizedAt,
+			observedGeneration:           &notificationChannel.Status.ObservedGeneration,
+			synchronizationSkippedReason: &notificationChannel.Status.SynchronizationSkippedReason,
+			validationIssues:             &notificationChannel.Status.ValidationIssues,
 		},
 	)
 
@@ -579,7 +580,9 @@ func (r *NotificationChannelReconciler) ApplySynchronizationResultToStatus(
 		}
 		ncSyncResults = append(ncSyncResults, syncResultPerEndpoint)
 	}
-	notificationChannel.Status.SynchronizationResults = ncSyncResults
+	if replaceSynchronizationResults || notificationChannel.Status.SynchronizationResults == nil {
+		notificationChannel.Status.SynchronizationResults = ncSyncResults
+	}
 }
 
 func (r *NotificationChannelReconciler) CreateReconcileRequestsForRetryableSyncErrors(

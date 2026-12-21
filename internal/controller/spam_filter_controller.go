@@ -322,7 +322,13 @@ func (r *SpamFilterReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		msg := "cannot serialize the spam filter resource"
 		logger.Error(err, msg)
 		if action != deleteAction {
-			writeOwnedResourceStatus(ctx, r, spamFilterResource, synchronizationResults{}, logger)
+			writeOwnedResourceStatus(
+				ctx,
+				r,
+				spamFilterResource,
+				synchronizationResults{notSynchronizedReason: fmt.Sprintf("%s: %v", msg, err)},
+				logger,
+			)
 		}
 		return reconcile.Result{}, nil
 	}
@@ -447,13 +453,14 @@ func (r *SpamFilterReconciler) ApplySynchronizationResultToStatus(
 ) {
 	spamFilter := synchronizedResource.(*dash0v1alpha1.Dash0SpamFilter)
 
-	syncResults.writeCommonStatus(
+	replaceSynchronizationResults := syncResults.writeCommonStatus(
 		generation,
 		ownedResourceCommonStatus{
-			synchronizationStatus: &spamFilter.Status.SynchronizationStatus,
-			synchronizedAt:        &spamFilter.Status.SynchronizedAt,
-			observedGeneration:    &spamFilter.Status.ObservedGeneration,
-			validationIssues:      &spamFilter.Status.ValidationIssues,
+			synchronizationStatus:        &spamFilter.Status.SynchronizationStatus,
+			synchronizedAt:               &spamFilter.Status.SynchronizedAt,
+			observedGeneration:           &spamFilter.Status.ObservedGeneration,
+			synchronizationSkippedReason: &spamFilter.Status.SynchronizationSkippedReason,
+			validationIssues:             &spamFilter.Status.ValidationIssues,
 		},
 	)
 
@@ -487,7 +494,9 @@ func (r *SpamFilterReconciler) ApplySynchronizationResultToStatus(
 		}
 		spamFilterSyncResults = append(spamFilterSyncResults, syncResultPerEndpointAndDataset)
 	}
-	spamFilter.Status.SynchronizationResults = spamFilterSyncResults
+	if replaceSynchronizationResults || spamFilter.Status.SynchronizationResults == nil {
+		spamFilter.Status.SynchronizationResults = spamFilterSyncResults
+	}
 }
 
 func (r *SpamFilterReconciler) CreateReconcileRequestsForRetryableSyncErrors(
