@@ -5,8 +5,11 @@ package workloads
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -93,6 +96,41 @@ func clusterInstrumentationConfigWithDisabledRuntimes(
 		true,
 		true,
 	)
+}
+
+// instrumentedPodMeta returns pod metadata of a workload that an operator version without env var modification tracking
+// has instrumented, that is, the current values of env vars without an entry might have been set by the
+// operator.
+func instrumentedPodMeta() *metav1.ObjectMeta {
+	return &metav1.ObjectMeta{Labels: map[string]string{util.InstrumentedLabelKey: "true"}}
+}
+
+func legacyModifiedEnvVars() modifiedEnvVars {
+	modified, err := readModifiedEnvVars(instrumentedPodMeta())
+	Expect(err).ToNot(HaveOccurred())
+	return modified
+}
+
+func withOverrides[V any](base map[string]V, overrides map[string]V) map[string]V {
+	result := maps.Clone(base)
+	maps.Copy(result, overrides)
+	return result
+}
+
+func ownedBy(original *string, applied string) *modifiedEnvVarEntry {
+	return &modifiedEnvVarEntry{Original: original, Applied: applied}
+}
+
+// modifiedEnvVarEntryOf returns the entry of the dash0.com/modified-env-vars annotation for the given container and
+// environment variable, nil if there is none.
+func modifiedEnvVarEntryOf(podMeta *metav1.ObjectMeta, containerName string, envVarName string) *modifiedEnvVarEntry {
+	modified, err := readModifiedEnvVars(podMeta)
+	Expect(err).ToNot(HaveOccurred())
+	entry, ok := modified.entries[containerName][envVarName]
+	if !ok {
+		return nil
+	}
+	return &entry
 }
 
 var _ = Describe("Dash0 Workload Modification", func() {
@@ -970,7 +1008,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					Expect(volume.Image.Reference).To(Equal(InitContainerImageTest))
 					Expect(podSpec.InitContainers).To(BeEmpty())
 					Expect(mounts[0].SubPath).To(Equal(imageVolumeSubPath))
-					Expect(podMeta.Annotations).To(BeEmpty())
+					Expect(podMeta.Annotations).ToNot(HaveKey(safeToEviceLocalVolumesAnnotationName))
 				} else {
 					Expect(volume.EmptyDir).NotTo(BeNil())
 					Expect(volume.Image).To(BeNil())
@@ -1636,6 +1674,16 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					envVarLdPreloadName: {Value: "one.so:two.so"},
 				},
 			}),
+			Entry("should remove the OpenTelemetry injector prepended with a space to a colon-separated LD_PRELOAD", envVarModificationTest{
+				envVars: []corev1.EnvVar{
+					{Name: "OTHER", Value: "value"},
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue + " one.so:two.so"},
+				},
+				expectations: map[string]*EnvVarExpectation{
+					"OTHER":             {Value: "value"},
+					envVarLdPreloadName: {Value: "one.so:two.so"},
+				},
+			}),
 			Entry("should remove LD_PRELOAD if the legacy Dash0 injector is the only library", envVarModificationTest{
 				envVars: []corev1.EnvVar{
 					{Name: "OTHER", Value: "value"},
@@ -1938,9 +1986,12 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					clusterInstrumentationConfig = clusterInstrumentationConfigWithInitContainer
 				}
 
-				preInstrumentationCheckResult := otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer([]corev1.Container{
-					*container,
-				}, clusterInstrumentationConfig)
+				podMeta := instrumentedPodMeta()
+				preInstrumentationCheckResult := otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					clusterInstrumentationConfig,
+				)
 				Expect(preInstrumentationCheckResult).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
 
 				capturingLogger, capturingLogSink := NewCapturingLogger()
@@ -1954,7 +2005,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				instrumentationIssues := modifier.addEnvironmentVariables(
 					container,
 					&metav1.ObjectMeta{},
-					&metav1.ObjectMeta{},
+					podMeta,
 				)
 
 				envVars := container.Env
@@ -2188,7 +2239,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testActor,
 					logger,
 				)
-				modifier.removeEnvironmentVariables(container, &metav1.ObjectMeta{})
+				modifier.removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
@@ -2270,14 +2321,25 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					envVarOtelExporterOtlpProtocolName: {Value: common.ProtocolGrpc},
 				},
 			}),
-			Entry("should leave OTEL_EXPORTER_OTLP_* in place when only endpoint is set", otelExporterEnvVarsTest{
+			Entry("should remove OTEL_EXPORTER_OTLP_ENDPOINT when only the endpoint is set to a value the operator would set", otelExporterEnvVarsTest{
 				existingEnvVars: []corev1.EnvVar{
 					{
 						Name:  envVarOtelExporterOtlpEndpointName,
 						Value: OTelCollectorNodeLocalBaseUrlTest,
 					}},
 				expectedEnvVars: map[string]*EnvVarExpectation{
-					envVarOtelExporterOtlpEndpointName: {Value: OTelCollectorNodeLocalBaseUrlTest},
+					envVarOtelExporterOtlpEndpointName: nil,
+					envVarOtelExporterOtlpProtocolName: nil,
+				},
+			}),
+			Entry("should leave OTEL_EXPORTER_OTLP_* in place when only endpoint is set to a value the operator would not set", otelExporterEnvVarsTest{
+				existingEnvVars: []corev1.EnvVar{
+					{
+						Name:  envVarOtelExporterOtlpEndpointName,
+						Value: "http://some-endpoint.tld",
+					}},
+				expectedEnvVars: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: {Value: "http://some-endpoint.tld"},
 					envVarOtelExporterOtlpProtocolName: nil,
 				},
 			}),
@@ -2311,7 +2373,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				nsConfig := DefaultNamespaceInstrumentationConfig
 				nsConfig.LogCollectionEnabled = testConfig.logCollectionEnabled
 				modifier := NewResourceModifier(clusterInstrumentationConfigWithInitContainer, nsConfig, testActor, logger)
-				modifier.addOtelLogsExporterEnvVar(container)
+				modifier.addOrUpdateOtelLogsExporterEnvVar(container, legacyModifiedEnvVars())
 
 				VerifyEnvVarsFromMap(
 					map[string]*EnvVarExpectation{envVarOtelLogsExporterName: testConfig.expectedEnvVar},
@@ -2374,7 +2436,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				nsConfig := DefaultNamespaceInstrumentationConfig
 				nsConfig.PreviousLogCollectionEnabled = testConfig.previousLogCollectionEnabled
 				modifier := NewResourceModifier(clusterInstrumentationConfigWithInitContainer, nsConfig, testActor, logger)
-				modifier.removeOtelLogsExporterEnvVar(container)
+				modifier.removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				VerifyEnvVarsFromMap(
 					map[string]*EnvVarExpectation{envVarOtelLogsExporterName: testConfig.expectedEnvVar},
@@ -2406,6 +2468,44 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				expectedEnvVar: &EnvVarExpectation{Value: "none"},
 			}),
 		)
+
+		It("should restore the user's OTEL_LOGS_EXPORTER when log collection is disabled", func() {
+			container := &corev1.Container{
+				Name: "app",
+				Env:  []corev1.EnvVar{{Name: envVarOtelLogsExporterName, Value: ""}},
+			}
+			podMeta := &metav1.ObjectMeta{}
+			namespaceInstrumentationConfig := DefaultNamespaceInstrumentationConfig
+			NewResourceModifier(
+				clusterInstrumentationConfigWithInitContainer,
+				namespaceInstrumentationConfig,
+				testActor,
+				logger,
+			).addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+			VerifyEnvVar(EnvVarExpectation{Value: envVarOtelLogsExporterNoneValue}, container.Env,
+				envVarOtelLogsExporterName, container.Name)
+			Expect(modifiedEnvVarEntryOf(podMeta, container.Name, envVarOtelLogsExporterName)).
+				To(Equal(ownedBy(new(""), envVarOtelLogsExporterNoneValue)))
+
+			namespaceInstrumentationConfig.LogCollectionEnabled = false
+			Expect(otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(
+				podMeta,
+				[]corev1.Container{*container},
+				namespaceInstrumentationConfig,
+			)).To(BeTrue())
+			NewResourceModifier(
+				clusterInstrumentationConfigWithInitContainer,
+				namespaceInstrumentationConfig,
+				testActor,
+				logger,
+			).addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+			Expect(FindEnvVarByName(container.Env, envVarOtelLogsExporterName)).
+				To(Equal(&corev1.EnvVar{Name: envVarOtelLogsExporterName}))
+			Expect(modifiedEnvVarEntryOf(podMeta, container.Name, envVarOtelLogsExporterName)).
+				To(Equal(ownedBy(new(""), "")))
+		})
 
 		type objectMetaResourceAttributesTest struct {
 			workloadLabels                  map[string]string
@@ -2882,12 +2982,15 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					container.Env = testConfig.existingEnvVars
 				}
 
-				// addEnvironmentVariables/addOTelPropagatorsEnvVar and
+				// addEnvironmentVariables/addOrUpdateOTelPropagatorsEnvVar and
 				// otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer are called at different points in time, but
 				// they deliberately share the exact same logic. We opportunistically test both methods here.
-				preInstrumentationCheckResult := otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer([]corev1.Container{
-					*container,
-				}, testConfig.namespaceInstrumentationConfig)
+				podMeta := instrumentedPodMeta()
+				preInstrumentationCheckResult := otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta,
+					[]corev1.Container{*container},
+					testConfig.namespaceInstrumentationConfig,
+				)
 				Expect(preInstrumentationCheckResult).To(Equal(testConfig.expectedPreInstrumentationCheckResult))
 
 				NewResourceModifier(
@@ -2898,7 +3001,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				).addEnvironmentVariables(
 					container,
 					&metav1.ObjectMeta{},
-					&metav1.ObjectMeta{},
+					podMeta,
 				)
 
 				envVars := container.Env
@@ -3079,7 +3182,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 					testConfig.namespaceInstrumentationConfig,
 					testActor,
 					logger,
-				).removeEnvironmentVariables(container, &metav1.ObjectMeta{})
+				).removeEnvironmentVariables(container, instrumentedPodMeta())
 
 				envVars := container.Env
 				VerifyEnvVarsFromMap(testConfig.expectedEnvVars, envVars)
@@ -3738,12 +3841,15 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			return podMeta
 		}
 
-		verifyModifiedEnvVarsAnnotation := func(podMeta *metav1.ObjectMeta, expectedAnnotation string) {
-			if expectedAnnotation == "" {
-				Expect(podMeta.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
-			} else {
-				Expect(podMeta.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
-			}
+		verifyAutoInstrumentationDisabledEntry := func(
+			podMeta *metav1.ObjectMeta,
+			expectedEntry *modifiedEnvVarEntry,
+		) {
+			Expect(modifiedEnvVarEntryOf(
+				podMeta,
+				autoInstrumentationDisabledTestContainerName,
+				envVarOtelInjectorAutoInstrumentationDisabledName,
+			)).To(Equal(expectedEntry))
 		}
 
 		verifyAutoInstrumentationDisabledEnvVar := func(envVars []corev1.EnvVar, expectedValue *string) {
@@ -3763,7 +3869,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			disabledRuntimes                      []util.AutoInstrumentationRuntime
 			expectedPreInstrumentationCheckResult bool
 			expectedValue                         *string
-			expectedAnnotation                    string
+			expectedEntry                         *modifiedEnvVarEntry
 		}
 
 		DescribeTable("should add the runtimes disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED",
@@ -3796,7 +3902,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				Expect(instrumentationIssues).To(BeEmpty())
 
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyModifiedEnvVarsAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledEntry(podMeta, testConfig.expectedEntry)
 
 				By("instrumenting the container again")
 				Expect(otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
@@ -3806,7 +3912,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				)).To(BeFalse())
 				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyModifiedEnvVarsAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledEntry(podMeta, testConfig.expectedEntry)
 			},
 			Entry("should not set the env var if no runtime is disabled", autoInstrumentationDisabledTest{
 				expectedPreInstrumentationCheckResult: false,
@@ -3815,12 +3921,13 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				existingValue:                         new("nodejs"),
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs"),
 			}),
 			Entry("should set the env var if a runtime is disabled", autoInstrumentationDisabledTest{
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "jvm"),
+				expectedEntry:                         ownedBy(nil, "jvm"),
 			}),
 			Entry("should list all disabled runtimes in alphabetical order", autoInstrumentationDisabledTest{
 				disabledRuntimes: []util.AutoInstrumentationRuntime{
@@ -3830,7 +3937,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("dotnet,jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "dotnet,jvm,nodejs"),
+				expectedEntry:                         ownedBy(nil, "dotnet,jvm,nodejs"),
 			}),
 			Entry("should merge the disabled runtimes with the user's value", autoInstrumentationDisabledTest{
 				existingValue: new("nodejs"),
@@ -3840,33 +3947,35 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs,python,ruby"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "nodejs,python,ruby"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs,python,ruby"),
 			}),
 			Entry("should normalize whitespace and empty items when merging", autoInstrumentationDisabledTest{
 				existingValue:                         new(" nodejs , ,"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new(" nodejs , ,"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new(" nodejs , ,"), "jvm,nodejs"),
 			}),
 			Entry("should merge with an empty user value", autoInstrumentationDisabledTest{
 				existingValue:                         new(""),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new(""), "jvm"),
+				expectedEntry:                         ownedBy(new(""), "jvm"),
 			}),
 			Entry("should leave the user's value alone if it already lists the disabled runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs,jvm"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("nodejs,jvm"),
+				expectedEntry:                         ownedBy(new("nodejs,jvm"), "nodejs,jvm"),
 			}),
 			Entry("should leave the user's value alone if it disables all runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("*"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("*"),
+				expectedEntry:                         ownedBy(new("*"), "*"),
 			}),
 			Entry("should do nothing if the operator has already merged the disabled runtimes", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
@@ -3874,7 +3983,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
 			Entry("should merge the user's value with the new list when the disabled runtimes change", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
@@ -3882,13 +3991,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimePython},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs,python"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "nodejs,python"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs,python"),
 			}),
 			Entry("should restore the user's value when no runtime is disabled anymore", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm,nodejs"),
 				existingAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "nodejs"),
 			}),
 			Entry("should remove the env var when no runtime is disabled anymore and the user had not set it", autoInstrumentationDisabledTest{
 				existingValue:                         new("jvm"),
@@ -3900,6 +4010,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				existingAnnotation:                    modifiedEnvVarsAnnotation(new(""), "jvm"),
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new(""),
+				expectedEntry:                         ownedBy(new(""), ""),
 			}),
 			Entry("should treat a value that differs from the applied value as the user's new value", autoInstrumentationDisabledTest{
 				existingValue:                         new("python"),
@@ -3907,14 +4018,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,python"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("python"), "jvm,python"),
+				expectedEntry:                         ownedBy(new("python"), "jvm,python"),
 			}),
 			Entry("should set the env var again if the user has removed it", autoInstrumentationDisabledTest{
 				existingAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "jvm"),
+				expectedEntry:                         ownedBy(nil, "jvm"),
 			}),
 			Entry("should ignore an annotation that cannot be parsed", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs"),
@@ -3922,15 +4033,15 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
-			Entry("should handle an annotation with the value null", autoInstrumentationDisabledTest{
+			Entry("should treat a null annotation as empty", autoInstrumentationDisabledTest{
 				existingValue:                         new("nodejs"),
 				existingAnnotation:                    "null",
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 			}),
 		)
 
@@ -3971,7 +4082,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			envVar := FindEnvVarByName(container.Env, envVarOtelInjectorAutoInstrumentationDisabledName)
 			Expect(envVar.Value).To(BeEmpty())
 			Expect(envVar.ValueFrom).To(Equal(valueFrom))
-			verifyModifiedEnvVarsAnnotation(podMeta, "")
+			verifyAutoInstrumentationDisabledEntry(podMeta, nil)
 		})
 
 		type autoInstrumentationDisabledWithEnvFromTest struct {
@@ -3980,7 +4091,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			disabledRuntimes                      []util.AutoInstrumentationRuntime
 			expectedPreInstrumentationCheckResult bool
 			expectedValue                         *string
-			expectedAnnotation                    string
+			expectedEntry                         *modifiedEnvVarEntry
 			expectedValueAfterRevert              *string
 		}
 
@@ -4022,7 +4133,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				Expect(instrumentationIssues).To(BeEmpty())
 
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyModifiedEnvVarsAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledEntry(podMeta, testConfig.expectedEntry)
 				Expect(container.EnvFrom).To(Equal(envFrom))
 
 				By("instrumenting the container again")
@@ -4033,19 +4144,19 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				)).To(BeFalse())
 				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyModifiedEnvVarsAnnotation(podMeta, testConfig.expectedAnnotation)
+				verifyAutoInstrumentationDisabledEntry(podMeta, testConfig.expectedEntry)
 
 				By("uninstrumenting the container")
 				modifier.removeEnvironmentVariables(container, podMeta)
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValueAfterRevert)
-				verifyModifiedEnvVarsAnnotation(podMeta, "")
+				verifyAutoInstrumentationDisabledEntry(podMeta, nil)
 				Expect(container.EnvFrom).To(Equal(envFrom))
 			},
 			Entry("should reference the value from envFrom if the env var is not set", autoInstrumentationDisabledWithEnvFromTest{
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
+				expectedEntry:                         ownedBy(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
 			}),
 			Entry("should reference the value from envFrom together with all disabled runtimes", autoInstrumentationDisabledWithEnvFromTest{
 				disabledRuntimes: []util.AutoInstrumentationRuntime{
@@ -4054,7 +4165,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),dotnet,nodejs"),
-				expectedAnnotation: modifiedEnvVarsAnnotation(
+				expectedEntry: ownedBy(
 					nil,
 					"$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),dotnet,nodejs",
 				),
@@ -4067,7 +4178,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("jvm,nodejs"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(new("nodejs"), "jvm,nodejs"),
+				expectedEntry:                         ownedBy(new("nodejs"), "jvm,nodejs"),
 				expectedValueAfterRevert:              new("nodejs"),
 			}),
 			Entry("should do nothing if the operator has already merged the disabled runtimes", autoInstrumentationDisabledWithEnvFromTest{
@@ -4076,7 +4187,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeJvm},
 				expectedPreInstrumentationCheckResult: false,
 				expectedValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
+				expectedEntry:                         ownedBy(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
 			}),
 			Entry("should keep the reference when the disabled runtimes change", autoInstrumentationDisabledWithEnvFromTest{
 				existingValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
@@ -4084,7 +4195,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				disabledRuntimes:                      []util.AutoInstrumentationRuntime{util.AutoInstrumentationRuntimeDotnet},
 				expectedPreInstrumentationCheckResult: true,
 				expectedValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),dotnet"),
-				expectedAnnotation:                    modifiedEnvVarsAnnotation(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),dotnet"),
+				expectedEntry:                         ownedBy(nil, "$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),dotnet"),
 			}),
 			Entry("should remove the env var when no runtime is disabled anymore", autoInstrumentationDisabledWithEnvFromTest{
 				existingValue:                         new("$(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED),jvm"),
@@ -4116,7 +4227,7 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				workloadModifier.removeEnvironmentVariables(container, podMeta)
 
 				verifyAutoInstrumentationDisabledEnvVar(container.Env, testConfig.expectedValue)
-				verifyModifiedEnvVarsAnnotation(podMeta, "")
+				Expect(podMeta.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
 			},
 			Entry("should remove the env var if the user had not set it", revertAutoInstrumentationDisabledTest{
 				existingValue:      new("jvm"),
@@ -4179,13 +4290,14 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				envVarOtelInjectorAutoInstrumentationDisabledName, "app")
 			VerifyEnvVar(EnvVarExpectation{Value: "jvm"}, containers[1].Env,
 				envVarOtelInjectorAutoInstrumentationDisabledName, "sidecar")
-			Expect(workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(fmt.Sprintf(
-				`{
-					"app":{"%[1]s":{"original":"nodejs","applied":"jvm,nodejs"}},
-					"sidecar":{"%[1]s":{"original":null,"applied":"jvm"}}
-				}`,
-				envVarOtelInjectorAutoInstrumentationDisabledName,
-			)))
+			podMeta := &workload.Spec.Template.ObjectMeta
+			Expect(modifiedEnvVarEntryOf(podMeta, "app", envVarOtelInjectorAutoInstrumentationDisabledName)).
+				To(Equal(ownedBy(new("nodejs"), "jvm,nodejs")))
+			Expect(modifiedEnvVarEntryOf(podMeta, "sidecar", envVarOtelInjectorAutoInstrumentationDisabledName)).
+				To(Equal(ownedBy(nil, "jvm")))
+			modified, err := readModifiedEnvVars(podMeta)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(modified.entries).To(HaveLen(2))
 			Expect(workload.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
 
 			Expect(modifier.RevertDeployment(workload).HasBeenModified).To(BeTrue())
@@ -4207,23 +4319,23 @@ var _ = Describe("Dash0 Workload Modification", func() {
 			)
 			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
 			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeFalse())
-			containerName := workload.Spec.Template.Spec.Containers[0].Name
-			expectedAnnotation := fmt.Sprintf(
-				`{"%s":{"%s":{"original":null,"applied":"jvm"}}}`,
-				containerName, envVarOtelInjectorAutoInstrumentationDisabledName,
-			)
-			Expect(workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
+			podMeta := &workload.Spec.Template.ObjectMeta
+			expectedAnnotation := podMeta.Annotations[modifiedEnvVarsAnnotationName]
+			Expect(expectedAnnotation).ToNot(BeEmpty())
 
-			workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName] = fmt.Sprintf(
-				`{"%[1]s":{"%[2]s":{"original":null,"applied":"jvm"}},"removed-container":{"%[2]s":{"original":null,"applied":"jvm"}}}`,
-				containerName, envVarOtelInjectorAutoInstrumentationDisabledName,
-			)
+			modified, err := readModifiedEnvVars(podMeta)
+			Expect(err).ToNot(HaveOccurred())
+			modified.entries["removed-container"] = map[string]modifiedEnvVarEntry{
+				envVarOtelInjectorAutoInstrumentationDisabledName: {Applied: "jvm"},
+			}
+			Expect(writeModifiedEnvVars(podMeta, modified)).To(Succeed())
+			Expect(podMeta.Annotations[modifiedEnvVarsAnnotationName]).ToNot(MatchJSON(expectedAnnotation))
 			specBefore := workload.Spec.Template.Spec.DeepCopy()
 
 			Expect(modifier.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
 
 			Expect(&workload.Spec.Template.Spec).To(Equal(specBefore))
-			Expect(workload.Spec.Template.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
+			Expect(podMeta.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(expectedAnnotation))
 		})
 
 		It("should report a modification if reverting only removes the annotation", func() {
@@ -4269,10 +4381,8 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				containerName := pod.Spec.Containers[0].Name
 				VerifyEnvVar(EnvVarExpectation{Value: expectedValue}, pod.Spec.Containers[0].Env,
 					envVarOtelInjectorAutoInstrumentationDisabledName, containerName)
-				Expect(pod.Annotations[modifiedEnvVarsAnnotationName]).To(MatchJSON(fmt.Sprintf(
-					`{"%s":{"%s":{"original":"nodejs","applied":"%s"}}}`,
-					containerName, envVarOtelInjectorAutoInstrumentationDisabledName, expectedValue,
-				)))
+				Expect(modifiedEnvVarEntryOf(&pod.ObjectMeta, containerName, envVarOtelInjectorAutoInstrumentationDisabledName)).
+					To(Equal(ownedBy(new("nodejs"), expectedValue)))
 
 				Expect(modifier.RevertPod(pod).HasBeenModified).To(BeTrue())
 
@@ -4290,6 +4400,378 @@ var _ = Describe("Dash0 Workload Modification", func() {
 				"dotnet,nodejs",
 			),
 		)
+
+		const ownedEnvVarsTestContainerName = "app"
+		ownedEnvVarNames := []string{
+			envVarLdPreloadName,
+			envVarOtelExporterOtlpEndpointName,
+			envVarOtelExporterOtlpProtocolName,
+			envVarOtelLogsExporterName,
+			util.OtelPropagatorsEnvVarName,
+		}
+		value := func(v string) *EnvVarExpectation {
+			return &EnvVarExpectation{Value: v}
+		}
+		withValueFrom := func(name string) corev1.EnvVar {
+			return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"},
+			}}
+		}
+		verifyOwnedEnvVar := func(expectation *EnvVarExpectation, container *corev1.Container, envVarName string) {
+			if expectation != nil && expectation.Value == "" && expectation.ValueFrom == "" {
+				envVar := FindEnvVarByName(container.Env, envVarName)
+				Expect(envVar).ToNot(BeNil(), envVarName)
+				Expect(*envVar).To(Equal(corev1.EnvVar{Name: envVarName}))
+				return
+			}
+			VerifyEnvVarOrUnset(expectation, container.Env, envVarName, container.Name)
+		}
+		operatorValues := map[string]*EnvVarExpectation{
+			envVarLdPreloadName:                value(envVarLdPreloadValue),
+			envVarOtelExporterOtlpEndpointName: value(OTelCollectorNodeLocalBaseUrlTest),
+			envVarOtelExporterOtlpProtocolName: value(common.ProtocolHttpProtobuf),
+			envVarOtelLogsExporterName:         value(envVarOtelLogsExporterNoneValue),
+		}
+		operatorEntries := map[string]*modifiedEnvVarEntry{
+			envVarLdPreloadName:                ownedBy(nil, envVarLdPreloadValue),
+			envVarOtelExporterOtlpEndpointName: ownedBy(nil, OTelCollectorNodeLocalBaseUrlTest),
+			envVarOtelExporterOtlpProtocolName: ownedBy(nil, common.ProtocolHttpProtobuf),
+			envVarOtelLogsExporterName:         ownedBy(nil, envVarOtelLogsExporterNoneValue),
+		}
+
+		type ownedEnvVarsTest struct {
+			instrumentedBefore                    bool
+			envVars                               []corev1.EnvVar
+			existingEntries                       map[string]*modifiedEnvVarEntry
+			clusterInstrumentationConfig          *util.ClusterInstrumentationConfig
+			namespaceInstrumentationConfig        *dash0v1beta1.NamespaceInstrumentationConfig
+			expectedEnvVars                       map[string]*EnvVarExpectation
+			expectedEntries                       map[string]*modifiedEnvVarEntry
+			envVarsChangedByUser                  []corev1.EnvVar
+			expectedEnvVarsAfterUninstrumentation map[string]*EnvVarExpectation
+		}
+
+		DescribeTable("should track the modifications of the env vars the operator sets",
+			func(testConfig ownedEnvVarsTest) {
+				container := &corev1.Container{Name: ownedEnvVarsTestContainerName, Env: testConfig.envVars}
+				podMeta := &metav1.ObjectMeta{}
+				if testConfig.instrumentedBefore {
+					podMeta = instrumentedPodMeta()
+				}
+				if testConfig.existingEntries != nil {
+					annotation, err := json.Marshal(
+						map[string]map[string]*modifiedEnvVarEntry{ownedEnvVarsTestContainerName: testConfig.existingEntries},
+					)
+					Expect(err).ToNot(HaveOccurred())
+					podMeta.Annotations = map[string]string{modifiedEnvVarsAnnotationName: string(annotation)}
+				}
+				clusterInstrumentationConfig := clusterInstrumentationConfigWithInitContainer
+				if testConfig.clusterInstrumentationConfig != nil {
+					clusterInstrumentationConfig = testConfig.clusterInstrumentationConfig
+				}
+				namespaceInstrumentationConfig := DefaultNamespaceInstrumentationConfig
+				if testConfig.namespaceInstrumentationConfig != nil {
+					namespaceInstrumentationConfig = *testConfig.namespaceInstrumentationConfig
+				}
+				modifier := NewResourceModifier(
+					clusterInstrumentationConfig,
+					namespaceInstrumentationConfig,
+					testActor,
+					logger,
+				)
+
+				modifier.addEnvironmentVariables(container, &metav1.ObjectMeta{}, podMeta)
+
+				for _, envVarName := range ownedEnvVarNames {
+					verifyOwnedEnvVar(testConfig.expectedEnvVars[envVarName], container, envVarName)
+					Expect(modifiedEnvVarEntryOf(podMeta, container.Name, envVarName)).To(
+						Equal(testConfig.expectedEntries[envVarName]),
+						envVarName,
+					)
+				}
+				containers := []corev1.Container{*container}
+				Expect(otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, clusterInstrumentationConfig,
+				)).To(BeFalse())
+				Expect(otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, namespaceInstrumentationConfig,
+				)).To(BeFalse())
+				Expect(otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+					podMeta, containers, namespaceInstrumentationConfig,
+				)).To(BeFalse())
+
+				By("uninstrumenting the container")
+				for _, envVar := range testConfig.envVarsChangedByUser {
+					setEnvironmentVariableValue(container, envVar.Name, envVar.Value)
+				}
+				podMeta.Labels = instrumentedPodMeta().Labels
+				modifier.removeEnvironmentVariables(container, podMeta)
+
+				for _, envVarName := range ownedEnvVarNames {
+					verifyOwnedEnvVar(testConfig.expectedEnvVarsAfterUninstrumentation[envVarName], container, envVarName)
+				}
+				Expect(podMeta.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
+			},
+			Entry("should set the env vars and remove them on uninstrumentation", ownedEnvVarsTest{
+				expectedEnvVars: operatorValues,
+				expectedEntries: operatorEntries,
+			}),
+			Entry("should add to the user's values and restore them exactly on uninstrumentation", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarLdPreloadName, Value: "one.so:two.so"},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value(envVarLdPreloadValue + " one.so:two.so"),
+					envVarOtelLogsExporterName:     value("otlp"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarLdPreloadName:            ownedBy(new("one.so:two.so"), envVarLdPreloadValue+" one.so:two.so"),
+					envVarOtelLogsExporterName:     ownedBy(new("otlp"), "otlp"),
+					util.OtelPropagatorsEnvVarName: ownedBy(new("b3"), "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value("one.so:two.so"),
+					envVarOtelLogsExporterName:     value("otlp"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				},
+			}),
+			Entry("should keep user values that equal the values the operator would set", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorNodeLocalBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("tracecontext"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: map[string]*modifiedEnvVarEntry{
+					envVarLdPreloadName: ownedBy(nil, envVarLdPreloadValue),
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new(OTelCollectorNodeLocalBaseUrlTest),
+						OTelCollectorNodeLocalBaseUrlTest,
+					),
+					envVarOtelExporterOtlpProtocolName: ownedBy(
+						new(common.ProtocolHttpProtobuf),
+						common.ProtocolHttpProtobuf,
+					),
+					envVarOtelLogsExporterName: ownedBy(
+						new(envVarOtelLogsExporterNoneValue),
+						envVarOtelLogsExporterNoneValue,
+					),
+					util.OtelPropagatorsEnvVarName: ownedBy(new("tracecontext"), "tracecontext"),
+				},
+				expectedEnvVarsAfterUninstrumentation: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            nil,
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+			}),
+			Entry("should set OTEL_EXPORTER_OTLP_* if the user's endpoint is one of the operator's collector URLs and restore it on uninstrumentation", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorServiceBaseUrlTest},
+				},
+				expectedEnvVars: operatorValues,
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new(OTelCollectorServiceBaseUrlTest),
+						OTelCollectorNodeLocalBaseUrlTest,
+					),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value(OTelCollectorServiceBaseUrlTest),
+				},
+			}),
+			Entry("should update the values the operator has set when the configuration changes", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorNodeLocalBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				existingEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "tracecontext"),
+				}),
+				clusterInstrumentationConfig: clusterInstrumentationConfigWithServiceUrl,
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					TraceContextPropagators: new("b3"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value(OTelCollectorServiceBaseUrlTest),
+					envVarOtelLogsExporterName:         nil,
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(nil, OTelCollectorServiceBaseUrlTest),
+					envVarOtelLogsExporterName:         nil,
+					util.OtelPropagatorsEnvVarName:     ownedBy(nil, "b3"),
+				}),
+			}),
+			Entry("should leave values alone that the user has changed after the instrumentation", ownedEnvVarsTest{
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "tracecontext"),
+				}),
+				envVarsChangedByUser: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: "http://my-collector:4318"},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4318"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolHttpProtobuf),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				},
+			}),
+			Entry("should restore an empty user value", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelLogsExporterName, Value: ""},
+					{Name: util.OtelPropagatorsEnvVarName, Value: " "},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					util.OtelPropagatorsEnvVarName: value("tracecontext"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarOtelLogsExporterName:     ownedBy(new(""), envVarOtelLogsExporterNoneValue),
+					util.OtelPropagatorsEnvVarName: ownedBy(new(" "), "tracecontext"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelLogsExporterName:     {},
+					util.OtelPropagatorsEnvVarName: value(" "),
+				},
+			}),
+			Entry("should derive the user's values of a workload instrumented without modification tracking", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarLdPreloadName, Value: envVarLdPreloadValue + " one.so"},
+					{Name: envVarOtelExporterOtlpEndpointName, Value: OTelCollectorServiceBaseUrlTest},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolHttpProtobuf},
+					{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "tracecontext"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("b3"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarLdPreloadName:            value(envVarLdPreloadValue + " one.so"),
+					util.OtelPropagatorsEnvVarName: value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarLdPreloadName: ownedBy(
+						new(envVarLdPreloadValue+" one.so"),
+						envVarLdPreloadValue+" one.so",
+					),
+					util.OtelPropagatorsEnvVarName: ownedBy(nil, "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName: value("one.so"),
+				},
+			}),
+			Entry("should keep the user's values of a workload instrumented without modification tracking", ownedEnvVarsTest{
+				instrumentedBefore: true,
+				envVars: []corev1.EnvVar{
+					{Name: envVarOtelExporterOtlpEndpointName, Value: "http://my-collector:4317"},
+					{Name: envVarOtelExporterOtlpProtocolName, Value: common.ProtocolGrpc},
+					{Name: envVarOtelLogsExporterName, Value: "otlp"},
+					{Name: util.OtelPropagatorsEnvVarName, Value: "b3"},
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:            true,
+					PreviousLogCollectionEnabled:    true,
+					TraceContextPropagators:         new("tracecontext"),
+					PreviousTraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: withOverrides(operatorValues, map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4317"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				}),
+				expectedEntries: withOverrides(operatorEntries, map[string]*modifiedEnvVarEntry{
+					envVarOtelExporterOtlpEndpointName: ownedBy(
+						new("http://my-collector:4317"),
+						"http://my-collector:4317",
+					),
+					envVarOtelExporterOtlpProtocolName: ownedBy(new(common.ProtocolGrpc), common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         ownedBy(new("otlp"), "otlp"),
+					util.OtelPropagatorsEnvVarName:     ownedBy(new("b3"), "b3"),
+				}),
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarOtelExporterOtlpEndpointName: value("http://my-collector:4317"),
+					envVarOtelExporterOtlpProtocolName: value(common.ProtocolGrpc),
+					envVarOtelLogsExporterName:         value("otlp"),
+					util.OtelPropagatorsEnvVarName:     value("b3"),
+				},
+			}),
+			Entry("should not track env vars that use ValueFrom", ownedEnvVarsTest{
+				envVars: []corev1.EnvVar{
+					withValueFrom(envVarLdPreloadName),
+					withValueFrom(envVarOtelExporterOtlpEndpointName),
+					withValueFrom(envVarOtelLogsExporterName),
+					withValueFrom(util.OtelPropagatorsEnvVarName),
+				},
+				namespaceInstrumentationConfig: &dash0v1beta1.NamespaceInstrumentationConfig{
+					LogCollectionEnabled:    true,
+					TraceContextPropagators: new("tracecontext"),
+				},
+				expectedEnvVars: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:                {ValueFrom: "metadata.name"},
+					envVarOtelExporterOtlpEndpointName: {ValueFrom: "metadata.name"},
+					envVarOtelLogsExporterName:         {ValueFrom: "metadata.name"},
+					util.OtelPropagatorsEnvVarName:     {ValueFrom: "metadata.name"},
+				},
+				expectedEnvVarsAfterUninstrumentation: map[string]*EnvVarExpectation{
+					envVarLdPreloadName:                {ValueFrom: "metadata.name"},
+					envVarOtelExporterOtlpEndpointName: {ValueFrom: "metadata.name"},
+					envVarOtelLogsExporterName:         {ValueFrom: "metadata.name"},
+					util.OtelPropagatorsEnvVarName:     {ValueFrom: "metadata.name"},
+				},
+			}),
+		)
+
+		It("should restore the user's env vars when uninstrumenting a deployment", func() {
+			workload := BasicDeployment(TestNamespaceName, DeploymentNamePrefix)
+			workload.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{
+				{Name: envVarLdPreloadName, Value: "one.so:two.so"},
+				{Name: envVarOtelLogsExporterName, Value: envVarOtelLogsExporterNoneValue},
+			}
+			userEnvVars := slices.Clone(workload.Spec.Template.Spec.Containers[0].Env)
+
+			Expect(workloadModifierInitCnt.ModifyDeployment(workload).HasBeenModified).To(BeTrue())
+			Expect(workload.Spec.Template.Annotations).To(HaveKey(modifiedEnvVarsAnnotationName))
+
+			Expect(workloadModifierInitCnt.RevertDeployment(workload).HasBeenModified).To(BeTrue())
+			Expect(workload.Spec.Template.Spec.Containers[0].Env).To(Equal(userEnvVars))
+			Expect(workload.Spec.Template.Annotations).ToNot(HaveKey(modifiedEnvVarsAnnotationName))
+		})
 
 		DescribeTable("migrate the legacy Dash0 injector log level",
 			func(testConfig envVarModificationTest) {
