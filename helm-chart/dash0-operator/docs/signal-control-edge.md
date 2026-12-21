@@ -64,7 +64,9 @@ spec: {}
 After creating this resource, you should now see two new components in the operator namespace — the SignalControl collector and the edge proxy — and if you inspect the SignalControl collector's config map, you will see the SCE components.
 The per-node collector's config map instead contains an `otlp/signal-control-collector` exporter.
 
-As a test, you can define a cluster-scoped `Dash0SamplingRule` resource.
+As a test, you can define a `Dash0SamplingRule` resource.
+Sampling rules are namespaced, and the operator only synchronizes a rule if its namespace has a `Dash0Monitoring` resource.
+The namespace selects the Dash0 dataset the rule is synchronized to, and the rule then applies to that whole dataset, not only to the traces from its namespace.
 The probabilistic rule below keeps 10% of all traces and is evaluated locally in the collector, without involving the Decision Maker:
 
 ```yaml
