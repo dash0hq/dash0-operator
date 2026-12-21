@@ -421,5 +421,7 @@ Instead:
 2. Uninstall the operator, which removes the instrumentation from all workloads.
 3. Re-install it with `operator.telemetryCollectionEnabled=false`.
 
-In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in new `Dash0Monitoring` resources.
+In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in `Dash0Monitoring` resources that are created or updated manually.
 These values are kept when switching back to the regular mode, so set them explicitly in these resources to instrument workloads and collect telemetry again.
+The operator does not store these defaults in the monitoring template for [automatic namespace monitoring](configuration.md#automatic-namespace-monitoring), it applies them whenever it creates or updates `Dash0Monitoring` resources from the template.
+Automatically monitored namespaces therefore follow the switch back to the regular mode without changes, unless the monitoring template sets these values explicitly.

@@ -198,8 +198,9 @@ Here is a list of configuration options for this resource:
   If enabled, the operator will:
     * automatically add monitoring to all existing namespaces at startup, and
     * automatically add monitoring to new namespaces, as they are created.
-      Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector"><span id="operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector">**`operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector`**</span></a>: An optional configurable label selector for controlling which namespaces are automatically monitored.
   Namespaces which match this label selector will be monitored automatically (if `autoMonitorNamespaces.enabled` is set to `true`).
@@ -207,7 +208,8 @@ Here is a list of configuration options for this resource:
   By default, this label selector has the value `"dash0.com/enable!=false"` - that is, the following namespaces will be monitored:
     * namespaces which do not have the label dash0.com/enable at all, and
     * namespaces which have the label dash0.com/enable with a value other than "false".
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.monitoringTemplate"><span id="operatorconfigurationresource.spec.monitoringTemplate">**`operatorconfigurationresource.spec.monitoringTemplate`**</span></a>: Specification of the desired settings for automatically monitoring namespaces.
   Settings that are not specified get their default values when the operator creates or updates Dash0 monitoring resources from the template, see [Automatic Namespace Monitoring](#automatic-namespace-monitoring).
@@ -364,7 +366,8 @@ The Dash0 monitoring resource supports additional configuration settings:
       Instead, it will only:
         * instrument new workloads in the target namespace when they are deployed, and
         * instrument changed workloads in the target namespace when changes are applied to them.
-          This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
+
+      This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
 
     * **`pods`**: If set to `pods`, the operator will not instrument workload resources (deployments, daemon sets, stateful sets, replica sets, jobs and cron jobs).
       Instead, it instruments each pod when it is created.
@@ -476,8 +479,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       The key `spec.filter.logs.log_records` (plural) is deprecated but still supported; if both keys are set, the conditions of both lists are applied.
     * **`spec.filter.profiles.profile`**: A list of OTTL conditions for filtering profiles.
       All profiles where at least one condition evaluates to true will be dropped.
-      This setting is optional, by default, no filters are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
+
+  This setting is optional, by default, no filters are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the filter conditions will be aggregated into one single filter processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
@@ -512,8 +516,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       Add the check as a separate condition only if the group has no other conditions.
       In a group with an explicit `context: log`, use the path without prefix: `attributes["k8s.event.name"] == nil`.
     * **`spec.transform.profile_statements`**: A list of OTTL statements (or a list of groups in the advanced config style) for transforming profile telemetry.
-      This setting is optional, by default, no transformations are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
+
+  This setting is optional, by default, no transformations are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the transform statements will be aggregated into one single transform processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
