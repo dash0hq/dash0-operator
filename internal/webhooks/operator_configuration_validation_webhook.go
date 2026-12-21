@@ -282,7 +282,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 	}
 
 	if !operatorConfigurationResource.HasDash0ExportConfigured() {
-		enabled, name, err := h.hasEnabledSignalControl(ctx)
+		enabled, name, err := hasEnabledSignalControl(ctx, h.Client)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
@@ -876,11 +876,10 @@ func validateOttlOfOperatorConfiguration(
 }
 
 // hasEnabledSignalControl reports whether an enabled Dash0SignalControl resource exists in the cluster. It returns the
-// name of the first such resource for logging. Signal Control requires a Dash0 export, so the operator configuration
-// must not drop its Dash0 export while Signal Control is enabled.
-func (h *OperatorConfigurationValidationWebhookHandler) hasEnabledSignalControl(ctx context.Context) (bool, string, error) {
+// name of the first such resource for logging.
+func hasEnabledSignalControl(ctx context.Context, k8sClient client.Client) (bool, string, error) {
 	allSignalControlResources := &dash0v1alpha1.Dash0SignalControlList{}
-	if err := h.Client.List(ctx, allSignalControlResources); err != nil {
+	if err := k8sClient.List(ctx, allSignalControlResources); err != nil {
 		// The Dash0SignalControl CRD is only installed when operator.signalControl.enabled is true. Without it, listing
 		// fails with a no-match error, which means no Signal Control resource can exist, not that the check failed.
 		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {

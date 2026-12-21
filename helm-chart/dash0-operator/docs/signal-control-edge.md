@@ -401,6 +401,9 @@ With only `k8s.namespace.name`, Dash0 groups all applications of the namespace i
 
 Telemetry without `k8s.namespace.name` is sent to the default export of the operator configuration.
 
+A namespace whose `Dash0Monitoring` resource has a Dash0 export of its own does not fall back to the Dash0 API connection of the operator configuration for synchronizing its Dash0 resources.
+Set `spec.dash0Api` in that `Dash0Monitoring` resource as well, see [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
+
 ### Sizing and load balancing
 
 The SignalControl collector receives the telemetry of every application process directly, instead of from a few collector pods that batch it.
