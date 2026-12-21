@@ -15,7 +15,7 @@ In order to achieve that, the operator wires a set of custom Dash0 components in
 - load reporting tells an ORCA-aware load balancer in front of the SignalControl collector, such as Envoy, how busy each collector pod is, so it sends less telemetry to the busier ones (opt-in)
 
 Tail-sampling decisions that require cross-collector coordination are made by the Dash0 Decision Maker (SaaS-side).
-Sampling rules, spam filters, and signal-to-metrics rules are configured as Kubernetes custom resources and synced to the Dash0 backend.
+Sampling rules, spam filters, and signal-to-metrics rules are configured in Dash0, either in the Dash0 UI, through the API, the CLI or Terraform, or as Kubernetes custom resources that the operator syncs to the Dash0 backend.
 
 ## Quickstart
 
@@ -51,7 +51,7 @@ Because tail-sampling buffers traces in memory while decisions are pending, rais
 Once the helm install or upgrade has completed, the next step is to create a `Dash0SignalControl` resource.
 Note that this resource is a singleton: only one instance may exist per cluster.
 
-Since every component except log enrichment and cardholder data redaction defaults to enabled, a minimal resource with an empty spec turns on the full SCE pipeline, including the Edge Proxy (recommended whenever you run more than one collector instance):
+Since every component except log enrichment, cardholder data redaction and load reporting (including its out-of-band stream) defaults to enabled, a minimal resource with an empty spec turns on the full SCE pipeline, including the Edge Proxy (recommended whenever you run more than one collector instance):
 
 ```yaml
 apiVersion: operator.dash0.com/v1alpha1
@@ -150,7 +150,7 @@ The pattern refresh interval and the two cache expirations under `spec.logEnrich
 ### Transformation rules
 
 The `dash0transform` processor applies the transformation rules configured in Dash0 to spans, metric data points and log records inside the cluster.
-The rules are created in Dash0, not as Kubernetes resources.
+You can create the rules in Dash0 or as [`Dash0TelemetryTransformationRule` resources](managing-dash0-resources.md#managing-telemetry-transformation-rules), which the operator syncs to Dash0.
 The collector fetches them at runtime together with the other settings, so rule changes take effect without redeploying the collector.
 Each dataset branch applies the rules of the dataset it exports to.
 When the exports of the operator configuration go to more than one dataset, the collector does not apply transformation rules to telemetry from namespaces without their own export.
@@ -326,8 +326,9 @@ kubectl get endpointslice \
   -o yaml
 ```
 
-The rules that drive these components (sampling rules, spam filters, signal-to-metrics rules) are authored as Kubernetes custom resources.
-The operator reconciles each resource and syncs it to the Dash0 backend via the Dash0 API.
+The rules that drive these components (sampling rules, spam filters, signal-to-metrics rules) can be authored in the Dash0 UI, through the API, the CLI or Terraform, or as Kubernetes custom resources.
+The operator reconciles each such resource and syncs it to the Dash0 backend via the Dash0 API.
+The SignalControl Edge components receive all rules of the organization, regardless of how each rule was created.
 Independently, the collector pulls the effective, merged settings back down at runtime and feeds them to the SignalControl Edge components, so rule changes take effect without redeploying the collector.
 
 Most rules are evaluated locally in the SignalControl collector.
