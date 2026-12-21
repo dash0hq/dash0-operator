@@ -18,9 +18,6 @@ exclude = [
   "./.github/ISSUE_TEMPLATE/feature_request.md",
   # Files that have not been converted to one sentence per line yet. Remove a file from this list when reformatting it.
   "./CONTRIBUTING.md",
-  "./helm-chart/dash0-operator/docs/auto-instrumentation.md",
-  "./helm-chart/dash0-operator/docs/managing-dash0-resources.md",
-  "./helm-chart/dash0-operator/docs/synthetics-worker.md",
 ]
 
 [MD013]
