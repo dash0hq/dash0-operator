@@ -10,46 +10,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
-	otelmetric "go.opentelemetry.io/otel/metric"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
 type SpamFilterReconciler struct {
 	client.Client
-	apiReader             client.Reader
-	pseudoClusterUid      types.UID
-	leaderElectionAware   util.LeaderElectionAware
-	apiClientPool         *ApiClientPool
-	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
-	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
-	initialSyncMutex      sync.Mutex
-	initialSyncInProgress atomic.Bool
-	initialSyncHasHappend atomic.Bool
-	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
+	apiSyncController[*dash0v1alpha1.Dash0SpamFilter]
+	pseudoClusterUid types.UID
+	apiClientPool    *ApiClientPool
 }
-
-var (
-	spamFilterReconcileRequestMetric otelmetric.Int64Counter
-)
 
 func NewSpamFilterReconciler(
 	k8sClient client.Client,
@@ -58,40 +35,22 @@ func NewSpamFilterReconciler(
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SpamFilterReconciler {
-	return &SpamFilterReconciler{
-		Client:               k8sClient,
-		apiReader:            apiReader,
-		pseudoClusterUid:     pseudoClusterUid,
-		leaderElectionAware:  leaderElectionAware,
-		apiClientPool:        apiClientPool,
-		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
-		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
-		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
+	r := &SpamFilterReconciler{
+		Client:           k8sClient,
+		pseudoClusterUid: pseudoClusterUid,
+		apiClientPool:    apiClientPool,
 	}
-}
-
-func (r *SpamFilterReconciler) SetupWithManager(mgr manager.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&dash0v1alpha1.Dash0SpamFilter{}).
-		// ignore changes in the status subresource, but react on changes to spec, labels and dash0.com/ annotations
-		WithEventFilter(generationLabelOrDash0AnnotationChangePredicate).
-		Complete(r)
-}
-
-func (r *SpamFilterReconciler) InitializeSelfMonitoringMetrics(
-	meter otelmetric.Meter,
-	metricNamePrefix string,
-	logger logd.Logger,
-) {
-	reconcileRequestMetricName := fmt.Sprintf("%s%s", metricNamePrefix, "spamfilter.reconcile_requests")
-	var err error
-	if spamFilterReconcileRequestMetric, err = meter.Int64Counter(
-		reconcileRequestMetricName,
-		otelmetric.WithUnit("1"),
-		otelmetric.WithDescription("Counter for spam filter reconcile requests"),
-	); err != nil {
-		logger.Error(err, fmt.Sprintf("Cannot initialize the metric %s.", reconcileRequestMetricName))
-	}
+	r.initApiSyncController(
+		r,
+		k8sClient,
+		apiReader,
+		leaderElectionAware,
+		apiSyncControllerConfig[*dash0v1alpha1.Dash0SpamFilter]{
+			newObject: func() *dash0v1alpha1.Dash0SpamFilter { return &dash0v1alpha1.Dash0SpamFilter{} },
+			newList:   func() client.ObjectList { return &dash0v1alpha1.Dash0SpamFilterList{} },
+		},
+	)
+	return r
 }
 
 func (r *SpamFilterReconciler) KindDisplayName() string {
@@ -106,237 +65,8 @@ func (r *SpamFilterReconciler) Kind() string {
 	return "Dash0SpamFilter"
 }
 
-func (r *SpamFilterReconciler) GetDefaultApiConfigs() []ApiConfig {
-	return r.defaultApiConfigs.Get()
-}
-
-func (r *SpamFilterReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConfig, bool) {
-	return r.namespacedApiConfigs.Get(namespace)
-}
-
 func (r *SpamFilterReconciler) ControllerName() string {
 	return "dash0_spam_filter_controller"
-}
-
-func (r *SpamFilterReconciler) K8sClient() client.Client {
-	return r.Client
-}
-
-func (r *SpamFilterReconciler) ApiReader() client.Reader {
-	return r.apiReader
-}
-
-func (r *SpamFilterReconciler) SetDefaultApiConfigs(ctx context.Context, apiConfigs []ApiConfig, logger logd.Logger) {
-	r.defaultApiConfigs.Set(apiConfigs)
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SpamFilterReconciler) RemoveDefaultApiConfigs(_ context.Context, _ logd.Logger) {
-	r.defaultApiConfigs.Clear()
-}
-
-func (r *SpamFilterReconciler) SetNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	updatedApiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	if updatedApiConfigs != nil {
-		previousApiConfigs, _ := r.namespacedApiConfigs.Get(namespace)
-
-		r.namespacedApiConfigs.Set(namespace, updatedApiConfigs)
-
-		if !slices.Equal(previousApiConfigs, updatedApiConfigs) {
-			r.synchronizeNamespacedResources(ctx, namespace, logger)
-		}
-	}
-}
-
-func (r *SpamFilterReconciler) RemoveNamespacedApiConfigs(ctx context.Context, namespace string, logger logd.Logger) {
-	if _, exists := r.namespacedApiConfigs.Get(namespace); exists {
-		r.namespacedApiConfigs.Delete(namespace)
-		r.synchronizeNamespacedResources(ctx, namespace, logger)
-	}
-}
-
-func (r *SpamFilterReconciler) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
-	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
-) {
-	// no-op: spam filters do not have a per-namespace sync toggle
-}
-
-func (r *SpamFilterReconciler) RemoveSynchronizationEnabled(_ string) {
-	// no-op: spam filters do not have a per-namespace sync toggle
-}
-
-func (r *SpamFilterReconciler) NotifyOperatorManagerJustBecameLeader(ctx context.Context, logger logd.Logger) {
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SpamFilterReconciler) maybeDoInitialSynchronizationOfAllResources(ctx context.Context, logger logd.Logger) {
-	r.initialSyncMutex.Lock()
-	defer r.initialSyncMutex.Unlock()
-
-	if r.initialSyncHasHappend.Load() || r.initialSyncInProgress.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			fmt.Sprintf(
-				"Waiting for this operator manager replica to become leader before running initial " +
-					"synchronization of spam filters.",
-			),
-		)
-		return
-	}
-	if len(filterValidApiConfigs(r.defaultApiConfigs.Get(), logger, "default operator configuration")) == 0 {
-		logger.Info(
-			"Waiting for the Dash0 API config before running initial synchronization of spam filters. Either " +
-				"no Dash0 API config has been provided via the operator configuration resource, or the operator " +
-				"configuration resource has not been reconciled yet. If there is an operator configuration resource " +
-				"with an API endpoint and a Dash0 auth token or a secret ref present in the cluster, it will be " +
-				"reconciled in a few seconds and this message can be safely ignored.",
-		)
-		return
-	}
-
-	logger.Info("Running initial synchronization of spam filters now.")
-	r.initialSyncInProgress.Store(true)
-
-	go func() {
-		defer r.initialSyncInProgress.Store(false)
-
-		allResources := dash0v1alpha1.Dash0SpamFilterList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{},
-		); err != nil {
-			logger.Error(err, "Failed to list all Dash0 spam filter resources.")
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info("Initial synchronization of spam filters has finished.")
-		r.initialSyncHasHappend.Store(true)
-	}()
-}
-
-func (r *SpamFilterReconciler) synchronizeNamespacedResources(ctx context.Context, namespace string, logger logd.Logger) {
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			fmt.Sprintf(
-				"Waiting for this operator manager replica to become leader before running " +
-					"synchronization of spam filters.",
-			),
-		)
-		return
-	}
-
-	// namespacedSyncMutex is used so we don't trigger multiple syncs in parallel in a single namespace.
-	// That happens for example when the export from a monitoring resource is removed, since that updates both the API
-	// config and auth token at almost the same time, triggering two resyncs.
-	r.namespacedSyncMutex.Lock(namespace)
-
-	logger.Info(fmt.Sprintf("Running synchronization of spam filters in namespace %s now.", namespace))
-
-	go func() {
-		defer r.namespacedSyncMutex.Unlock(namespace)
-
-		allResources := dash0v1alpha1.Dash0SpamFilterList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{
-				Namespace: namespace,
-			},
-		); err != nil {
-			logger.Error(err, fmt.Sprintf("Failed to list Dash0 spam filter resources in namespace %s.", namespace))
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info(fmt.Sprintf("Synchronization of spam filters in namespace %s has finished.", namespace))
-	}()
-}
-
-func (r *SpamFilterReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	if spamFilterReconcileRequestMetric != nil {
-		spamFilterReconcileRequestMetric.Add(ctx, 1)
-	}
-
-	qualifiedName := req.NamespacedName.String() //nolint:staticcheck
-	logger := logd.FromContext(ctx)
-	logger.Info("processing reconcile request for a spam filter resource", "name", qualifiedName)
-
-	action := upsertAction
-	spamFilterResource := &dash0v1alpha1.Dash0SpamFilter{}
-	if err := r.Get(ctx, req.NamespacedName, spamFilterResource); err != nil {
-		if apierrors.IsNotFound(err) {
-			action = deleteAction
-			logger.Info("reconciling the deletion of the spam filter resource", "name", qualifiedName)
-			spamFilterResource = &dash0v1alpha1.Dash0SpamFilter{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: req.Namespace,
-					Name:      req.Name,
-				},
-			}
-		} else {
-			logger.Error(
-				err,
-				fmt.Sprintf(
-					"Failed to get the spam filter \"%s\", requeuing reconcile request.",
-					qualifiedName,
-				),
-			)
-			return ctrl.Result{}, err
-		}
-	}
-
-	unstructuredResource, err := structToMap(spamFilterResource)
-	if err != nil {
-		msg := "cannot serialize the spam filter resource"
-		logger.Error(err, msg)
-		if action != deleteAction {
-			writeOwnedResourceStatus(ctx, r, spamFilterResource, synchronizationResults{}, logger)
-		}
-		return reconcile.Result{}, nil
-	}
-
-	synchronizeViaApiAndUpdateStatus(
-		ctx,
-		r,
-		unstructuredResource,
-		spamFilterResource,
-		action,
-		logger,
-	)
-
-	return reconcile.Result{}, nil
 }
 
 func (r *SpamFilterReconciler) MapResourceToApiCalls(
@@ -488,26 +218,4 @@ func (r *SpamFilterReconciler) ApplySynchronizationResultToStatus(
 		spamFilterSyncResults = append(spamFilterSyncResults, syncResultPerEndpointAndDataset)
 	}
 	spamFilter.Status.SynchronizationResults = spamFilterSyncResults
-}
-
-func (r *SpamFilterReconciler) CreateReconcileRequestsForRetryableSyncErrors(
-	ctx context.Context,
-) ([]reconcile.Request, error) {
-	allResources := &dash0v1alpha1.Dash0SpamFilterList{}
-	if err := r.List(ctx, allResources); err != nil {
-		return nil, err
-	}
-	var requests []reconcile.Request
-	for i := range allResources.Items {
-		resource := &allResources.Items[i]
-		for _, syncResult := range resource.Status.SynchronizationResults {
-			if isRetryableSynchronizationError(syncResult.SynchronizationError, syncResult.HttpStatusCode) {
-				requests = append(requests, reconcile.Request{
-					NamespacedName: client.ObjectKey{Namespace: resource.Namespace, Name: resource.Name},
-				})
-				break
-			}
-		}
-	}
-	return requests, nil
 }

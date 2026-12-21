@@ -267,7 +267,8 @@ func (c *apiSyncController[T]) hasInitialSynchronizationStarted() bool {
 }
 
 // maybeDoInitialSynchronizationOfAllResources enqueues all resources of this type once this replica is the leader and
-// a valid default API config is available. It does so at most once, unless the enqueuing fails.
+// a valid default API config is available. It does so at most once, unless the enqueuing fails, or
+// restartInitialSynchronization is called.
 func (c *apiSyncController[T]) maybeDoInitialSynchronizationOfAllResources(ctx context.Context, logger logd.Logger) {
 	c.initialSyncMutex.Lock()
 	defer c.initialSyncMutex.Unlock()
@@ -306,6 +307,15 @@ func (c *apiSyncController[T]) maybeDoInitialSynchronizationOfAllResources(ctx c
 			c.initialSyncMutex.Unlock()
 		}
 	}()
+}
+
+// restartInitialSynchronization runs the initial synchronization again, for resources that have been skipped while
+// the synchronization of the whole resource type was suspended.
+func (c *apiSyncController[T]) restartInitialSynchronization(ctx context.Context, logger logd.Logger) {
+	c.initialSyncMutex.Lock()
+	c.initialSyncStarted = false
+	c.initialSyncMutex.Unlock()
+	c.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
 }
 
 // synchronizeNamespacedResources enqueues all resources of this type in the given namespace, or in all namespaces if

@@ -94,7 +94,7 @@ type ResourceToRequestsResult struct {
 	// by an unexpected HTTP response. The status code is 0 for transport-level errors (network errors, timeouts, or
 	// errors that occurred before an HTTP request was even sent) where no HTTP response was received, and 400 for
 	// resources that cannot be converted to the Dash0 API format. This is used to decide whether a failed
-	// synchronization should be retried (see SynchronizationRetryRunnable).
+	// synchronization should be retried (see hasRetryableSynchronizationError).
 	SynchronizationErrorStatusCodes map[string]int
 	// validation issues that occurred while preparing the request
 	ValidationIssues map[string][]string
@@ -1520,7 +1520,7 @@ func datasetInOrigin(dataset string) string {
 // apiSyncHttpError wraps an error that occurred while synchronizing a resource to the Dash0 API together with the HTTP
 // status code that caused it. A statusCode of 0 indicates a transport-level error (network error, timeout) where no
 // HTTP response was received, or an error that occurred before the HTTP request was sent. The status code is used to
-// decide whether a failed synchronization should be retried (see SynchronizationRetryRunnable).
+// decide whether a failed synchronization should be retried (see isRetryableHttpStatusCode).
 type apiSyncHttpError struct {
 	statusCode int
 	err        error

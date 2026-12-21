@@ -9,45 +9,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
-	otelmetric "go.opentelemetry.io/otel/metric"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
 type NotificationChannelReconciler struct {
 	client.Client
-	apiReader             client.Reader
-	pseudoClusterUid      types.UID
-	leaderElectionAware   util.LeaderElectionAware
-	apiClientPool         *ApiClientPool
-	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
-	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
-	initialSyncMutex      sync.Mutex
-	initialSyncInProgress atomic.Bool
-	initialSyncHasHappend atomic.Bool
-	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
+	apiSyncController[*dash0v1beta1.Dash0NotificationChannel]
+	pseudoClusterUid types.UID
+	apiClientPool    *ApiClientPool
 }
-
-var (
-	notificationChannelReconcileRequestMetric otelmetric.Int64Counter
-)
 
 func NewNotificationChannelReconciler(
 	k8sClient client.Client,
@@ -56,40 +34,22 @@ func NewNotificationChannelReconciler(
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *NotificationChannelReconciler {
-	return &NotificationChannelReconciler{
-		Client:               k8sClient,
-		apiReader:            apiReader,
-		pseudoClusterUid:     pseudoClusterUid,
-		leaderElectionAware:  leaderElectionAware,
-		apiClientPool:        apiClientPool,
-		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
-		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
-		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
+	r := &NotificationChannelReconciler{
+		Client:           k8sClient,
+		pseudoClusterUid: pseudoClusterUid,
+		apiClientPool:    apiClientPool,
 	}
-}
-
-func (r *NotificationChannelReconciler) SetupWithManager(mgr manager.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&dash0v1beta1.Dash0NotificationChannel{}).
-		// ignore changes in the status subresource, but react on changes to spec, labels and dash0.com/ annotations
-		WithEventFilter(generationLabelOrDash0AnnotationChangePredicate).
-		Complete(r)
-}
-
-func (r *NotificationChannelReconciler) InitializeSelfMonitoringMetrics(
-	meter otelmetric.Meter,
-	metricNamePrefix string,
-	logger logd.Logger,
-) {
-	reconcileRequestMetricName := fmt.Sprintf("%s%s", metricNamePrefix, "notificationchannel.reconcile_requests")
-	var err error
-	if notificationChannelReconcileRequestMetric, err = meter.Int64Counter(
-		reconcileRequestMetricName,
-		otelmetric.WithUnit("1"),
-		otelmetric.WithDescription("Counter for notification channel reconcile requests"),
-	); err != nil {
-		logger.Error(err, fmt.Sprintf("Cannot initialize the metric %s.", reconcileRequestMetricName))
-	}
+	r.initApiSyncController(
+		r,
+		k8sClient,
+		apiReader,
+		leaderElectionAware,
+		apiSyncControllerConfig[*dash0v1beta1.Dash0NotificationChannel]{
+			newObject: func() *dash0v1beta1.Dash0NotificationChannel { return &dash0v1beta1.Dash0NotificationChannel{} },
+			newList:   func() client.ObjectList { return &dash0v1beta1.Dash0NotificationChannelList{} },
+		},
+	)
+	return r
 }
 
 func (r *NotificationChannelReconciler) KindDisplayName() string {
@@ -104,264 +64,8 @@ func (r *NotificationChannelReconciler) Kind() string {
 	return "Dash0NotificationChannel"
 }
 
-func (r *NotificationChannelReconciler) GetDefaultApiConfigs() []ApiConfig {
-	return r.defaultApiConfigs.Get()
-}
-
-func (r *NotificationChannelReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConfig, bool) {
-	return r.namespacedApiConfigs.Get(namespace)
-}
-
 func (r *NotificationChannelReconciler) ControllerName() string {
 	return "dash0_notification_channel_controller"
-}
-
-func (r *NotificationChannelReconciler) K8sClient() client.Client {
-	return r.Client
-}
-
-func (r *NotificationChannelReconciler) ApiReader() client.Reader {
-	return r.apiReader
-}
-
-func (r *NotificationChannelReconciler) SetDefaultApiConfigs(
-	ctx context.Context,
-	apiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	r.defaultApiConfigs.Set(apiConfigs)
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *NotificationChannelReconciler) RemoveDefaultApiConfigs(_ context.Context, _ logd.Logger) {
-	r.defaultApiConfigs.Clear()
-}
-
-func (r *NotificationChannelReconciler) SetNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	updatedApiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	if updatedApiConfigs != nil {
-		previousApiConfigs, _ := r.namespacedApiConfigs.Get(namespace)
-
-		r.namespacedApiConfigs.Set(namespace, updatedApiConfigs)
-
-		if !slices.Equal(previousApiConfigs, updatedApiConfigs) {
-			r.synchronizeNamespacedResources(ctx, namespace, logger)
-		}
-	}
-}
-
-func (r *NotificationChannelReconciler) RemoveNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if _, exists := r.namespacedApiConfigs.Get(namespace); exists {
-		r.namespacedApiConfigs.Delete(namespace)
-		r.synchronizeNamespacedResources(ctx, namespace, logger)
-	}
-}
-
-func (r *NotificationChannelReconciler) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
-	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
-) {
-	// no-op: notification channels do not have a per-namespace sync toggle
-}
-
-func (r *NotificationChannelReconciler) RemoveSynchronizationEnabled(_ string) {
-	// no-op: notification channels do not have a per-namespace sync toggle
-}
-
-func (r *NotificationChannelReconciler) NotifyOperatorManagerJustBecameLeader(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *NotificationChannelReconciler) maybeDoInitialSynchronizationOfAllResources(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	r.initialSyncMutex.Lock()
-	defer r.initialSyncMutex.Unlock()
-
-	if r.initialSyncHasHappend.Load() || r.initialSyncInProgress.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			fmt.Sprintf(
-				"Waiting for this operator manager replica to become leader before running initial " +
-					"synchronization of notification channels.",
-			),
-		)
-		return
-	}
-	if len(filterValidApiConfigs(r.defaultApiConfigs.Get(), logger, "default operator configuration")) == 0 {
-		logger.Info(
-			"Waiting for the Dash0 API config before running initial synchronization of notification channels. Either " +
-				"no Dash0 API config has been provided via the operator configuration resource, or the operator " +
-				"configuration resource has not been reconciled yet. If there is an operator configuration resource " +
-				"with an API endpoint and a Dash0 auth token or a secret ref present in the cluster, it will be " +
-				"reconciled in a few seconds and this message can be safely ignored.",
-		)
-		return
-	}
-
-	logger.Info("Running initial synchronization of notification channels now.")
-	r.initialSyncInProgress.Store(true)
-
-	go func() {
-		defer r.initialSyncInProgress.Store(false)
-
-		allResources := dash0v1beta1.Dash0NotificationChannelList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{},
-		); err != nil {
-			logger.Error(err, "Failed to list all Dash0 notification channel resources.")
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info("Initial synchronization of notification channels has finished.")
-		r.initialSyncHasHappend.Store(true)
-	}()
-}
-
-func (r *NotificationChannelReconciler) synchronizeNamespacedResources(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			fmt.Sprintf(
-				"Waiting for this operator manager replica to become leader before running " +
-					"synchronization of notification channels.",
-			),
-		)
-		return
-	}
-
-	// The namespacedSyncMutex is used so we don't trigger multiple syncs in parallel in a single namespace.
-	// That happens for example when the export from a monitoring resource is removed, since that updates both the API
-	// config and auth token at almost the same time, triggering two resyncs.
-	r.namespacedSyncMutex.Lock(namespace)
-
-	logger.Info(fmt.Sprintf("Running synchronization of notification channels in namespace %s now.", namespace))
-
-	go func() {
-		defer r.namespacedSyncMutex.Unlock(namespace)
-
-		allResources := dash0v1beta1.Dash0NotificationChannelList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{
-				Namespace: namespace,
-			},
-		); err != nil {
-			logger.Error(err, fmt.Sprintf("Failed to list Dash0 notification channel resources in namespace %s.", namespace))
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info(fmt.Sprintf("Synchronization of notification channels in namespace %s has finished.", namespace))
-	}()
-}
-
-func (r *NotificationChannelReconciler) Reconcile(
-	ctx context.Context,
-	req reconcile.Request,
-) (reconcile.Result, error) {
-	if notificationChannelReconcileRequestMetric != nil {
-		notificationChannelReconcileRequestMetric.Add(ctx, 1)
-	}
-
-	qualifiedName := req.NamespacedName.String() //nolint:staticcheck
-	logger := logd.FromContext(ctx)
-	logger.Info("processing reconcile request for a notification channel resource", "name", qualifiedName)
-
-	action := upsertAction
-	notificationChannelResource := &dash0v1beta1.Dash0NotificationChannel{}
-	if err := r.Get(ctx, req.NamespacedName, notificationChannelResource); err != nil {
-		if apierrors.IsNotFound(err) {
-			action = deleteAction
-			logger.Info("reconciling the deletion of the notification channel resource", "name", qualifiedName)
-			notificationChannelResource = &dash0v1beta1.Dash0NotificationChannel{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: req.Namespace,
-					Name:      req.Name,
-				},
-			}
-		} else {
-			logger.Error(
-				err,
-				fmt.Sprintf(
-					"Failed to get the notification channel \"%s\", requeuing reconcile request.",
-					qualifiedName,
-				),
-			)
-			return ctrl.Result{}, err
-		}
-	}
-
-	unstructuredResource, err := structToMap(notificationChannelResource)
-	if err != nil {
-		msg := "cannot serialize the notification channel resource"
-		logger.Error(err, msg)
-		if action != deleteAction {
-			writeOwnedResourceStatus(
-				ctx,
-				r,
-				notificationChannelResource,
-				synchronizationResults{},
-				logger,
-			)
-		}
-		return reconcile.Result{}, nil
-	}
-
-	synchronizeViaApiAndUpdateStatus(
-		ctx,
-		r,
-		unstructuredResource,
-		notificationChannelResource,
-		action,
-		logger,
-	)
-
-	return reconcile.Result{}, nil
 }
 
 func (r *NotificationChannelReconciler) MapResourceToApiCalls(
@@ -580,26 +284,4 @@ func (r *NotificationChannelReconciler) ApplySynchronizationResultToStatus(
 		ncSyncResults = append(ncSyncResults, syncResultPerEndpoint)
 	}
 	notificationChannel.Status.SynchronizationResults = ncSyncResults
-}
-
-func (r *NotificationChannelReconciler) CreateReconcileRequestsForRetryableSyncErrors(
-	ctx context.Context,
-) ([]reconcile.Request, error) {
-	allResources := &dash0v1beta1.Dash0NotificationChannelList{}
-	if err := r.List(ctx, allResources); err != nil {
-		return nil, err
-	}
-	var requests []reconcile.Request
-	for i := range allResources.Items {
-		resource := &allResources.Items[i]
-		for _, syncResult := range resource.Status.SynchronizationResults {
-			if isRetryableSynchronizationError(syncResult.SynchronizationError, syncResult.HttpStatusCode) {
-				requests = append(requests, reconcile.Request{
-					NamespacedName: client.ObjectKey{Namespace: resource.Namespace, Name: resource.Name},
-				})
-				break
-			}
-		}
-	}
-	return requests, nil
 }

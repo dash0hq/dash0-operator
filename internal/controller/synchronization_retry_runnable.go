@@ -15,7 +15,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
@@ -29,9 +28,9 @@ const (
 )
 
 // SynchronizationRetryRunnable is a recurring, leader-only task that periodically inspects the synchronization results
-// recorded in the status of IaC resources/Dash0 monitoring resources and retries synchronizing the associated
-// resource for which the previous synchronization attempt failed due to a transient error (a server error or rate
-// limiting). Synchronization failures that are caused by validation issues or other client errors are not retried, as
+// of Prometheus rules and Perses dashboards recorded in the status of the Dash0 monitoring resources and retries
+// synchronizing the resources for which the previous synchronization attempt failed due to a transient error (a server
+// error or rate limiting). Synchronization failures that are caused by validation issues or other client errors are not retried, as
 // retrying them would not change the outcome.
 //
 // It runs every interval (configurable via the Helm value operator.iac.periodicRetry.interval), starting one interval
@@ -40,29 +39,13 @@ type SynchronizationRetryRunnable struct {
 	k8sClient                    client.Client
 	persesDashboardCrdReconciler *PersesDashboardCrdReconciler
 	prometheusRuleCrdReconciler  *PrometheusRuleCrdReconciler
-	ownedIacResourceController   []OwnedIacResourceSynchronizationController
 	interval                     time.Duration
-}
-
-// OwnedIacResourceSynchronizationController is implemented by the reconcilers of resource types that are owned by the Dash0
-// operator (notification channels, sampling rules, signal-to-metrics, spam filters, synthetic checks and views). It
-// allows the SynchronizationRetryRunnable to find resources of that type whose last synchronization failed with a
-// retryable error and to re-trigger their synchronization.
-type OwnedIacResourceSynchronizationController interface {
-	reconcile.Reconciler
-
-	KindDisplayName() string
-
-	// CreateReconcileRequestsForRetryableSyncErrors returns a reconcile request for every resource of this type that
-	// currently has a retryable synchronization error recorded in its status.
-	CreateReconcileRequestsForRetryableSyncErrors(ctx context.Context) ([]reconcile.Request, error)
 }
 
 func NewSynchronizationRetryRunnable(
 	k8sClient client.Client,
 	persesDashboardCrdReconciler *PersesDashboardCrdReconciler,
 	prometheusRuleCrdReconciler *PrometheusRuleCrdReconciler,
-	ownedIacResourceController []OwnedIacResourceSynchronizationController,
 	interval time.Duration,
 	logger logd.Logger,
 ) *SynchronizationRetryRunnable {
@@ -79,7 +62,6 @@ func NewSynchronizationRetryRunnable(
 		k8sClient:                    k8sClient,
 		persesDashboardCrdReconciler: persesDashboardCrdReconciler,
 		prometheusRuleCrdReconciler:  prometheusRuleCrdReconciler,
-		ownedIacResourceController:   ownedIacResourceController,
 		interval:                     interval,
 	}
 }
@@ -108,42 +90,8 @@ func (r *SynchronizationRetryRunnable) Start(ctx context.Context) error {
 // the synchronization for it again.
 func (r *SynchronizationRetryRunnable) retryFailedSynchronizations(ctx context.Context) {
 	log.FromContext(ctx).Info("SynchronizationRetryRunnable: checking for retryable resources")
-	r.retryFailedSynchronizationsForOwnedResources(ctx)
 	r.retryFailedSynchronizationsForThirdPartyResources(ctx)
 	log.FromContext(ctx).Info("SynchronizationRetryRunnable: done checking for retryable resources")
-}
-
-// retryFailedSynchronizationsForOwnedResources inspects all resource types that are owned by the Dash0 operator
-// (notification channels, sampling rules, synthetic checks, views, ...) for resources whose last synchronization to the
-// Dash0 API failed with a retryable error, and triggers the synchronization for each such resource again. In contrast
-// to third-party resources, the synchronization results for owned resources are recorded in the status of the resource
-// itself, so each owned resource reconciler knows how to find its own resources with retryable synchronization errors.
-func (r *SynchronizationRetryRunnable) retryFailedSynchronizationsForOwnedResources(ctx context.Context) {
-	logger := logd.FromContext(ctx)
-	for _, controller := range r.ownedIacResourceController {
-		requests, err := controller.CreateReconcileRequestsForRetryableSyncErrors(ctx)
-		if err != nil {
-			logger.Error(
-				err,
-				fmt.Sprintf("failed to list %s resources for synchronization retry", controller.KindDisplayName()),
-			)
-			continue
-		}
-		for _, request := range requests {
-			logger.Info(fmt.Sprintf(
-				"retrying the synchronization of the %s %s due to a previous retryable synchronization error",
-				controller.KindDisplayName(),
-				request.NamespacedName,
-			))
-			if _, err := controller.Reconcile(ctx, request); err != nil {
-				logger.Error(err, fmt.Sprintf(
-					"failed to retry the synchronization of the %s %s",
-					controller.KindDisplayName(),
-					request.NamespacedName,
-				))
-			}
-		}
-	}
 }
 
 // retryFailedSynchronizationsForThirdPartyResources lists all Dash0 monitoring resources and, for each one, inspects
@@ -317,13 +265,6 @@ func persesDashboardSynchronizationResultHasRetryableError(
 		}
 	}
 	return false
-}
-
-// isRetryableSynchronizationError reports whether a recorded synchronization error (a non-empty error message together
-// with the HTTP status code the Dash0 API returned) should be retried. This is used for resource types owned by the
-// operator, whose status records a single synchronization error message plus its HTTP status code per endpoint/dataset.
-func isRetryableSynchronizationError(synchronizationError string, httpStatusCode int) bool {
-	return synchronizationError != "" && isRetryableHttpStatusCode(httpStatusCode)
 }
 
 // isRetryableHttpStatusCode reports whether a synchronization failure with the given HTTP status code should be retried.

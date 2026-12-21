@@ -104,6 +104,7 @@ var _ = Describe(
 				BeforeEach(
 					func() {
 						syntheticCheckReconciler = createSyntheticCheckReconciler(clusterId)
+						startApiSyncTestController(ctx, syntheticCheckReconciler)
 
 						// Set default API configs directly (not via SetDefaultApiConfigs) to avoid
 						// triggering maybeDoInitialSynchronizationOfAllResources, which would set
@@ -479,7 +480,7 @@ var _ = Describe(
 							},
 						)
 						Expect(err).NotTo(HaveOccurred())
-						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(result).To(Equal(reconcile.Result{RequeueAfter: synchronizationRetryBaseDelay}))
 
 						verifySyntheticCheckSynchronizationStatus(
 							ctx,
@@ -858,7 +859,7 @@ spec:
 						synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(resourceToRequestsResult)
 						Expect(synchronizationError).To(ContainSubstring("unable to convert the synthetic check"))
 						Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-						Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+						Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 					},
 				)
 			},

@@ -5,7 +5,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	prometheusv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
@@ -15,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
@@ -114,16 +112,15 @@ var _ = Describe("The synchronization retry runnable", func() {
 		})
 
 		DescribeTable(
-			"isRetryableSynchronizationError",
-			func(synchronizationError string, httpStatusCode int, expectedRetryable bool) {
-				Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(Equal(expectedRetryable))
+			"isRetryableHttpStatusCode",
+			func(httpStatusCode int, expectedRetryable bool) {
+				Expect(isRetryableHttpStatusCode(httpStatusCode)).To(Equal(expectedRetryable))
 			},
-			Entry("no error is not retryable", "", 0, false),
-			Entry("no error with a (stale) status code is not retryable", "", 503, false),
-			Entry("server error is retryable", "boom", 503, true),
-			Entry("rate limiting is retryable", "slow down", 429, true),
-			Entry("transport-level error (no status code) is retryable", "connection refused", 0, true),
-			Entry("client error is not retryable", "bad request", 400, false),
+			Entry("server error is retryable", 503, true),
+			Entry("rate limiting is retryable", 429, true),
+			Entry("transport-level error (no status code) is retryable", 0, true),
+			Entry("client error is not retryable", 400, false),
+			Entry("conflict is not retryable", 409, false),
 		)
 
 		DescribeTable(
@@ -191,7 +188,6 @@ var _ = Describe("The synchronization retry runnable", func() {
 				k8sClient,
 				persesDashboardCrdReconciler,
 				prometheusRuleCrdReconciler,
-				nil,
 				10*time.Minute,
 				logd.FromContext(ctx),
 			)
@@ -297,92 +293,7 @@ var _ = Describe("The synchronization retry runnable", func() {
 			Expect(drainQueue(queue)).To(BeEmpty())
 		})
 	})
-
-	Context("when retrying failed synchronizations for owned resources", Ordered, func() {
-		ctx := context.Background()
-
-		BeforeAll(func() {
-			EnsureTestNamespaceExists(ctx, k8sClient)
-		})
-
-		It("re-syncs every owned resource that has a retryable synchronization error", func() {
-			viewController := &recordingOwnedIacController{
-				kind: "view",
-				requests: []reconcile.Request{
-					{NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: "view-1"}},
-					{NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: "view-2"}},
-				},
-			}
-			checkController := &recordingOwnedIacController{
-				kind: "synthetic check",
-				requests: []reconcile.Request{
-					{NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: "check-1"}},
-				},
-			}
-			runnable := NewSynchronizationRetryRunnable(
-				k8sClient,
-				nil,
-				nil,
-				[]OwnedIacResourceSynchronizationController{viewController, checkController},
-				time.Minute,
-				logd.FromContext(ctx),
-			)
-
-			runnable.retryFailedSynchronizationsForOwnedResources(ctx)
-
-			Expect(viewController.reconciled).To(ConsistOf(viewController.requests))
-			Expect(checkController.reconciled).To(ConsistOf(checkController.requests))
-		})
-
-		It("continues with the remaining owned resource types when listing one type fails", func() {
-			failingController := &recordingOwnedIacController{kind: "view", listErr: errors.New("list failed")}
-			workingController := &recordingOwnedIacController{
-				kind: "synthetic check",
-				requests: []reconcile.Request{
-					{NamespacedName: types.NamespacedName{Namespace: TestNamespaceName, Name: "check-1"}},
-				},
-			}
-			runnable := NewSynchronizationRetryRunnable(
-				k8sClient,
-				nil,
-				nil,
-				[]OwnedIacResourceSynchronizationController{failingController, workingController},
-				time.Minute,
-				logd.FromContext(ctx),
-			)
-
-			runnable.retryFailedSynchronizationsForOwnedResources(ctx)
-
-			Expect(failingController.reconciled).To(BeEmpty())
-			Expect(workingController.reconciled).To(ConsistOf(workingController.requests))
-		})
-	})
 })
-
-// recordingOwnedIacController is a test double for OwnedIacResourceSynchronizationController that records the reconcile
-// requests it is asked to re-synchronize.
-type recordingOwnedIacController struct {
-	kind       string
-	requests   []reconcile.Request
-	listErr    error
-	reconciled []reconcile.Request
-}
-
-func (s *recordingOwnedIacController) KindDisplayName() string { return s.kind }
-
-func (s *recordingOwnedIacController) CreateReconcileRequestsForRetryableSyncErrors(
-	_ context.Context,
-) ([]reconcile.Request, error) {
-	return s.requests, s.listErr
-}
-
-func (s *recordingOwnedIacController) Reconcile(
-	_ context.Context,
-	request reconcile.Request,
-) (reconcile.Result, error) {
-	s.reconciled = append(s.reconciled, request)
-	return reconcile.Result{}, nil
-}
 
 func startWatching(ctx context.Context, resourceReconciler ThirdPartyResourceReconciler) {
 	_, cancel := context.WithCancel(ctx)
