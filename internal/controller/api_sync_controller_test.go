@@ -167,7 +167,19 @@ var _ = Describe("The shared API sync controller", func() {
 	)
 })
 
-// apiSyncTestTarget is a reconciler with an embedded apiSyncController.
+var _ = DescribeTable(
+	"retryable HTTP status codes",
+	func(httpStatusCode int, expectedRetryable bool) {
+		Expect(isRetryableHttpStatusCode(httpStatusCode)).To(Equal(expectedRetryable))
+	},
+	Entry("server error", 503, true),
+	Entry("rate limiting", 429, true),
+	Entry("transport-level error (no status code)", 0, true),
+	Entry("client error", 400, false),
+	Entry("conflict", 409, false),
+)
+
+// apiSyncTestTarget is a reconciler with an embedded apiSyncController or thirdPartyApiSync.
 type apiSyncTestTarget interface {
 	reconcile.Reconciler
 	triggerSource() *apiSyncTriggerSource

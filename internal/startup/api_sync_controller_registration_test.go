@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/yaml"
 
+	"github.com/dash0hq/dash0-operator/internal/controller"
 	"github.com/dash0hq/dash0-operator/internal/util"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,7 +19,7 @@ import (
 )
 
 var _ = Describe("API sync controller registration", func() {
-	It("registers one controller for every resource type that records synchronization results in its own status", func() {
+	It("registers one controller for every resource type that is synchronized to the Dash0 API", func() {
 		apiSyncControllers := newApiSyncControllers(
 			k8sClient,
 			k8sClient,
@@ -28,13 +29,22 @@ var _ = Describe("API sync controller registration", func() {
 			nil,
 			nil,
 			true,
+			controller.NewPersesDashboardCrdReconciler(
+				k8sClient,
+				k8sClient,
+				util.NewLeaderElectionAwareRunnable(),
+				nil,
+				controller.PersesDashboardConversionWebhookSettings{},
+			),
 		)
 		registeredKinds := make([]string, 0, len(apiSyncControllers))
 		for _, apiSyncController := range apiSyncControllers {
 			registeredKinds = append(registeredKinds, apiSyncController.Kind())
 		}
 
-		Expect(registeredKinds).To(ConsistOf(kindsWithSynchronizationResultsInStatus()))
+		Expect(registeredKinds).To(ConsistOf(
+			append(kindsWithSynchronizationResultsInStatus(), "PersesDashboard", "PrometheusRule"),
+		))
 	})
 })
 

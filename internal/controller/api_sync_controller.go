@@ -409,25 +409,7 @@ func (c *apiSyncController[T]) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 
 	syncResults := synchronizeViaApiAndUpdateStatus(ctx, c.syncType, unstructuredResource, resource, action, logger)
-
-	// Failed deletes are not retried: once the resource is gone, there is nothing left to reconcile.
-	if action == deleteAction || !syncResults.hasRetryableSynchronizationError() {
-		c.retries.forget(req)
-		return reconcile.Result{}, nil
-	}
-	delay, retry := c.retries.next(req)
-	if !retry {
-		return reconcile.Result{}, nil
-	}
-	logger.Info(
-		fmt.Sprintf(
-			"The synchronization of the %s %s failed with a retryable error, retrying in %s.",
-			kindDisplayName,
-			qualifiedName,
-			delay,
-		),
-	)
-	return reconcile.Result{RequeueAfter: delay}, nil
+	return c.retries.resultAfterSynchronization(req, kindDisplayName, action, syncResults, logger), nil
 }
 
 func (c *apiSyncController[T]) toUnstructured(resource T) (*unstructured.Unstructured, error) {
@@ -437,10 +419,11 @@ func (c *apiSyncController[T]) toUnstructured(resource T) (*unstructured.Unstruc
 	return structToMap(resource)
 }
 
-// apiSyncTriggerSource feeds reconcile requests that do not originate from a watch event (initial synchronization,
-// resynchronization after an API config change) into the workqueue of a controller, so they are processed like watch
-// events: one at a time per resource, and merged with requests for the same resource that are already queued.
-// Requests that arrive before the controller has been started are buffered until it starts.
+// apiSyncTriggerSource feeds reconcile requests that do not originate from a watch of the controller (initial
+// synchronization, resynchronization after an API config change, events of the watches for third-party resources)
+// into the workqueue of a controller, so they are processed like watch events: one at a time per resource, and merged
+// with requests for the same resource that are already queued. Requests that arrive before the controller has been
+// started are buffered until it starts.
 type apiSyncTriggerSource struct {
 	lock    sync.Mutex
 	queue   workqueue.TypedRateLimitingInterface[reconcile.Request]
@@ -512,6 +495,35 @@ func (r *apiSyncRetries) next(request reconcile.Request) (time.Duration, bool) {
 		return 0, false
 	}
 	return r.backoff.When(request), true
+}
+
+// resultAfterSynchronization returns the result of a reconcile request that has synchronized a resource: the request
+// is requeued with the next delay when the synchronization of a resource that still exists failed with a retryable
+// error. Failed deletes are not retried, once the resource is gone there is nothing left to reconcile.
+func (r *apiSyncRetries) resultAfterSynchronization(
+	request reconcile.Request,
+	kindDisplayName string,
+	action apiAction,
+	syncResults synchronizationResults,
+	logger logd.Logger,
+) reconcile.Result {
+	if action == deleteAction || !syncResults.hasRetryableSynchronizationError() {
+		r.forget(request)
+		return reconcile.Result{}
+	}
+	delay, retry := r.next(request)
+	if !retry {
+		return reconcile.Result{}
+	}
+	logger.Info(
+		fmt.Sprintf(
+			"The synchronization of the %s %s failed with a retryable error, retrying in %s.",
+			kindDisplayName,
+			request,
+			delay,
+		),
+	)
+	return reconcile.Result{RequeueAfter: delay}
 }
 
 func (r *apiSyncRetries) forget(request reconcile.Request) {

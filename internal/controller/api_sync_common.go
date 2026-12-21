@@ -389,6 +389,17 @@ func (s *synchronizationResults) hasRetryableSynchronizationError() bool {
 	return false
 }
 
+// isRetryableHttpStatusCode reports whether a synchronization failure with the given HTTP status code should be retried.
+// A synchronization is retried if it failed due to a server error (5xx) or rate limiting (429), or due to a
+// transport-level error where no HTTP response was received (status code 0, e.g. a network error or timeout). Client
+// errors (4xx other than 429), which typically indicate a validation issue or another permanent problem, are not
+// retried.
+func isRetryableHttpStatusCode(statusCode int) bool {
+	return statusCode == 0 ||
+		statusCode == http.StatusTooManyRequests ||
+		statusCode >= http.StatusInternalServerError
+}
+
 func (s *synchronizationResults) resourceSyncStatus() dash0common.Dash0ApiResourceSynchronizationStatus {
 	var hasError, hasSuccess bool
 

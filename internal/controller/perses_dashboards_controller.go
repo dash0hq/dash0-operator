@@ -43,7 +43,6 @@ import (
 type PersesDashboardCrdReconciler struct {
 	client.Client
 	apiReader                 client.Reader
-	queue                     *ThirdPartyResourceSyncQueue
 	leaderElectionAware       util.LeaderElectionAware
 	mgr                       ctrl.Manager
 	apiClientPool             *ApiClientPool
@@ -78,12 +77,12 @@ type PersesDashboardConversionWebhookSettings struct {
 
 type PersesDashboardReconciler struct {
 	client.Client
+	thirdPartyApiSync
 	// crdReconciler is a back-reference to the owning CRD reconciler so the inner reconciler can read the chosen API version (which
 	// depends on which versions the cluster's CRD currently serves; see PersesDashboardCrdReconciler.OnCrdChange).
 	crdReconciler              *PersesDashboardCrdReconciler
 	apiReader                  client.Reader
 	pseudoClusterUid           types.UID
-	queue                      *ThirdPartyResourceSyncQueue
 	apiClientPool              *ApiClientPool
 	defaultApiConfigs          selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
 	namespacedApiConfigs       selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
@@ -121,7 +120,6 @@ var (
 func NewPersesDashboardCrdReconciler(
 	k8sClient client.Client,
 	apiReader client.Reader,
-	queue *ThirdPartyResourceSyncQueue,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 	conversionWebhookSettings PersesDashboardConversionWebhookSettings,
@@ -132,7 +130,6 @@ func NewPersesDashboardCrdReconciler(
 	return &PersesDashboardCrdReconciler{
 		Client:                    k8sClient,
 		apiReader:                 apiReader,
-		queue:                     queue,
 		leaderElectionAware:       leaderElectionAware,
 		apiClientPool:             apiClientPool,
 		conversionWebhookSettings: conversionWebhookSettings,
@@ -255,12 +252,12 @@ func (r *PersesDashboardCrdReconciler) CreateThirdPartyResourceReconciler(pseudo
 		Client:               r.Client,
 		apiReader:            r.apiReader,
 		crdReconciler:        r,
-		queue:                r.queue,
 		pseudoClusterUid:     pseudoClusterUid,
 		apiClientPool:        r.apiClientPool,
 		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
 		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
 	}
+	r.persesDashboardReconciler.initThirdPartyApiSync(r.persesDashboardReconciler)
 }
 
 func (r *PersesDashboardCrdReconciler) ThirdPartyResourceReconciler() ThirdPartyResourceReconciler {
@@ -300,6 +297,29 @@ func (r *PersesDashboardCrdReconciler) SetupWithManager(
 	}
 
 	return nil
+}
+
+// SetupApiSyncController registers the controller that watches the PersesDashboard CRD and the controller that
+// synchronizes PersesDashboard resources with the manager.
+func (r *PersesDashboardCrdReconciler) SetupApiSyncController(
+	ctx context.Context,
+	mgr ctrl.Manager,
+	setup ApiSyncControllerSetup,
+) error {
+	if err := r.SetupWithManager(ctx, mgr, setup.StartupK8sClient, setup.Logger); err != nil {
+		return err
+	}
+	return r.persesDashboardReconciler.setupThirdPartyApiSyncController(
+		mgr,
+		"dash0_perses_dashboard_synchronization",
+		r.skipNameValidation,
+		setup.Retries,
+	)
+}
+
+// NotifyOperatorManagerJustBecameLeader is a no-op: the watch for PersesDashboard resources is started once the API
+// configs are set, which only happens on the leader.
+func (r *PersesDashboardCrdReconciler) NotifyOperatorManagerJustBecameLeader(context.Context, logd.Logger) {
 }
 
 func (r *PersesDashboardCrdReconciler) Create(
@@ -583,10 +603,6 @@ func (r *PersesDashboardReconciler) K8sClient() client.Client {
 	return r.Client
 }
 
-func (r *PersesDashboardReconciler) Queue() *ThirdPartyResourceSyncQueue {
-	return r.queue
-}
-
 func (r *PersesDashboardReconciler) ApiReader() client.Reader {
 	return r.apiReader
 }
@@ -620,7 +636,7 @@ func (r *PersesDashboardReconciler) Create(
 		e.Object.GetName(),
 	)
 
-	upsertViaApi(r, e.Object)
+	r.enqueue(e.Object, upsertAction, nil, 0)
 }
 
 func (r *PersesDashboardReconciler) Update(
@@ -654,7 +670,7 @@ func (r *PersesDashboardReconciler) Update(
 		e.ObjectNew.GetName(),
 	)
 
-	upsertViaApi(r, e.ObjectNew)
+	r.enqueue(e.ObjectNew, upsertAction, nil, 0)
 }
 
 func (r *PersesDashboardReconciler) Delete(
@@ -675,7 +691,7 @@ func (r *PersesDashboardReconciler) Delete(
 		e.Object.GetName(),
 	)
 
-	deleteViaApi(r, e.Object)
+	r.enqueue(e.Object, deleteAction, nil, 0)
 }
 
 func (r *PersesDashboardReconciler) Generic(
@@ -690,6 +706,7 @@ func (r *PersesDashboardReconciler) resyncViaApi(
 	ctx context.Context,
 	dashboardResource *unstructured.Unstructured,
 	originsInNamespace *existingOriginsInNamespace,
+	delay time.Duration,
 ) {
 	if persesDashboardReconcileRequestMetric != nil {
 		persesDashboardReconcileRequestMetric.Add(ctx, 1)
@@ -704,17 +721,7 @@ func (r *PersesDashboardReconciler) resyncViaApi(
 		dashboardResource.GetName(),
 	)
 
-	upsertViaApiWithOriginsInNamespace(r, dashboardResource, originsInNamespace)
-}
-
-func (r *PersesDashboardReconciler) Reconcile(
-	context.Context,
-	reconcile.Request,
-) (reconcile.Result, error) {
-	// Reconcile should not be called on the PersesDashboardReconciler, as we are using the TypedEventHandler interface
-	// directly when setting up the watch. We still need to implement the method, as the controller builder's Complete
-	// method requires implementing the Reconciler interface.
-	return reconcile.Result{}, nil
+	r.enqueue(dashboardResource, upsertAction, originsInNamespace, delay)
 }
 
 func (r *PersesDashboardReconciler) MapsToMultipleApiObjects() bool {
@@ -1029,11 +1036,10 @@ func (r *PersesDashboardReconciler) synchronizeNamespacedResources(
 		}
 
 		originsInNamespace := newExistingOriginsInNamespace(namespace)
+		var delay time.Duration
 		for i := range allDashboardResourcesInNamespace.Items {
-			r.resyncViaApi(ctx, &allDashboardResourcesInNamespace.Items[i], originsInNamespace)
-
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
+			r.resyncViaApi(ctx, &allDashboardResourcesInNamespace.Items[i], originsInNamespace, delay)
+			delay += apiSyncTriggerStagger
 		}
 		logger.Info(fmt.Sprintf("Triggering synchronization of dashboards in namespace %s has finished.", namespace))
 	}()

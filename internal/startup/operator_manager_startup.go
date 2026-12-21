@@ -327,9 +327,6 @@ var (
 	// webhookCertificates is only set if the webhook certificates are managed by the operator (self-signed mode of the
 	// Helm chart). It is nil if they are provided via a mounted Secret, for example by cert-manager.
 	webhookCertificates *webhookcerts.Manager
-
-	persesDashboardSynchronizationQueue *controller.ThirdPartyResourceSyncQueue
-	prometheusRuleSynchronizationQueue  *controller.ThirdPartyResourceSyncQueue
 )
 
 var (
@@ -1421,7 +1418,8 @@ func readOptionalDurationFromEnvironmentVariable(envVarName string, defaultValue
 
 // newApiSyncControllers creates the controllers for all resource types that the operator synchronizes to the Dash0 API.
 // Every type is listed here exactly once; setupApiSyncControllers and the API client, namespaced API client and
-// self-monitoring lists in startDash0Controllers take their entries from the returned slice.
+// self-monitoring lists in startDash0Controllers take their entries from the returned slice. The Perses dashboard
+// controller is created by the caller, which also needs it to react to changes of the webhook CA bundle.
 func newApiSyncControllers(
 	k8sClient client.Client,
 	apiReader client.Reader,
@@ -1431,6 +1429,7 @@ func newApiSyncControllers(
 	apiClientPool *controller.ApiClientPool,
 	datasetApiClientPool *controller.ApiClientPool,
 	signalControlEnabled bool,
+	persesDashboardCrdReconciler *controller.PersesDashboardCrdReconciler,
 ) []controller.ApiSyncController {
 	apiSyncControllers := []controller.ApiSyncController{
 		controller.NewSyntheticCheckReconciler(
@@ -1504,6 +1503,13 @@ func newApiSyncControllers(
 			viewEventRecorder,
 			apiClientPool,
 		),
+		persesDashboardCrdReconciler,
+		controller.NewPrometheusRuleCrdReconciler(
+			k8sClient,
+			apiReader,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
 		controller.NewTelemetryTransformationRuleReconciler(
 			k8sClient,
 			apiReader,
@@ -1542,41 +1548,20 @@ func setupApiSyncControllers(
 		},
 		Logger: setupLog,
 	}
+	if setup.Retries.Enabled {
+		setupLog.Info(fmt.Sprintf(
+			"Synchronizations to the Dash0 API that fail with a retryable error are retried with a growing delay of "+
+				"at most %s.",
+			setup.Retries.MaxDelay,
+		))
+	} else {
+		setupLog.Info("Retrying failed synchronizations to the Dash0 API is disabled (operator.iac.periodicRetry.enabled=false).")
+	}
 	for _, apiSyncController := range apiSyncControllers {
 		if err := apiSyncController.SetupApiSyncController(ctx, mgr, setup); err != nil {
 			return fmt.Errorf("unable to set up the %s reconciler: %w", apiSyncController.Kind(), err)
 		}
 		leaderElectionAwareRunnable.AddLeaderElectionClient(apiSyncController)
-	}
-	return nil
-}
-
-// setupSynchronizationRetryRunnable adds the periodic synchronization retry runnable to the manager, unless it has been
-// disabled via operator.iac.periodicRetry.enabled=false in the Helm values.
-func setupSynchronizationRetryRunnable(
-	mgr ctrl.Manager,
-	k8sClient client.Client,
-	persesDashboardCrdReconciler *controller.PersesDashboardCrdReconciler,
-	prometheusRuleCrdReconciler *controller.PrometheusRuleCrdReconciler,
-) error {
-	if !envVars.iacPeriodicRetryEnabled {
-		setupLog.Info("The periodic synchronization retry job is disabled (operator.iac.periodicRetry.enabled=false).")
-		return nil
-	}
-	setupLog.Info(
-		fmt.Sprintf(
-			"The periodic synchronization retry job is enabled and will run every %s.",
-			envVars.iacPeriodicRetryInterval,
-		),
-	)
-	if err := mgr.Add(controller.NewSynchronizationRetryRunnable(
-		k8sClient,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-		envVars.iacPeriodicRetryInterval,
-		setupLog,
-	)); err != nil {
-		return fmt.Errorf("unable to add the synchronization retry runnable to the manager: %w", err)
 	}
 	return nil
 }
@@ -1911,15 +1896,6 @@ func startOperatorManager(
 	if err != nil {
 		return err
 	}
-
-	defer func() {
-		if persesDashboardSynchronizationQueue != nil {
-			controller.StopProcessingThirdPartySynchronizationQueue(persesDashboardSynchronizationQueue, setupLog)
-		}
-		if prometheusRuleSynchronizationQueue != nil {
-			controller.StopProcessingThirdPartySynchronizationQueue(prometheusRuleSynchronizationQueue, setupLog)
-		}
-	}()
 
 	if err = mgr.Add(leaderElectionAwareRunnable); err != nil {
 		return fmt.Errorf("unable to add the leader election aware runnable: %w", err)
@@ -2268,31 +2244,6 @@ func startDash0Controllers(
 		setupLog.Info("The Signal Control reconciler has been started.")
 	} // closes else (Signal Control enabled)
 
-	apiSyncControllers := newApiSyncControllers(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		mgr.GetEventRecorder("dash0-view-controller"),
-		apiClientPool,
-		datasetApiClientPool,
-		cliArgs.featureSignalControlEnabled,
-	)
-	if err := setupApiSyncControllers(
-		ctx,
-		mgr,
-		apiSyncControllers,
-		leaderElectionAwareRunnable,
-		startupTasksK8sClient,
-	); err != nil {
-		return err
-	}
-
-	persesDashboardSynchronizationQueue =
-		controller.NewThirdPartyResourceSyncQueue("dash0-perses-dashboard-synchronization-queue")
-	prometheusRuleSynchronizationQueue =
-		controller.NewThirdPartyResourceSyncQueue("dash0-prometheus-rule-synchronization-queue")
-
 	persesConversionWebhookSettings := controller.PersesDashboardConversionWebhookSettings{
 		AutoPatchConversionWebhook: envVars.autoPatchPersesDashboardConversionWebhook,
 		OperatorNamespace:          envVars.operatorNamespace,
@@ -2305,13 +2256,29 @@ func startDash0Controllers(
 	persesDashboardCrdReconciler := controller.NewPersesDashboardCrdReconciler(
 		k8sClient,
 		mgr.GetAPIReader(),
-		persesDashboardSynchronizationQueue,
 		leaderElectionAwareRunnable,
 		apiClientPool,
 		persesConversionWebhookSettings,
 	)
-	if err := persesDashboardCrdReconciler.SetupWithManager(ctx, mgr, startupTasksK8sClient, setupLog); err != nil {
-		return fmt.Errorf("unable to set up the Perses dashboard reconciler: %w", err)
+	apiSyncControllers := newApiSyncControllers(
+		k8sClient,
+		mgr.GetAPIReader(),
+		clusterUid,
+		leaderElectionAwareRunnable,
+		mgr.GetEventRecorder("dash0-view-controller"),
+		apiClientPool,
+		datasetApiClientPool,
+		cliArgs.featureSignalControlEnabled,
+		persesDashboardCrdReconciler,
+	)
+	if err := setupApiSyncControllers(
+		ctx,
+		mgr,
+		apiSyncControllers,
+		leaderElectionAwareRunnable,
+		startupTasksK8sClient,
+	); err != nil {
+		return err
 	}
 	if webhookCertificates != nil {
 		webhookCertificates.Store().OnCaBundleChange(func([]byte) {
@@ -2319,40 +2286,11 @@ func startDash0Controllers(
 		})
 	}
 
-	prometheusRuleCrdReconciler := controller.NewPrometheusRuleCrdReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		prometheusRuleSynchronizationQueue,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := prometheusRuleCrdReconciler.SetupWithManager(ctx, mgr, startupTasksK8sClient, setupLog); err != nil {
-		return fmt.Errorf("unable to set up the Prometheus rule reconciler: %w", err)
-	}
-
-	controller.StartProcessingThirdPartySynchronizationQueue(persesDashboardSynchronizationQueue, setupLog)
-	controller.StartProcessingThirdPartySynchronizationQueue(prometheusRuleSynchronizationQueue, setupLog)
-
-	// Periodically retry synchronizing Prometheus rules and Perses dashboards for which the previous synchronization
-	// attempt failed due to a transient error (server error or rate limiting). This can be disabled or have its interval
-	// adjusted via operator.iac.periodicRetry in the Helm values.
-	if err = setupSynchronizationRetryRunnable(
-		mgr,
-		k8sClient,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-	); err != nil {
-		return err
-	}
-
 	setupLog.Info("Creating the self-monitoring OTel SDK starter.")
 	oTelSdkStarter = selfmonitoringapiaccess.NewOTelSdkStarter(delegatingZapCoreWrapper, common.NewDefaultExporterFactory())
 
 	setupLog.Info("Creating the operator configuration resource reconciler.")
-	apiClients := []controller.ApiClient{
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-	}
+	apiClients := make([]controller.ApiClient, 0, len(apiSyncControllers))
 	for _, apiSyncController := range apiSyncControllers {
 		apiClients = append(apiClients, apiSyncController)
 	}
@@ -2382,10 +2320,7 @@ func startDash0Controllers(
 	setupLog.Info("The operator configuration resource reconciler has been started.")
 
 	setupLog.Info("Creating the monitoring resource reconciler.")
-	namespacedApiClients := []controller.NamespacedApiClient{
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-	}
+	namespacedApiClients := make([]controller.NamespacedApiClient, 0, len(apiSyncControllers))
 	for _, apiSyncController := range apiSyncControllers {
 		namespacedApiClients = append(namespacedApiClients, apiSyncController)
 	}
@@ -2451,8 +2386,6 @@ func startDash0Controllers(
 	selfMonitoringClients := []selfmonitoringapiaccess.SelfMonitoringMetricsClient{
 		operatorConfigurationReconciler,
 		monitoringReconciler,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
 		&controller.ApiSyncMetrics{},
 		autoNamespaceMonitoringReconciler,
 	}

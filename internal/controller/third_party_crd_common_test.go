@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -25,113 +26,45 @@ import (
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
 
-var _ = Describe("The third-party resource synchronization queue", func() {
-	var queue *ThirdPartyResourceSyncQueue
-
-	BeforeEach(func() {
-		queue = NewThirdPartyResourceSyncQueue("test-queue")
-	})
-
-	AfterEach(func() {
-		queue.ShutDown()
-	})
+var _ = Describe("The pending synchronization jobs of third-party resources", func() {
+	ctx := context.Background()
 
 	It("replaces a pending job for the same resource", func() {
-		reconciler := &PrometheusRuleReconciler{}
-		queue.Add(syncJob(reconciler, "rule", "1", upsertAction))
-		queue.Add(syncJob(reconciler, "rule", "2", upsertAction))
-		queue.Add(syncJob(reconciler, "rule", "3", deleteAction))
-		Expect(queue.Len()).To(Equal(1))
+		reconciler := newThirdPartyTestReconciler()
+		reconciler.enqueue(resourceWithVersion("rule", "1"), upsertAction, nil, 0)
+		reconciler.enqueue(resourceWithVersion("rule", "2"), upsertAction, nil, 0)
+		reconciler.enqueue(resourceWithVersion("rule", "3"), deleteAction, nil, 0)
 
-		job, shutdown := queue.Get()
-		Expect(shutdown).To(BeFalse())
-		Expect(job.dash0ApiResource.GetResourceVersion()).To(Equal("3"))
+		Expect(reconciler.pendingJobs).To(HaveLen(1))
+		job := reconciler.pendingJobs[requestFor("rule")]
+		Expect(job.resource.GetResourceVersion()).To(Equal("3"))
 		Expect(job.action).To(Equal(deleteAction))
-		queue.Done(job)
-		Expect(queue.Len()).To(Equal(0))
 	})
 
-	It("keeps separate jobs for different resources and resource types", func() {
-		queue.Add(syncJob(&PrometheusRuleReconciler{}, "resource-1", "1", upsertAction))
-		queue.Add(syncJob(&PrometheusRuleReconciler{}, "resource-2", "1", upsertAction))
-		queue.Add(syncJob(&PersesDashboardReconciler{}, "resource-1", "1", upsertAction))
-		Expect(queue.Len()).To(Equal(3))
+	It("keeps separate jobs for different resources", func() {
+		reconciler := newThirdPartyTestReconciler()
+		reconciler.enqueue(resourceWithVersion("rule-1", "1"), upsertAction, nil, 0)
+		reconciler.enqueue(resourceWithVersion("rule-2", "1"), upsertAction, nil, 0)
+
+		Expect(reconciler.pendingJobs).To(HaveLen(2))
 	})
 
-	It("processes a job that is added while the same resource is in flight after the in-flight job is done", func() {
-		reconciler := &PrometheusRuleReconciler{}
-		queue.Add(syncJob(reconciler, "rule", "1", upsertAction))
-		inFlight, _ := queue.Get()
+	It("enqueues a request for every job, and only one for the same resource", func() {
+		reconciler := newThirdPartyTestReconciler()
+		reconciler.enqueue(resourceWithVersion("rule-1", "1"), upsertAction, nil, 0)
+		reconciler.enqueue(resourceWithVersion("rule-1", "2"), upsertAction, nil, 0)
+		reconciler.enqueue(resourceWithVersion("rule-2", "1"), upsertAction, nil, 0)
 
-		queue.Add(syncJob(reconciler, "rule", "2", upsertAction))
-		Expect(queue.Len()).To(Equal(2))
-
-		queue.Done(inFlight)
-		Expect(queue.Len()).To(Equal(1))
-		job, shutdown := queue.Get()
-		Expect(shutdown).To(BeFalse())
-		Expect(job.dash0ApiResource.GetResourceVersion()).To(Equal("2"))
-		Expect(queue.Len()).To(Equal(1))
-		queue.Done(job)
-		Expect(queue.Len()).To(Equal(0))
+		Expect(reconciler.triggers.pending).To(HaveLen(2))
 	})
 
-	It("marks a job as done even if its resource has been modified during processing", func() {
-		reconciler := &PrometheusRuleReconciler{}
-		queue.Add(syncJob(reconciler, "rule", "1", upsertAction))
-		inFlight, _ := queue.Get()
-		inFlight.dash0ApiResource.SetName("renamed")
-		queue.Done(inFlight)
+	It("ignores a request without a pending job", func() {
+		reconciler := newThirdPartyTestReconciler()
 
-		queue.Add(syncJob(reconciler, "rule", "2", upsertAction))
-		jobs := make(chan ThirdPartyResourceSyncJob, 1)
-		go func() {
-			job, _ := queue.Get()
-			jobs <- job
-		}()
-		var job ThirdPartyResourceSyncJob
-		Eventually(jobs).Should(Receive(&job))
-		Expect(job.dash0ApiResource.GetResourceVersion()).To(Equal("2"))
-		queue.Done(job)
-	})
+		result, err := reconciler.Reconcile(ctx, requestFor("rule"))
 
-	It("skips a resource whose latest job has already been taken by an earlier Get", func() {
-		reconciler := &PrometheusRuleReconciler{}
-		inFlightJob := syncJob(reconciler, "rule", "1", upsertAction)
-		queue.Add(inFlightJob)
-		inFlight, _ := queue.Get()
-		// Re-add the key without a job, as Add does when an earlier Get has taken its job in between.
-		queue.keys.Add(inFlightJob.key())
-		queue.Done(inFlight)
-		queue.Add(syncJob(reconciler, "other-rule", "1", upsertAction))
-
-		job, shutdown := queue.Get()
-		Expect(shutdown).To(BeFalse())
-		Expect(job.dash0ApiResource.GetName()).To(Equal("other-rule"))
-		queue.Done(job)
-		Expect(queue.Len()).To(Equal(0))
-	})
-
-	It("reports a shutdown", func() {
-		queue.ShutDown()
-		_, shutdown := queue.Get()
-		Expect(shutdown).To(BeTrue())
-	})
-
-	It("returns jobs added before the shutdown and discards jobs added after it", func() {
-		reconciler := &PrometheusRuleReconciler{}
-		queue.Add(syncJob(reconciler, "before-shutdown", "1", upsertAction))
-		queue.ShutDown()
-		queue.Add(syncJob(reconciler, "after-shutdown", "1", upsertAction))
-		Expect(queue.Len()).To(Equal(1))
-
-		job, shutdown := queue.Get()
-		Expect(shutdown).To(BeFalse())
-		Expect(job.dash0ApiResource.GetName()).To(Equal("before-shutdown"))
-		queue.Done(job)
-		_, shutdown = queue.Get()
-		Expect(shutdown).To(BeTrue())
-		Expect(queue.Len()).To(Equal(0))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result).To(Equal(reconcile.Result{}))
 	})
 })
 
@@ -139,25 +72,27 @@ var _ = Describe("The update event handlers of the third-party resource reconcil
 	ctx := context.Background()
 
 	type testCase struct {
-		createReconciler func(*ThirdPartyResourceSyncQueue) ThirdPartyResourceReconciler
+		createReconciler func() (ThirdPartyResourceReconciler, *thirdPartyApiSync)
 	}
 
 	prometheusRules := testCase{
-		createReconciler: func(queue *ThirdPartyResourceSyncQueue) ThirdPartyResourceReconciler {
-			return &PrometheusRuleReconciler{queue: queue}
+		createReconciler: func() (ThirdPartyResourceReconciler, *thirdPartyApiSync) {
+			reconciler := &PrometheusRuleReconciler{}
+			reconciler.initThirdPartyApiSync(reconciler)
+			return reconciler, &reconciler.thirdPartyApiSync
 		},
 	}
 	persesDashboards := testCase{
-		createReconciler: func(queue *ThirdPartyResourceSyncQueue) ThirdPartyResourceReconciler {
-			return &PersesDashboardReconciler{queue: queue}
+		createReconciler: func() (ThirdPartyResourceReconciler, *thirdPartyApiSync) {
+			reconciler := &PersesDashboardReconciler{}
+			reconciler.initThirdPartyApiSync(reconciler)
+			return reconciler, &reconciler.thirdPartyApiSync
 		},
 	}
 
 	DescribeTable("enqueue a synchronization job only if the resource version has changed",
-		func(tc testCase, oldResourceVersion string, newResourceVersion string, expectedQueueLength int) {
-			queue := NewThirdPartyResourceSyncQueue("test-queue")
-			defer queue.ShutDown()
-			reconciler := tc.createReconciler(queue)
+		func(tc testCase, oldResourceVersion string, newResourceVersion string, expectedPendingJobs int) {
+			reconciler, apiSync := tc.createReconciler()
 
 			reconciler.Update(
 				ctx,
@@ -168,7 +103,7 @@ var _ = Describe("The update event handlers of the third-party resource reconcil
 				&controllertest.TypedQueue[reconcile.Request]{},
 			)
 
-			Expect(queue.Len()).To(Equal(expectedQueueLength))
+			Expect(apiSync.pendingJobs).To(HaveLen(expectedPendingJobs))
 		},
 		Entry("Prometheus rule, unchanged resource version", prometheusRules, "1", "1", 0),
 		Entry("Prometheus rule, changed resource version", prometheusRules, "1", "2", 1),
@@ -302,17 +237,14 @@ func (w *firstPatchFailsStatusWriter) Patch(
 	return w.SubResourceWriter.Patch(ctx, obj, patch, opts...)
 }
 
-func syncJob(
-	reconciler ThirdPartyResourceReconciler,
-	name string,
-	resourceVersion string,
-	action apiAction,
-) ThirdPartyResourceSyncJob {
-	return ThirdPartyResourceSyncJob{
-		thirdPartyResourceReconciler: reconciler,
-		dash0ApiResource:             resourceWithVersion(name, resourceVersion),
-		action:                       action,
-	}
+func newThirdPartyTestReconciler() *PrometheusRuleReconciler {
+	reconciler := &PrometheusRuleReconciler{}
+	reconciler.initThirdPartyApiSync(reconciler)
+	return reconciler
+}
+
+func requestFor(name string) reconcile.Request {
+	return reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "test-namespace", Name: name}}
 }
 
 func resourceWithVersion(name string, resourceVersion string) *unstructured.Unstructured {
@@ -323,17 +255,50 @@ func resourceWithVersion(name string, resourceVersion string) *unstructured.Unst
 	return resource
 }
 
+func (s *thirdPartyApiSync) triggerSource() *apiSyncTriggerSource {
+	return &s.triggers
+}
+
+// addPendingJob adds a pending job without enqueuing a reconcile request, so a test can call Reconcile for it directly.
+func (s *thirdPartyApiSync) addPendingJob(request reconcile.Request, job *thirdPartySyncJob) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	if s.pendingJobs == nil {
+		s.pendingJobs = make(map[reconcile.Request]*thirdPartySyncJob)
+	}
+	s.pendingJobs[request] = job
+}
+
+func (s *thirdPartyApiSync) pendingJob(request reconcile.Request) *thirdPartySyncJob {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	return s.pendingJobs[request]
+}
+
+// unprocessedJobs returns the number of pending jobs that have not been attempted yet.
+func (s *thirdPartyApiSync) unprocessedJobs() int {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	count := 0
+	for _, job := range s.pendingJobs {
+		if !job.awaitingRetry {
+			count++
+		}
+	}
+	return count
+}
+
 // waitForThirdPartyResourceSynchronizationToFinish waits until no namespace-wide resync started by
-// synchronizeNamespacedResources is running anymore and the given synchronization queue is empty, that is, until all
-// synchronization work a spec has triggered has been processed and cannot spill over into the next spec.
+// synchronizeNamespacedResources is running anymore and every pending job has been attempted at least once, that is,
+// until all synchronization work a spec has triggered has been processed and cannot spill over into the next spec.
 func waitForThirdPartyResourceSynchronizationToFinish(
 	namespaceResyncsInFlight *atomic.Int32,
-	queue *ThirdPartyResourceSyncQueue,
+	apiSync *thirdPartyApiSync,
 ) {
 	GinkgoHelper()
-	// A resync adds its jobs to the queue before it finishes, hence the order of the two checks.
+	// A resync adds its jobs before it finishes, hence the order of the two checks.
 	Eventually(func(g Gomega) {
 		g.Expect(namespaceResyncsInFlight.Load()).To(BeZero())
-		g.Expect(queue.Len()).To(BeZero())
+		g.Expect(apiSync.unprocessedJobs()).To(BeZero())
 	}, 10*time.Second, 20*time.Millisecond).Should(Succeed())
 }
