@@ -924,7 +924,7 @@ operator:
     compressConfigMaps: false
 
     # Where the filelog receiver of the collector DaemonSet persists the offsets of the pod log files it reads, so that
-    # log records are neither lost nor sent twice when a collector pod restarts. One of:
+    # log records are not sent twice when a collector pod restarts. One of:
     # - auto (the default): store the offsets in a hostPath volume on each node (see filelogOffsetHostPath), if the
     #   cluster admits a collector pod with a writable hostPath volume; otherwise in a config map. On GKE Autopilot,
     #   the config map is always used, since GKE Autopilot does not admit writable hostPath volumes. Unless the
@@ -947,7 +947,7 @@ operator:
     #   on-premises clusters).
     # When switching from the config map to a volume, the offsets are migrated from the config map (except into a
     # user-provided volume on GKE Autopilot), which is deleted afterwards. Switching from a volume back to the config
-    # map does not carry the offsets over, so log records may be lost or sent twice during that switch.
+    # map does not carry the offsets over, so log records may be sent twice during that switch.
     # Must be left at auto when filelogOffsetSyncStorageVolume is set, which always takes precedence.
     # See https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/docs/advanced-configuration.md#filelog-offset-storage.
     filelogOffsetStorageMode: auto

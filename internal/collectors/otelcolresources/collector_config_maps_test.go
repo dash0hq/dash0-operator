@@ -6192,6 +6192,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(filePatterns).To(HaveLen(2))
 			Expect(filePatterns).To(ContainElement("/var/log/pods/namespace-1_*/*/*.log"))
 			Expect(filePatterns).To(ContainElement("/var/log/pods/namespace-2_*/*/*.log"))
+			Expect(fileLogReceiver["start_at"]).To(Equal("beginning"))
 
 			filelogServiceAttributeProcessor :=
 				ReadFromMap(collectorConfig, []string{"processors", "transform/logs/filelog_service_attributes"})
