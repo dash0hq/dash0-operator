@@ -183,10 +183,10 @@ custom resource definition for datasets should match snapshot:
                       description: Transformations Dash0 applies to ingested telemetry.
                       properties:
                         darkplane:
-                          description: Dash0DatasetDarkplane defines Darkplane-specific opt-ins for a dataset.
+                          description: Dash0DatasetDarkplane defines AI SDLC opt-ins for a dataset.
                           properties:
                             respectNativeCodingAgentTelemetry:
-                              description: Darkplane processing of OpenTelemetry telemetry natively emitted by coding agents.
+                              description: AI SDLC Insights processing of OpenTelemetry telemetry natively emitted by coding agents.
                               enum:
                                 - disabled
                                 - enabled
