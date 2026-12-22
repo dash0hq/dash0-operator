@@ -151,7 +151,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content:
             name: DASH0_KUBECTL_CONNECTOR_IMAGE
-            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/kubectl-connector:99.100.101
+            value: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/ghcr/dash0hq/agent0-connector:99.100.101
       - contains:
           path: spec.template.spec.containers[0].env
           content:

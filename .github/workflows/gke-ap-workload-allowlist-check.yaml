@@ -239,7 +239,7 @@ jobs:
           - gke-ap-filelog-offset-sync
           - gke-ap-filelog-offset-volume-ownership
           - gke-ap-target-allocator
-          - gke-ap-kubectl-connector
+          - gke-ap-agent0-connector
           - gke-ap-debuginfo-proxy
 
     steps:

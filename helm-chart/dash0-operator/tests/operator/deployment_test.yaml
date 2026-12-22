@@ -63,7 +63,7 @@ tests:
           value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[16].value
-          value: ghcr.io/dash0hq/kubectl-connector:99.100.101
+          value: ghcr.io/dash0hq/agent0-connector:99.100.101
       - equal:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_SYNTHETICS_WORKER_IMAGE
@@ -2358,7 +2358,7 @@ tests:
           value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[16].value
-          value: ghcr.io/dash0hq/kubectl-connector:99.100.101
+          value: ghcr.io/dash0hq/agent0-connector:99.100.101
       - equal:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_SYNTHETICS_WORKER_IMAGE

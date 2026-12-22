@@ -466,17 +466,18 @@ With operator versions that use the old resource names, and with installations v
 
 Until operator version 0.166.0, this component was called the agent0-connector, because Agent0 was its only user.
 Now that more than Agent0 uses the component, it is being renamed to "kubectl connector" in two steps.
-The first step renamed the Helm values and the fields of the `Dash0OperatorConfiguration` resource, the second step renamed the Kubernetes resources the operator creates for the connector and its container image.
+The first step renamed the Helm values and the fields of the `Dash0OperatorConfiguration` resource, the second step renamed the Kubernetes resources the operator creates for the connector.
+The container name and the image `ghcr.io/dash0hq/agent0-connector` keep the old name for now, because the GKE Autopilot workload allowlist for the connector only accepts them; they will be renamed in a later release.
 
 | Operator version                             | Helm values and `Dash0OperatorConfiguration` fields                                                          | Kubernetes resources and image                                                                                                                                  |
 |----------------------------------------------|--------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 0.159.0 to 0.166.0                           | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`, `spec.agent0Connector`, `status.agent0Connector` | deployment `dash0-operator-agent0-connector`, service account `-agent0-connector-sa`, cluster role `-agent0-connector-cr`, image `ghcr.io/dash0hq/agent0-connector` |
+| 0.159.0 to 0.166.0                           | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`, `spec.agent0Connector`, `status.agent0Connector` | deployment `dash0-operator-agent0-connector`, service account `-agent0-connector-sa`, cluster role `-agent0-connector-cr` |
 | first step (TODO: version)                   | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`, `spec.kubectlConnector`, `status.kubectlConnector` (old names as deprecated aliases) | unchanged: `agent0-connector`                                                                                                                                    |
-| second step (TODO: version) and later        | unchanged: `kubectlConnector` (old names as deprecated aliases)                                                | deployment `dash0-operator-kubectl-connector`, service account `-kubectl-connector-sa`, cluster role `-kubectl-connector-cr`, image `ghcr.io/dash0hq/kubectl-connector` |
+| second step (TODO: version) and later        | unchanged: `kubectlConnector` (old names as deprecated aliases)                                                | deployment `dash0-operator-kubectl-connector`, service account `-kubectl-connector-sa`, cluster role `-kubectl-connector-cr` |
 
 The prefix `dash0-operator` stands for the Helm release name or `operator.managedResourceNamePrefix`.
 The cluster roles the Helm chart renders for the operator manager follow the same pattern: `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro` before the second step, `dash0-operator-manager-kubectl-connector` and `dash0-operator-manager-kubectl-connector-ro` from the second step on.
-The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, the container name from `agent0-connector` to `kubectl-connector`, and the environment variables of the container from `DASH0_AGENT0_CONNECTOR_*` to `DASH0_KUBECTL_CONNECTOR_*`.
+The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, and the environment variables of the container from `DASH0_AGENT0_CONNECTOR_*` to `DASH0_KUBECTL_CONNECTOR_*`.
 The Kubernetes events the operator records for the connector on the `Dash0OperatorConfiguration` resource change their reasons from `Agent0ConnectorDeployed`, `Agent0ConnectorNotDeployed` and `Agent0ConnectorDisabled` to `KubectlConnectorDeployed`, `KubectlConnectorNotDeployed` and `KubectlConnectorDisabled`, and their reporting controller from `dash0-agent0-connector` to `dash0-kubectl-connector`.
 The connector's self-monitoring metrics change their prefix from `dash0.operator.agent0_connector.` to `dash0.operator.kubectl_connector.`, for example `dash0.operator.kubectl_connector.command.requests`.
 
@@ -495,10 +496,7 @@ Only resources with the old names that carry the labels the operator has set on 
 If you filter or alert on the event reasons or the metrics of the connector, switch them to the new names, see [Names and Operator Versions](#names-and-operator-versions).
 Metrics recorded before the upgrade keep their old names.
 
-If you mirror the operator's images into a private registry, mirror `ghcr.io/dash0hq/kubectl-connector` before you upgrade.
-With `global.image.registry`, the chart pulls `<registry>/dash0hq/kubectl-connector`; a pull-through cache needs no change.
-If you set `operator.kubectlConnectorImage.repository` (or the deprecated `operator.agent0ConnectorImage.repository`) to a repository in your registry, the chart keeps using that repository, so make sure it holds the image of the new version, copied from `ghcr.io/dash0hq/kubectl-connector`.
-New versions are no longer published to `ghcr.io/dash0hq/agent0-connector`.
+The image repository `ghcr.io/dash0hq/agent0-connector` does not change, so registry mirrors need no change either.
 
 ### Rolling Back to an Operator Version With the Old Resource Names
 

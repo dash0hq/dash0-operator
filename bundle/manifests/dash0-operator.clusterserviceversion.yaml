@@ -1820,7 +1820,7 @@ spec:
                 - name: DASH0_EDGE_PROXY_IMAGE
                   value: ghcr.io/dash0hq/edge-proxy:0.0.0
                 - name: DASH0_KUBECTL_CONNECTOR_IMAGE
-                  value: ghcr.io/dash0hq/kubectl-connector:0.0.0
+                  value: ghcr.io/dash0hq/agent0-connector:0.0.0
                 - name: DASH0_KUBECTL_CONNECTOR_ENABLED
                   value: "false"
                 - name: DASH0_SYNTHETICS_WORKER_IMAGE
@@ -1906,7 +1906,7 @@ spec:
                 - name: RELATED_IMAGE_EDGE_PROXY
                   value: ghcr.io/dash0hq/edge-proxy:0.0.0
                 - name: RELATED_IMAGE_KUBECTL_CONNECTOR
-                  value: ghcr.io/dash0hq/kubectl-connector:0.0.0
+                  value: ghcr.io/dash0hq/agent0-connector:0.0.0
                 - name: RELATED_IMAGE_SYNTHETICS_WORKER
                   value: ghcr.io/dash0hq/dash0-synthetics-worker:0.0.0
                 - name: RELATED_IMAGE_EBPF_PROFILER
@@ -2133,7 +2133,7 @@ spec:
     name: filelog-offset-volume-ownership
   - image: ghcr.io/dash0hq/edge-proxy:0.0.0
     name: edge-proxy
-  - image: ghcr.io/dash0hq/kubectl-connector:0.0.0
+  - image: ghcr.io/dash0hq/agent0-connector:0.0.0
     name: kubectl-connector
   - image: ghcr.io/dash0hq/dash0-synthetics-worker:0.0.0
     name: synthetics-worker

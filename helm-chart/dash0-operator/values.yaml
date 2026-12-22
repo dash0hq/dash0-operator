@@ -675,10 +675,9 @@ operator:
   # This value has been renamed from operator.agent0ConnectorImage. The old name is deprecated, but still works, see
   # operator.kubectlConnector below.
   kubectlConnectorImage:
-    # Operator versions up to the rename of the kubectl connector resources use the image repository
-    # ghcr.io/dash0hq/agent0-connector. Images are still published to that repository as well, but registry mirrors
-    # should copy ghcr.io/dash0hq/kubectl-connector from now on.
-    repository: "ghcr.io/dash0hq/kubectl-connector"
+    # The image keeps the repository name from before the rename, because the GKE Autopilot workload allowlist for the
+    # kubectl connector only accepts this repository.
+    repository: "ghcr.io/dash0hq/agent0-connector"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
     # pull image by digest instead of tag; if this is set, the tag value will be ignored

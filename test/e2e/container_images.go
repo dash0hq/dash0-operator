@@ -40,7 +40,7 @@ const (
 	targetAllocatorImageName              = "target-allocator"
 	signalControlCollectorImageName       = "signal-control-collector"
 	edgeProxyImageName                    = "edge-proxy"
-	agent0ConnectorImageName              = "kubectl-connector"
+	agent0ConnectorImageName              = "agent0-connector"
 	debuginfoProxyImageName               = "debuginfo-proxy"
 
 	tagLatest = "latest"
