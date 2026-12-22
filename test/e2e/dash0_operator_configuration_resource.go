@@ -448,7 +448,7 @@ func verifyAgent0ConnectorIsReportedAsDeployed(operatorConfigurationResourceName
 		agent0ConnectorDeployStatus,
 		kubectlconnector.StatusReasonDeployed,
 		agent0ConnectorEventReasons,
-		string(util.ReasonAgent0ConnectorDeployed),
+		string(util.ReasonKubectlConnectorDeployed),
 	)
 }
 
@@ -471,7 +471,7 @@ func verifyAgent0ConnectorIsReportedAsDisabled(operatorConfigurationResourceName
 		agent0ConnectorDeployStatus,
 		kubectlconnector.StatusReasonDisabled,
 		agent0ConnectorEventReasons,
-		string(util.ReasonAgent0ConnectorDisabled),
+		string(util.ReasonKubectlConnectorDisabled),
 	)
 }
 
@@ -507,9 +507,9 @@ func agent0ConnectorEventReasons(g Gomega, operatorConfigurationResourceUid stri
 	g.Expect(err).NotTo(HaveOccurred())
 
 	agent0ConnectorReasons := []string{
-		string(util.ReasonAgent0ConnectorDeployed),
-		string(util.ReasonAgent0ConnectorNotDeployed),
-		string(util.ReasonAgent0ConnectorDisabled),
+		string(util.ReasonKubectlConnectorDeployed),
+		string(util.ReasonKubectlConnectorNotDeployed),
+		string(util.ReasonKubectlConnectorDisabled),
 	}
 	var reasons []string
 	for _, line := range strings.Split(output, "\n") {

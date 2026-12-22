@@ -76,7 +76,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 
 	conflictingExtraConfig := func() util.ExtraConfig {
 		extraConfig := util.ExtraConfigDefaults
-		extraConfig.Agent0ConnectorMaxConcurrentCommands = 3
+		extraConfig.KubectlConnectorMaxConcurrentCommands = 3
 		extraConfig.EdgeProxyReplicas = 4
 		return extraConfig
 	}
@@ -170,7 +170,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 		Expect(countMessages(conflictMessage)).To(Equal(1))
 
 		extraConfig := conflictingExtraConfig()
-		extraConfig.Agent0ConnectorMaxConcurrentCommands = 5
+		extraConfig.KubectlConnectorMaxConcurrentCommands = 5
 		reporter.UpdateExtraConfig(ctx, extraConfig, logger)
 		Expect(countMessages(conflictMessage)).To(Equal(2))
 		Expect(countMessages(noConflictMessage)).To(Equal(0))

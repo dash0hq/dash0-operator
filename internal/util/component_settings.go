@@ -509,30 +509,30 @@ func (m *componentSettingsApplier) applyOperatorConfigurationComponents(
 	if kubectlConnector, fieldName := components.EffectiveKubectlConnector(); kubectlConnector != nil {
 		p := path + "." + fieldName
 		replaceValueIfSet(m, p+".maxConcurrentCommands", "operator.kubectlConnector.maxConcurrentCommands",
-			&effective.Agent0ConnectorMaxConcurrentCommands, defaults.Agent0ConnectorMaxConcurrentCommands,
+			&effective.KubectlConnectorMaxConcurrentCommands, defaults.KubectlConnectorMaxConcurrentCommands,
 			kubectlConnector.MaxConcurrentCommands)
 		replaceValueIfSet(m, p+".enablePprof", "operator.kubectlConnector.enablePprof",
-			&effective.Agent0ConnectorEnablePprof, defaults.Agent0ConnectorEnablePprof, kubectlConnector.EnablePprof)
+			&effective.KubectlConnectorEnablePprof, defaults.KubectlConnectorEnablePprof, kubectlConnector.EnablePprof)
 		if allowedKubectlCommands := kubectlConnector.AllowedKubectlCommands; allowedKubectlCommands != nil {
 			replaceValue(m, p+".allowedKubectlCommands", "operator.kubectlConnector.allowedKubectlCommands",
-				&effective.Agent0ConnectorAllowedKubectlCommands, defaults.Agent0ConnectorAllowedKubectlCommands,
-				mergeAllowedKubectlCommands(defaults.Agent0ConnectorAllowedKubectlCommands, allowedKubectlCommands))
+				&effective.KubectlConnectorAllowedKubectlCommands, defaults.KubectlConnectorAllowedKubectlCommands,
+				mergeAllowedKubectlCommands(defaults.KubectlConnectorAllowedKubectlCommands, allowedKubectlCommands))
 		}
 		m.applyContainerResources(
 			p+".containerResources",
 			"operator.kubectlConnector.containerResources",
-			&effective.Agent0ConnectorContainerResources,
-			defaults.Agent0ConnectorContainerResources,
+			&effective.KubectlConnectorContainerResources,
+			defaults.KubectlConnectorContainerResources,
 			kubectlConnector.ContainerResources,
 		)
 		m.applyWorkload(p, nestedHelmValues("operator.kubectlConnector"), workloadFields{
-			labels:         &effective.Agent0ConnectorLabels,
-			annotations:    &effective.Agent0ConnectorAnnotations,
-			podLabels:      &effective.Agent0ConnectorPodLabels,
-			podAnnotations: &effective.Agent0ConnectorPodAnnotations,
-			tolerations:    &effective.Agent0ConnectorTolerations,
-			nodeAffinity:   &effective.Agent0ConnectorNodeAffinity,
-		}, defaults.Agent0ConnectorNodeAffinity, kubectlConnector.WorkloadSettings)
+			labels:         &effective.KubectlConnectorLabels,
+			annotations:    &effective.KubectlConnectorAnnotations,
+			podLabels:      &effective.KubectlConnectorPodLabels,
+			podAnnotations: &effective.KubectlConnectorPodAnnotations,
+			tolerations:    &effective.KubectlConnectorTolerations,
+			nodeAffinity:   &effective.KubectlConnectorNodeAffinity,
+		}, defaults.KubectlConnectorNodeAffinity, kubectlConnector.WorkloadSettings)
 	}
 
 	if profiler := components.EbpfProfiler; profiler != nil {

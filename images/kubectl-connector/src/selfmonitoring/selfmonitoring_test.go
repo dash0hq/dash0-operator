@@ -31,7 +31,7 @@ func TestRecordMetrics(t *testing.T) {
 		t.Fatalf("cannot collect the recorded metrics: %v", err)
 	}
 
-	requests := findMetric(t, collected, "dash0.operator.agent0_connector.command.requests")
+	requests := findMetric(t, collected, "dash0.operator.kubectl_connector.command.requests")
 	requestsData, ok := requests.Data.(metricdata.Sum[int64])
 	if !ok {
 		t.Fatalf("expected the command requests metric to be an int64 sum, got %T", requests.Data)
@@ -39,17 +39,17 @@ func TestRecordMetrics(t *testing.T) {
 	if len(requestsData.DataPoints) != 2 {
 		t.Fatalf("expected one data point per command, got %d", len(requestsData.DataPoints))
 	}
-	verifyAttribute(t, requestsData.DataPoints, "dash0.operator.agent0_connector.command", "get")
-	verifyAttribute(t, requestsData.DataPoints, "dash0.operator.agent0_connector.command", CommandUnknown)
+	verifyAttribute(t, requestsData.DataPoints, "dash0.operator.kubectl_connector.command", "get")
+	verifyAttribute(t, requestsData.DataPoints, "dash0.operator.kubectl_connector.command", CommandUnknown)
 
-	errors := findMetric(t, collected, "dash0.operator.agent0_connector.command.errors")
+	errors := findMetric(t, collected, "dash0.operator.kubectl_connector.command.errors")
 	errorsData, ok := errors.Data.(metricdata.Sum[int64])
 	if !ok {
 		t.Fatalf("expected the command errors metric to be an int64 sum, got %T", errors.Data)
 	}
 	verifyAttribute(t, errorsData.DataPoints, "error.type", ErrorTypeTimedOut)
 
-	duration := findMetric(t, collected, "dash0.operator.agent0_connector.command.duration")
+	duration := findMetric(t, collected, "dash0.operator.kubectl_connector.command.duration")
 	durationData, ok := duration.Data.(metricdata.Histogram[float64])
 	if !ok {
 		t.Fatalf("expected the command duration metric to be a float64 histogram, got %T", duration.Data)

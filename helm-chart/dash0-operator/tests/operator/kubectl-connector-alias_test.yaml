@@ -60,11 +60,11 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 5'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 5'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: true'
+          pattern: 'kubectlConnectorEnablePprof: true'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
@@ -89,11 +89,11 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 2'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 2'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: false'
+          pattern: 'kubectlConnectorEnablePprof: false'
         template: operator/extra-config-map.yaml
 
   - it: should merge allowedKubectlCommands of the old name with the defaults
@@ -108,7 +108,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: '(?s)agent0ConnectorAllowedKubectlCommands:.*get: true.*logs: true'
+          pattern: '(?s)kubectlConnectorAllowedKubectlCommands:.*get: true.*logs: true'
         template: operator/extra-config-map.yaml
 
   - it: should apply custom cluster role rules from the old name
@@ -196,7 +196,7 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 3'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 3'
         template: operator/extra-config-map.yaml
 
   - it: should not print a deprecation notice when only the new names are used
@@ -264,7 +264,7 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 7'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 7'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: raw
@@ -294,7 +294,7 @@ tests:
           value: dash0-operator-controller
       - notMatchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof'
+          pattern: 'kubectlConnectorEnablePprof'
         template: operator/extra-config-map.yaml
       - containsDocument:
           kind: ClusterRole
@@ -316,7 +316,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: false'
+          pattern: 'kubectlConnectorEnablePprof: false'
         template: operator/extra-config-map.yaml
 
   - it: should let an old 0 win over a new non-default number
@@ -332,7 +332,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 0'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 0'
         template: operator/extra-config-map.yaml
 
   # image

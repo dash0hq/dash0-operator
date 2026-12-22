@@ -149,17 +149,17 @@ type ExtraConfig struct {
 	EdgeProxyPodLabels      map[string]string `json:"edgeProxyPodLabels,omitempty"`
 	EdgeProxyPodAnnotations map[string]string `json:"edgeProxyPodAnnotations,omitempty"`
 
-	Agent0ConnectorMaxConcurrentCommands  int32                              `json:"agent0ConnectorMaxConcurrentCommands,omitempty"`
-	Agent0ConnectorEnablePprof            bool                               `json:"agent0ConnectorEnablePprof,omitempty"`
-	Agent0ConnectorClusterRoleRules       []rbacv1.PolicyRule                `json:"agent0ConnectorClusterRoleRules,omitempty"`
-	Agent0ConnectorAllowedKubectlCommands map[string]bool                    `json:"agent0ConnectorAllowedKubectlCommands,omitempty"`
-	Agent0ConnectorContainerResources     ResourceRequirementsWithGoMemLimit `json:"agent0ConnectorContainerResources"`
-	Agent0ConnectorLabels                 map[string]string                  `json:"agent0ConnectorLabels,omitempty"`
-	Agent0ConnectorAnnotations            map[string]string                  `json:"agent0ConnectorAnnotations,omitempty"`
-	Agent0ConnectorPodLabels              map[string]string                  `json:"agent0ConnectorPodLabels,omitempty"`
-	Agent0ConnectorPodAnnotations         map[string]string                  `json:"agent0ConnectorPodAnnotations,omitempty"`
-	Agent0ConnectorTolerations            []corev1.Toleration                `json:"agent0ConnectorTolerations,omitempty"`
-	Agent0ConnectorNodeAffinity           *corev1.NodeAffinity               `json:"agent0ConnectorNodeAffinity,omitempty"`
+	KubectlConnectorMaxConcurrentCommands  int32                              `json:"kubectlConnectorMaxConcurrentCommands,omitempty"`
+	KubectlConnectorEnablePprof            bool                               `json:"kubectlConnectorEnablePprof,omitempty"`
+	KubectlConnectorClusterRoleRules       []rbacv1.PolicyRule                `json:"kubectlConnectorClusterRoleRules,omitempty"`
+	KubectlConnectorAllowedKubectlCommands map[string]bool                    `json:"kubectlConnectorAllowedKubectlCommands,omitempty"`
+	KubectlConnectorContainerResources     ResourceRequirementsWithGoMemLimit `json:"kubectlConnectorContainerResources"`
+	KubectlConnectorLabels                 map[string]string                  `json:"kubectlConnectorLabels,omitempty"`
+	KubectlConnectorAnnotations            map[string]string                  `json:"kubectlConnectorAnnotations,omitempty"`
+	KubectlConnectorPodLabels              map[string]string                  `json:"kubectlConnectorPodLabels,omitempty"`
+	KubectlConnectorPodAnnotations         map[string]string                  `json:"kubectlConnectorPodAnnotations,omitempty"`
+	KubectlConnectorTolerations            []corev1.Toleration                `json:"kubectlConnectorTolerations,omitempty"`
+	KubectlConnectorNodeAffinity           *corev1.NodeAffinity               `json:"kubectlConnectorNodeAffinity,omitempty"`
 
 	EbpfProfilerContainerResources ResourceRequirementsWithGoMemLimit `json:"ebpfProfilerContainerResources"`
 	EbpfProfilerLabels             map[string]string                  `json:"ebpfProfilerLabels,omitempty"`
@@ -271,7 +271,7 @@ var (
 				corev1.ResourceMemory: resource.MustParse("12Mi"),
 			},
 		},
-		Agent0ConnectorContainerResources: ResourceRequirementsWithGoMemLimit{
+		KubectlConnectorContainerResources: ResourceRequirementsWithGoMemLimit{
 			Limits: corev1.ResourceList{
 				corev1.ResourceMemory: resource.MustParse("256Mi"),
 			},
@@ -317,9 +317,9 @@ var (
 				corev1.ResourceMemory: resource.MustParse("128Mi"),
 			},
 		},
-		EdgeProxyNodeAffinity:                defaultNodeAffinity(),
-		Agent0ConnectorMaxConcurrentCommands: 2,
-		Agent0ConnectorAllowedKubectlCommands: map[string]bool{
+		EdgeProxyNodeAffinity:                 defaultNodeAffinity(),
+		KubectlConnectorMaxConcurrentCommands: 2,
+		KubectlConnectorAllowedKubectlCommands: map[string]bool{
 			"api-resources": true,
 			"api-versions":  true,
 			"auth":          true,
@@ -331,7 +331,7 @@ var (
 			"top":           true,
 			"version":       true,
 		},
-		Agent0ConnectorNodeAffinity: defaultNodeAffinity(),
+		KubectlConnectorNodeAffinity: defaultNodeAffinity(),
 		EbpfProfilerContainerResources: ResourceRequirementsWithGoMemLimit{
 			Limits: corev1.ResourceList{
 				corev1.ResourceMemory: resource.MustParse("640Mi"),
@@ -494,8 +494,8 @@ func readExtraConfigurationFromFile(
 		&defaults.SignalControlCollectorConfigurationReloaderContainerResources,
 	)
 	applyDefaults(
-		&extraConfig.Agent0ConnectorContainerResources,
-		&defaults.Agent0ConnectorContainerResources,
+		&extraConfig.KubectlConnectorContainerResources,
+		&defaults.KubectlConnectorContainerResources,
 	)
 
 	return *extraConfig, nil
@@ -562,14 +562,14 @@ func applyDefaultsForMissingKeys(extraConfig *ExtraConfig, defaults *ExtraConfig
 	if missing("edgeProxyNodeAffinity") {
 		extraConfig.EdgeProxyNodeAffinity = defaults.EdgeProxyNodeAffinity.DeepCopy()
 	}
-	if missing("agent0ConnectorMaxConcurrentCommands") {
-		extraConfig.Agent0ConnectorMaxConcurrentCommands = defaults.Agent0ConnectorMaxConcurrentCommands
+	if missing("kubectlConnectorMaxConcurrentCommands") {
+		extraConfig.KubectlConnectorMaxConcurrentCommands = defaults.KubectlConnectorMaxConcurrentCommands
 	}
-	if missing("agent0ConnectorAllowedKubectlCommands") {
-		extraConfig.Agent0ConnectorAllowedKubectlCommands = maps.Clone(defaults.Agent0ConnectorAllowedKubectlCommands)
+	if missing("kubectlConnectorAllowedKubectlCommands") {
+		extraConfig.KubectlConnectorAllowedKubectlCommands = maps.Clone(defaults.KubectlConnectorAllowedKubectlCommands)
 	}
-	if missing("agent0ConnectorNodeAffinity") {
-		extraConfig.Agent0ConnectorNodeAffinity = defaults.Agent0ConnectorNodeAffinity.DeepCopy()
+	if missing("kubectlConnectorNodeAffinity") {
+		extraConfig.KubectlConnectorNodeAffinity = defaults.KubectlConnectorNodeAffinity.DeepCopy()
 	}
 	if missing("ebpfProfilerContainerResources") {
 		extraConfig.EbpfProfilerContainerResources = defaults.EbpfProfilerContainerResources.DeepCopy()

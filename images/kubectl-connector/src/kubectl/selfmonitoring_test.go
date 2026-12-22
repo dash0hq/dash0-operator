@@ -125,7 +125,7 @@ func TestExecuteCommandRequestRecordsMetrics(t *testing.T) {
 // The names and attribute keys of the connector's metrics, duplicated here deliberately: asserting on the literal
 // names is what makes a rename of an emitted metric visible as a test failure.
 const (
-	metricNamePrefix          = "dash0.operator.agent0_connector."
+	metricNamePrefix          = "dash0.operator.kubectl_connector."
 	commandRequestsMetricName = metricNamePrefix + "command.requests"
 	commandErrorsMetricName   = metricNamePrefix + "command.errors"
 	commandDurationMetricName = metricNamePrefix + "command.duration"

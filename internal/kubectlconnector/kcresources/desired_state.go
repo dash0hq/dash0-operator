@@ -451,8 +451,8 @@ func assembleClusterRole(c *util.Agent0ConnectorConfig, extraConfig util.ExtraCo
 // operator.kubectlConnector.clusterRole.additionalRules (which the chart merges with its copy of the default rules) is
 // set.
 func clusterRoleRules(extraConfig util.ExtraConfig) []rbacv1.PolicyRule {
-	if len(extraConfig.Agent0ConnectorClusterRoleRules) > 0 {
-		return cloneRbacRules(extraConfig.Agent0ConnectorClusterRoleRules)
+	if len(extraConfig.KubectlConnectorClusterRoleRules) > 0 {
+		return cloneRbacRules(extraConfig.KubectlConnectorClusterRoleRules)
 	}
 	return cloneRbacRules(defaultKubectlConnectorRbacRules)
 }
@@ -618,7 +618,7 @@ func assembleDeployment(
 	replicas := int32(1)
 	deploymentName := DeploymentName(c.NamePrefix)
 
-	maxConcurrentCommands := extraConfig.Agent0ConnectorMaxConcurrentCommands
+	maxConcurrentCommands := extraConfig.KubectlConnectorMaxConcurrentCommands
 	if maxConcurrentCommands < 1 {
 		maxConcurrentCommands = defaultMaxConcurrentCommands
 	}
@@ -629,7 +629,7 @@ func assembleDeployment(
 		Env: []corev1.EnvVar{
 			{
 				Name:  util.EnvVarGoMemLimit,
-				Value: extraConfig.Agent0ConnectorContainerResources.EffectiveGoMemLimitPercent(util.Agent0ConnectorGoMemLimitPercent),
+				Value: extraConfig.KubectlConnectorContainerResources.EffectiveGoMemLimitPercent(util.Agent0ConnectorGoMemLimitPercent),
 			},
 			{
 				// The kubectl connector workload uses the pseudo cluster UID as its client ID when connecting to the
@@ -683,7 +683,7 @@ func assembleDeployment(
 				Type: corev1.SeccompProfileTypeRuntimeDefault,
 			},
 		},
-		Resources: extraConfig.Agent0ConnectorContainerResources.ToResourceRequirements(),
+		Resources: extraConfig.KubectlConnectorContainerResources.ToResourceRequirements(),
 	}
 
 	if authTokenEnvVar != nil {
@@ -694,10 +694,10 @@ func assembleDeployment(
 
 	container.Env = append(container.Env, corev1.EnvVar{
 		Name:  allowedKubectlCommandsEnvVarName,
-		Value: joinAllowedKubectlCommands(extraConfig.Agent0ConnectorAllowedKubectlCommands),
+		Value: joinAllowedKubectlCommands(extraConfig.KubectlConnectorAllowedKubectlCommands),
 	})
 
-	if extraConfig.Agent0ConnectorEnablePprof {
+	if extraConfig.KubectlConnectorEnablePprof {
 		container.Env = append(container.Env, corev1.EnvVar{
 			Name:  common.PprofPortEnvVarName,
 			Value: pprofPort,
@@ -718,7 +718,7 @@ func assembleDeployment(
 
 	podSpec := corev1.PodSpec{
 		ServiceAccountName: ServiceAccountName(c.NamePrefix),
-		Tolerations:        extraConfig.Agent0ConnectorTolerations,
+		Tolerations:        extraConfig.KubectlConnectorTolerations,
 		Containers: []corev1.Container{
 			container,
 		},
@@ -746,9 +746,9 @@ func assembleDeployment(
 		templateLabels[gkeAutopilotAllowlistKey] = gkeAutopilotAllowlistValue
 	}
 
-	if extraConfig.Agent0ConnectorNodeAffinity != nil {
+	if extraConfig.KubectlConnectorNodeAffinity != nil {
 		podSpec.Affinity = &corev1.Affinity{
-			NodeAffinity: extraConfig.Agent0ConnectorNodeAffinity,
+			NodeAffinity: extraConfig.KubectlConnectorNodeAffinity,
 		}
 	}
 
@@ -760,8 +760,8 @@ func assembleDeployment(
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        deploymentName,
 			Namespace:   c.OperatorNamespace,
-			Labels:      util.MergeMaps(labels(), extraConfig.Agent0ConnectorLabels),
-			Annotations: util.MergeMaps(nil, extraConfig.Agent0ConnectorAnnotations),
+			Labels:      util.MergeMaps(labels(), extraConfig.KubectlConnectorLabels),
+			Annotations: util.MergeMaps(nil, extraConfig.KubectlConnectorAnnotations),
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
@@ -773,8 +773,8 @@ func assembleDeployment(
 			},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels:      util.MergeMaps(templateLabels, extraConfig.Agent0ConnectorPodLabels),
-					Annotations: util.MergeMaps(nil, extraConfig.Agent0ConnectorPodAnnotations),
+					Labels:      util.MergeMaps(templateLabels, extraConfig.KubectlConnectorPodLabels),
+					Annotations: util.MergeMaps(nil, extraConfig.KubectlConnectorPodAnnotations),
 				},
 				Spec: podSpec,
 			},

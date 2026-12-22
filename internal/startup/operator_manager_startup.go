@@ -3079,7 +3079,7 @@ func setupAgent0ConnectorManager(
 		extraConfigDefaults,
 		developmentMode,
 		agent0ConnectorResourceManager,
-		mgr.GetEventRecorder("dash0-agent0-connector"),
+		mgr.GetEventRecorder("dash0-kubectl-connector"),
 		leaderElectionAwareRunnable,
 	)
 	extraConfigMapWatcher.AddClient(agent0ConnectorManager)

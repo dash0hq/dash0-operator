@@ -221,9 +221,9 @@ func (m *KubectlConnectorManager) reportKubectlConnectorStatus(
 		return
 	}
 	if deployed {
-		util.QueueAgent0ConnectorDeployedEvent(m.eventRecorder, operatorConfigurationResource)
+		util.QueueKubectlConnectorDeployedEvent(m.eventRecorder, operatorConfigurationResource)
 	} else {
-		util.QueueAgent0ConnectorNotDeployedEvent(m.eventRecorder, operatorConfigurationResource, message)
+		util.QueueKubectlConnectorNotDeployedEvent(m.eventRecorder, operatorConfigurationResource, message)
 	}
 }
 
@@ -250,7 +250,7 @@ func (m *KubectlConnectorManager) reportKubectlConnectorDisabled(
 	if !changed {
 		return
 	}
-	util.QueueAgent0ConnectorDisabledEvent(m.eventRecorder, operatorConfigurationResource, kubectlConnectorDisabledMessage)
+	util.QueueKubectlConnectorDisabledEvent(m.eventRecorder, operatorConfigurationResource, kubectlConnectorDisabledMessage)
 }
 
 // updateKubectlConnectorStatus applies the given modification to the status of the Dash0OperatorConfiguration resource
