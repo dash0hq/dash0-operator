@@ -56,6 +56,20 @@ const (
 	// in exporters.partial.yaml.template. The maximum limits the number of concurrent requests to the backend.
 	nonDash0ExporterMinNumConsumers = 20
 	nonDash0ExporterMaxNumConsumers = 100
+	// fileLogMaxLogSizeQueueDivisor relates the max_log_size of the file_log receivers' container parser to the sending
+	// queue capacity, see fileLogMaxLogSizeBytes. The container parser and the file_log receiver each batch up to 100
+	// log records, and each appends a complete incoming batch to a batch that is not full yet, so a request of the
+	// file_log receiver can hold up to about 200 log records. A recombined log record can exceed max_log_size by one
+	// partial line of the container runtime (16 KiB). The sending queue rejects a request that is larger than its
+	// capacity, which the file_log receiver retries until it gives up and drops the request, without reading any other
+	// log line in the meantime.
+	fileLogMaxLogSizeQueueDivisor = 256
+	// fileLogMaxLogSizeLowerBound is the smallest max_log_size, which also applies to collectors with very small
+	// sending queues.
+	fileLogMaxLogSizeLowerBound = 100 * 1024
+	// fileLogMaxLogSizeUpperBound is the largest max_log_size, the maximum size of a log body that the Dash0 backend
+	// accepts without truncating it.
+	fileLogMaxLogSizeUpperBound = mebibyte
 )
 
 // exporterBatching holds the sending_queue settings that are rendered for every exporter, see the sendingQueue
@@ -203,6 +217,9 @@ type collectorConfigurationTemplateValues struct {
 	MemoryLimiterSpikeLimitMiB int
 	// OtlpGrpcMaxRecvMsgSizeMiB is the max_recv_msg_size_mib of the OTLP gRPC receiver, see otlpGrpcMaxRecvMsgSizeMiB.
 	OtlpGrpcMaxRecvMsgSizeMiB uint64
+	// FileLogMaxLogSizeBytes is the max_log_size of the container parser of the file_log receivers, see
+	// fileLogMaxLogSizeBytes.
+	FileLogMaxLogSizeBytes uint64
 }
 
 var (
@@ -553,6 +570,15 @@ func exporterQueueSizeBytes(config *oTelColConfig, collectorMemoryLimit resource
 	).QueueSizeBytes
 }
 
+// fileLogMaxLogSizeBytes derives the max_log_size of the container parser of the file_log receivers from the sending
+// queue capacity of the collector's exporters. The container runtime splits long log lines into partial lines, which
+// the container parser joins again up to max_log_size; longer lines arrive as several log records. The limit is chosen
+// so that a request of the file_log receiver with records of that size always fits into the sending queue, see
+// fileLogMaxLogSizeQueueDivisor, and it is bounded by fileLogMaxLogSizeLowerBound and fileLogMaxLogSizeUpperBound.
+func fileLogMaxLogSizeBytes(queueSizeBytes uint64) uint64 {
+	return min(max(queueSizeBytes/fileLogMaxLogSizeQueueDivisor, fileLogMaxLogSizeLowerBound), fileLogMaxLogSizeUpperBound)
+}
+
 // newCollectorConfigurationTemplateValues derives the values for one collector configuration template from the
 // operator's collector configuration. It is the single place where the template's view of the configuration is
 // assembled, which allows tests to inspect the exact values a template is rendered with.
@@ -604,17 +630,18 @@ func newCollectorConfigurationTemplateValues(
 	if config.EbpfProfilerEnabled {
 		podAssociationPipelines["ebpf-profiler"] = "k8s_attributes/profiles"
 	}
+	exporterBatching := newExporterBatching(
+		config.SendBatchSize,
+		config.SendBatchMaxSize,
+		config.SendingQueueSizeMiB,
+		memoryLimiterSoftMiB,
+	)
 
 	return &collectorConfigurationTemplateValues{
 		OperatorNamespace: config.OperatorNamespace,
 		NamePrefix:        config.NamePrefix,
 		Exporters:         config.Exporters,
-		ExporterBatching: newExporterBatching(
-			config.SendBatchSize,
-			config.SendBatchMaxSize,
-			config.SendingQueueSizeMiB,
-			memoryLimiterSoftMiB,
-		),
+		ExporterBatching:  exporterBatching,
 		KubernetesInfrastructureMetricsCollectionEnabled: config.KubernetesInfrastructureMetricsCollectionEnabled,
 		CollectPodLabelsAndAnnotationsEnabled:            config.CollectPodLabelsAndAnnotationsEnabled,
 		CollectNamespaceLabelsAndAnnotationsEnabled:      config.CollectNamespaceLabelsAndAnnotationsEnabled,
@@ -669,6 +696,7 @@ func newCollectorConfigurationTemplateValues(
 			collectorMemoryLimit,
 			upstreamCollectorMemoryLimits,
 		),
+		FileLogMaxLogSizeBytes: fileLogMaxLogSizeBytes(exporterBatching.QueueSizeBytes),
 	}
 }
 

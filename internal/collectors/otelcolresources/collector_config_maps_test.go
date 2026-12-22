@@ -4381,6 +4381,54 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
 	)
 
+	DescribeTable("should derive the max_log_size of the file_log receivers from the sending queue capacity", func(
+		daemonSetMemoryLimit string,
+		sendingQueueSizeMiB *uint32,
+		expectedMaxLogSize int,
+	) {
+		config := &oTelColConfig{
+			OperatorNamespace:   OperatorNamespace,
+			NamePrefix:          namePrefix,
+			Exporters:           cmTestSingleDefaultOtlpExporter(),
+			SendingQueueSizeMiB: sendingQueueSizeMiB,
+			SelfMonitoringConfiguration: selfmonitoringapiaccess.SelfMonitoringConfiguration{
+				SelfMonitoringEnabled: true,
+			},
+			PrometheusCrdSupportEnabled: true,
+		}
+		if daemonSetMemoryLimit != "" {
+			config.DaemonSetCollectorMemoryLimit = resource.MustParse(daemonSetMemoryLimit)
+		}
+		configMap, err := assembleDaemonSetCollectorConfigMap(
+			config, monitoredNamespaces, monitoredNamespaces, nil, nil, nil, TargetAllocatorMtlsConfig{}, false)
+		Expect(err).ToNot(HaveOccurred())
+		collectorConfig := parseConfigMapContent(configMap)
+		for _, receiverName := range []string{"file_log", "file_log/selfmonitoring"} {
+			operators := ReadFromMap(collectorConfig, []string{"receivers", receiverName, "operators"}).([]any)
+			containerParser := operators[0].(map[string]any)
+			Expect(containerParser["type"]).To(Equal("container"), receiverName)
+			Expect(containerParser["max_log_size"]).To(Equal(expectedMaxLogSize), receiverName)
+		}
+	},
+		// The queue gets 20% of the memory_limiter soft limit, max_log_size is 1/256 of the queue capacity.
+		Entry("with the default memory limit (queue capacity 74 MiB)", "500Mi", nil, 74*1024*1024/256),
+		Entry("with the default queue capacity if the collector has no memory limit (64 MiB)", "", nil, 256*1024),
+		Entry("with a larger memory limit (queue capacity 174 MiB)", "1Gi", nil, 174*1024*1024/256),
+		Entry("with at most 1 MiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, 1024*1024),
+		Entry("with the configured queue capacity", "500Mi", ptr.To(uint32(100)), 100*1024*1024/256),
+		Entry("with at least 100 KiB for small queue capacities", "500Mi", ptr.To(uint32(20)), 100*1024),
+	)
+
+	DescribeTable("should bound max_log_size of the file_log receivers", func(queueSizeBytes uint64, expected uint64) {
+		Expect(fileLogMaxLogSizeBytes(queueSizeBytes)).To(Equal(expected))
+	},
+		Entry("with the lower bound for an empty queue", uint64(0), uint64(100*1024)),
+		Entry("with the lower bound up to a queue capacity of 25 MiB", uint64(25*1024*1024), uint64(100*1024)),
+		Entry("with 1/256 of the queue capacity", uint64(64*1024*1024), uint64(256*1024)),
+		Entry("with the upper bound from a queue capacity of 256 MiB", uint64(256*1024*1024), uint64(1024*1024)),
+		Entry("with the upper bound for very large queues", uint64(10*1024*1024*1024), uint64(1024*1024)),
+	)
+
 	DescribeTable("should keep the queues of exporters to other backends than Dash0 draining", func(
 		exportersUnderTest func() otlpExporters,
 	) {

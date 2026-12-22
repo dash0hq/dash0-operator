@@ -380,6 +380,11 @@ The queue capacity also limits the size of a single request to the OTLP gRPC rec
 The receiver checks the request as it arrives, before processors drop parts of it (for example, telemetry from namespaces that are not monitored), so a request that would only fit after filtering is rejected as well.
 The OTLP HTTP receivers (port 4318) accept requests of up to 20 MiB.
 
+The queue capacity of the daemonset collector also limits the length of the log lines that the filelog receiver collects as one log record.
+The container runtime writes long log lines to the log file in chunks of 16 KiB, which the filelog receiver joins again up to the maximum log record size; a longer log line is split into several log records.
+The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and at most 1 MiB, so the requests of the filelog receiver always fit into the queue.
+With the default memory limit of `500Mi`, log lines of up to about 296 KiB are collected as one log record; from a memory limit of `1.5Gi` (or with `operator.collectors.sendingQueueSizeMiB` set to 256 or more), log lines of up to 1 MiB are collected as one log record, which is also the maximum size of a log record body that Dash0 accepts without truncating it.
+
 Exporters to backends other than Dash0 (`grpc` and `http` exports) do not retry failed exports, and drop exports that take longer than five seconds, see [Exporting to Multiple Backends](#exporting-to-multiple-backends).
 
 The collectors report the state of their queues in their self-monitoring metrics: `otelcol_exporter_queue_size` and `otelcol_exporter_queue_capacity` (the fill level of the queue), `otelcol_exporter_enqueue_failed_*` (data rejected because the queue was full), `otelcol_exporter_send_failed_*` (data dropped after the retries were exhausted) and `otelcol_receiver_refused_*` (data that receivers could not hand over to the pipeline).

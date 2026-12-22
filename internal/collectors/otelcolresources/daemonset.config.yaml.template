@@ -570,7 +570,7 @@ receivers:
     include_file_record_number: true
     operators:
     - id: container-parser
-      max_log_size: 102400
+      max_log_size: {{ .FileLogMaxLogSizeBytes }}
       type: container
   {{- end}}
 
@@ -605,7 +605,7 @@ receivers:
     include_file_record_number: true
     operators:
     - id: container-parser
-      max_log_size: 102400
+      max_log_size: {{ .FileLogMaxLogSizeBytes }}
       type: container
   {{- end}}
 
