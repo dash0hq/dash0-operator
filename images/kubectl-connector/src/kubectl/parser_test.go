@@ -115,7 +115,7 @@ func TestParseArguments(t *testing.T) {
 		{name: "an alias of a subcommand resolves to its canonical name", arguments: []string{"top", "pods"},
 			kubectlCommand: "top", subcommand: "pod"},
 
-		// Regression tests for inconsistencies between kubectl's cobra based parsing and agent0-connector's parsing.
+		// Regression tests for inconsistencies between kubectl's cobra based parsing and the kubectl connector's parsing.
 		// kubectl's root command does not define -A, so cobra assumes that it takes a value and consumes "version" as
 		// that value; the kubectl command that is executed is "cluster-info dump".
 		{name: "a subcommand flag before the kubectl command", arguments: []string{"-A", "version", "cluster-info", "dump"},

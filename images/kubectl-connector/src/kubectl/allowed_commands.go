@@ -55,7 +55,7 @@ func ParseAllowedKubectlCommands(value string) (AllowedKubectlCommands, error) {
 	}
 	if len(invalid) > 0 {
 		return AllowedKubectlCommands{}, fmt.Errorf(
-			"the environment variable %s contains kubectl commands that the agent0-connector does not support: %s",
+			"the environment variable %s contains kubectl commands that the kubectl connector does not support: %s",
 			AllowedKubectlCommandsEnvVarName,
 			strings.Join(invalid, ", "),
 		)

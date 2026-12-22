@@ -3050,7 +3050,7 @@ func setupAgent0ConnectorManager(
 	isOpenShift bool,
 ) (*kubectlconnector.KubectlConnectorManager, error) {
 	if !envVars.agent0ConnectorEnabled {
-		// We might not have the permissions to manage the agent0 connector resources (in particular when telemetry
+		// We might not have the permissions to manage the kubectl connector resources (in particular when telemetry
 		// collection is also disabled), e.g. no permission to manage cluster roles, config maps etc.
 		return nil, nil
 	}
@@ -3090,7 +3090,7 @@ func setupAgent0ConnectorManager(
 		envVars.managedResourceNamePrefix,
 	)
 	if err := agent0ConnectorReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the agent0-connector reconciler: %w", err)
+		return nil, fmt.Errorf("unable to set up the kubectl connector reconciler: %w", err)
 	}
 	return agent0ConnectorManager, nil
 }
@@ -3146,10 +3146,10 @@ func setupSyntheticsWorkerManager(
 	return syntheticsWorkerManager, nil
 }
 
-// agent0ConnectorAuthorization builds the Dash0 authorization configuration for the agent0-connector workload from the
+// agent0ConnectorAuthorization builds the Dash0 authorization configuration for the kubectl connector workload from the
 // operator's environment variables. A literal token (operator.kubectlConnector.token) takes precedence over a secret
 // reference (operator.kubectlConnector.secretRef); if neither is configured, an empty authorization is returned (the
-// Helm chart enforces that one is provided when Agent0 connector is enabled).
+// Helm chart enforces that one is provided when the kubectl connector is enabled).
 func agent0ConnectorAuthorization(envVars environmentVariables) dash0common.Authorization {
 	if envVars.agent0ConnectorToken != "" {
 		return dash0common.Authorization{Token: &envVars.agent0ConnectorToken}

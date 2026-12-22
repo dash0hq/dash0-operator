@@ -24,7 +24,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/util/resources"
 )
 
-// ErrMisconfigured is wrapped into every error that CreateOrUpdateAgent0ConnectorResources returns for an invalid
+// ErrMisconfigured is wrapped into every error that CreateOrUpdateKubectlConnectorResources returns for an invalid
 // Helm level kubectl connector configuration. Such an error is permanent, reconciling again with the same configuration
 // fails identically. Callers must not requeue a reconcile request for it.
 var ErrMisconfigured = errors.New("the kubectl connector is misconfigured")

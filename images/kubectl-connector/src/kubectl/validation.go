@@ -26,7 +26,7 @@ const allowedKubectlCommandsSettings = "(via the Helm value operator.kubectlConn
 // supportedKubectlCommands is the allowlist of kubectl commands the executor can run at all. Everything else is
 // rejected, independent of the command allowlist that has been configured. The list deliberately contains only kubectl
 // commands that read cluster state and never mutate it. This is additional defense-in-depth on top of the read-only
-// RBAC (get & list only) granted to the agent0-connector service account.
+// RBAC (get & list only) granted to the kubectl connector service account.
 //
 // The configuration can restrict this list further (see AllowedKubectlCommands). The default configuration blocks
 // the "logs" and "events" command, these restrictions can be lifted by the user.
@@ -71,7 +71,7 @@ var unconditionallyRejectedKubectlCommands = map[string]string{
 // that is, an invocation of that particular kubectl command without a subcommand. A kubctl command that may only be
 // invoked bare must list the empty string as its only entry.
 var allowedSubcommandsPerKubectlCommand = map[string][]string{
-	// "auth can-i" only reports what the agent0-connector's service account is allowed to do, but its sibling
+	// "auth can-i" only reports what the kubectl connector's service account is allowed to do, but its sibling
 	// subcommand "auth reconcile" creates and updates roles and role bindings, hence "auth" is only allowed with the
 	// subcommand "can-i".
 	"auth": {"can-i"},
@@ -125,9 +125,9 @@ const supportedOutputFormatsHint = "reading a resource is supported with -o json
 //
 // Deliberately not listed (and thus rejected with a general purpose message) are
 // - the formats that take their template from a file: "go-template-file",  "templatefile", "jsonpath-file" and
-// "custom-columns-file" render the referenced file. They could be abused to read arbitrary files in the
-// agent0-connector's container, such as its service account token or its environment. Plus, these would refer to a
-// file that exists in agent0's local file system, not in the local file system of agent0-connector, hence none of these
+// "custom-columns-file" render the referenced file. They could be abused to read arbitrary files in the kubectl
+// connector's container, such as its service account token or its environment. Plus, these would refer to a file that
+// exists in agent0's local file system, not in the local file system of the kubectl connector, hence none of these
 // formats would work anyway.
 // - "kyaml": it renders values verbatim and could be parsed and redacted like YAML, but we currently do not support it.
 // It offers no real benefit to an agent over "-o yaml" or "-o json".
@@ -349,7 +349,7 @@ func disallowedKubectlCommandRequested(
 	}
 	if !allowedKubectlCommands.Allows(parsed.kubectlCommand) {
 		return fmt.Sprintf(
-			"the kubectl command %q has been disabled in the configuration of the agent0-connector %s, %s",
+			"the kubectl command %q has been disabled in the configuration of the kubectl connector %s, %s",
 			parsed.kubectlCommand,
 			allowedKubectlCommandsSettings,
 			allowedKubectlCommands.humanReadable,
@@ -402,7 +402,7 @@ func eventsReadViaGetRequested(parsed kubectlArguments, allowedKubectlCommands A
 	for _, resourceType := range parsed.resourceTypes {
 		if _, isEvent := eventResourceTypes[resourceType]; isEvent {
 			return "reading events via \"kubectl get\" is not allowed, because the kubectl command \"events\" has " +
-				"been disabled in the configuration of the agent0-connector " + allowedKubectlCommandsSettings, true
+				"been disabled in the configuration of the kubectl connector " + allowedKubectlCommandsSettings, true
 		}
 	}
 	return "", false
@@ -550,7 +550,7 @@ func terminationMessageSortByRequested(
 			return fmt.Sprintf(
 				"the --sort-by expression %q is not allowed, because it addresses the termination messages of "+
 					"containers, which can hold log output, and the kubectl command \"logs\" has been disabled in the "+
-					"configuration of the agent0-connector %s",
+					"configuration of the kubectl connector %s",
 				expression,
 				allowedKubectlCommandsSettings,
 			), true

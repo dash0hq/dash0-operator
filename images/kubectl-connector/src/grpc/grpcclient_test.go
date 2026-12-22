@@ -969,7 +969,7 @@ func TestNewSubscriberTerminatesOnMissingOrInvalidValues(t *testing.T) {
 		{name: "allowed kubectl commands contain unsupported commands",
 			envVarName:    kubectl.AllowedKubectlCommandsEnvVarName,
 			value:         new("get,describe,delete"),
-			expectedError: "contains kubectl commands that the agent0-connector does not support: describe, delete"},
+			expectedError: "contains kubectl commands that the kubectl connector does not support: describe, delete"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

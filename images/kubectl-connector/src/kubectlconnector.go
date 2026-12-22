@@ -25,7 +25,7 @@ const (
 	containerName = "agent0-connector"
 )
 
-// The agent0-connector executable executes read-only kubectl commands from within the cluster on behalf of an upstream
+// The kubectl connector executable executes read-only kubectl commands from within the cluster on behalf of an upstream
 // system (e.g. Agent0). The executable is deployed by the operator with a service account that has read-only
 // (get & list) permissions. It connects to the Dash0 backend via a bidirectional gRPC stream, receives command
 // requests, executes them, and sends back the results as command responses.
@@ -51,7 +51,7 @@ func main() {
 	} else {
 		logger = slog.New(stdOutSlogHandler)
 	}
-	logger.Info("dash0 agent0-connector starting up")
+	logger.Info("dash0 kubectl connector starting up")
 
 	common.StartPprofServerIfConfigured(logger)
 
@@ -63,5 +63,5 @@ func main() {
 	// Subscribe to command requests and execute them until a termination signal is received.
 	grpc.NewSubscriber(logger).RunSubscriber(signalCtx, logger)
 
-	logger.Info("dash0 agent0-connector received a termination signal, shutting down")
+	logger.Info("dash0 kubectl connector received a termination signal, shutting down")
 }

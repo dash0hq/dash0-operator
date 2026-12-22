@@ -2028,7 +2028,7 @@ func TestRedactDash0SecretsInCommandResponse(t *testing.T) {
 }
 
 // TestRedactThirdPartyCustomResources covers the third-party custom resource types that the default RBAC rules of
-// agent0-connector grant access to, as well as an arbitrary one that only custom RBAC rules make reachable.
+// the kubectl connector grant access to, as well as an arbitrary one that only custom RBAC rules make reachable.
 func TestRedactThirdPartyCustomResources(t *testing.T) {
 	logger := discardLogger()
 

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Dash0 Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package selfmonitoring defines the OpenTelemetry metrics that agent0-connector reports. As long as the instruments
-// have not been created, the record function are no-ops.
+// Package selfmonitoring defines the OpenTelemetry metrics that the kubectl connector reports. As long as the
+// instruments have not been created, the record function are no-ops.
 package selfmonitoring
 
 import (

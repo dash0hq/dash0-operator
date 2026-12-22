@@ -884,7 +884,7 @@ const viaAllowedKubectlCommands = `(via the Helm value operator.kubectlConnector
 
 // getEventsDisabled is the reason with which "kubectl get events" is rejected while "kubectl events" is disabled.
 const getEventsDisabled = `reading events via "kubectl get" is not allowed, because the kubectl command "events" has ` +
-	`been disabled in the configuration of the agent0-connector ` + viaAllowedKubectlCommands
+	`been disabled in the configuration of the kubectl connector ` + viaAllowedKubectlCommands
 
 // sortByTerminationMessage is the reason with which a --sort-by expression that addresses the termination messages of
 // containers is rejected while "kubectl logs" is disabled.
@@ -892,7 +892,7 @@ func sortByTerminationMessage(expression string) string {
 	return fmt.Sprintf(
 		"the --sort-by expression %q is not allowed, because it addresses the termination messages of containers, "+
 			"which can hold log output, and the kubectl command \"logs\" has been disabled in the configuration of "+
-			"the agent0-connector %s",
+			"the kubectl connector %s",
 		expression,
 		viaAllowedKubectlCommands,
 	)
@@ -905,10 +905,10 @@ func TestValidationHonorsTheAllowedKubectlCommands(t *testing.T) {
 
 	withoutClusterInfo := mustParseAllowedKubectlCommands("api-resources,api-versions,auth,explain,get,logs,top,version")
 	clusterInfoDisabled := `the kubectl command "cluster-info" has been disabled in the configuration of the ` +
-		`agent0-connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "api-resources", ` +
+		`kubectl connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "api-resources", ` +
 		`"api-versions", "auth", "explain", "get", "logs", "top" and "version"`
 	eventsDisabled := `the kubectl command "events" has been disabled in the configuration of the ` +
-		`agent0-connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "api-resources", ` +
+		`kubectl connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "api-resources", ` +
 		`"api-versions", "auth", "cluster-info", "explain", "get", "top" and "version"`
 
 	tests := []struct {
@@ -919,18 +919,18 @@ func TestValidationHonorsTheAllowedKubectlCommands(t *testing.T) {
 	}{
 		{name: "logs is rejected by default", allowed: defaults, arguments: []string{"logs", "my-pod"},
 			rejectionReason: `the kubectl command "logs" has been disabled in the configuration of the ` +
-				`agent0-connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are ` +
+				`kubectl connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are ` +
 				`"api-resources", "api-versions", "auth", "cluster-info", "explain", "get", "top" and "version"`},
 		{name: "events is rejected by default", allowed: defaults, arguments: []string{"events"},
 			rejectionReason: `the kubectl command "events" has been disabled in the configuration of the ` +
-				`agent0-connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are ` +
+				`kubectl connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are ` +
 				`"api-resources", "api-versions", "auth", "cluster-info", "explain", "get", "top" and "version"`},
 		{name: "get is allowed by default", allowed: defaults, arguments: []string{"get", "pods"}},
 		{name: "logs is allowed when enabled", allowed: logsAndEvents, arguments: []string{"logs", "my-pod"}},
 		{name: "events is allowed when enabled", allowed: logsAndEvents, arguments: []string{"events"}},
 		{name: "get is rejected when disabled", allowed: logsAndEvents, arguments: []string{"get", "pods"},
 			rejectionReason: `the kubectl command "get" has been disabled in the configuration of the ` +
-				`agent0-connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "events" ` +
+				`kubectl connector ` + viaAllowedKubectlCommands + `, the only allowed kubectl commands are "events" ` +
 				`and "logs"`},
 		{name: "a restricted configuration only advertises the allowed commands", allowed: onlyGet,
 			arguments: []string{"delete", "pod", "x"},
@@ -1114,7 +1114,7 @@ var kubectlCommandRedactionRationale = map[string]string{
 		"chart's values.yaml). Users have to explicitly opt-in.",
 	"top": "prints a CPU/memory usage table only",
 	"auth": "restricted to \"can-i\", see allowedSubcommandsPerKubectlCommand; it answers with yes/no or with the rule " +
-		"list of the agent0-connector's own service account, never with the content of a resource",
+		"list of the kubectl connector's own service account, never with the content of a resource",
 	"version": "prints the client and server version only",
 	"logs": "Streams the raw log output of a container. Logs cannot be reliably redacted. Logs are supported, but " +
 		"disabled by default (see operator.kubectlConnector.allowedKubectlCommands in the Helm chart's values.yaml). " +

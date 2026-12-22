@@ -113,7 +113,7 @@ func (m *KubectlConnectorManager) ReconcileKubectlConnector(
 	trigger KubectlConnectorReconcileTrigger,
 ) (bool, error) {
 	logger := logd.FromContext(ctx)
-	logger.Debug("ReconcileAgent0Connector", "trigger", trigger)
+	logger.Debug("ReconcileKubectlConnector", "trigger", trigger)
 
 	return m.reconcileGuard.Run(
 		func() (bool, error) {
@@ -132,7 +132,7 @@ func (m *KubectlConnectorManager) ReconcileKubectlConnector(
 	)
 }
 
-// reconcileKubectlConnector is the body of ReconcileAgent0Connector, executed under the manager's reconcile guard. It
+// reconcileKubectlConnector is the body of ReconcileKubectlConnector, executed under the manager's reconcile guard. It
 // reads the operator configuration resource and the extra config itself, which is what allows the guard to repeat it
 // for a trigger that arrived while it was running.
 func (m *KubectlConnectorManager) reconcileKubectlConnector(ctx context.Context, logger logd.Logger) (bool, error) {
@@ -175,7 +175,7 @@ func (m *KubectlConnectorManager) reconcileKubectlConnector(ctx context.Context,
 }
 
 // kubectlConnectorEnabled reports whether the optional kubectl connector deployment should be managed. The
-// Agent0ConnectorManager only exists when the kubectl connector is enabled via the Helm chart
+// KubectlConnectorManager only exists when the kubectl connector is enabled via the Helm chart
 // (operator.kubectlConnector.enabled, or its deprecated predecessor operator.agent0Connector.enabled), see
 // setupAgent0ConnectorManager, so only the opt-out in spec.kubectlConnector.enabled (or the deprecated
 // spec.agent0Connector.enabled) of the Dash0OperatorConfiguration resource is evaluated here.
@@ -316,7 +316,7 @@ func kubectlConnectorFailureMessage(reason string, err error) string {
 		return err.Error()
 	}
 	return fmt.Sprintf(
-		"The API server rejected an kubectl connector resource as forbidden. One possible cause is Kubernetes' "+
+		"The API server rejected a kubectl connector resource as forbidden. One possible cause is Kubernetes' "+
 			"privilege escalation prevention (the operator can only grant permissions it holds itself). The API "+
 			"server reported: %s",
 		err.Error(),

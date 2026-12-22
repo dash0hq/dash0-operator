@@ -185,7 +185,7 @@ func ExecuteCommandRequest(
 		return &pb.CommandResponse{
 			RequestId: req.GetRequestId(),
 			ExitCode:  exitCodeRejected,
-			Stderr:    fmt.Sprintf("dash0 agent0-connector rejected the command: %s", validationErr),
+			Stderr:    fmt.Sprintf("dash0 kubectl connector rejected the command: %s", validationErr),
 		}
 	}
 
@@ -316,7 +316,7 @@ func kubectlEnv(kubectlTmpDir string) []string {
 func postProcessRunResult(err error, timedOut bool) (exitCode int32, execFailureMessage string) {
 	switch {
 	case timedOut:
-		return exitCodeTimedOut, fmt.Sprintf("dash0 agent0-connector aborted kubectl after the %s timeout", commandTimeout)
+		return exitCodeTimedOut, fmt.Sprintf("dash0 kubectl connector aborted kubectl after the %s timeout", commandTimeout)
 	case err == nil:
 		return 0, ""
 	case isExitError(err):
@@ -324,7 +324,7 @@ func postProcessRunResult(err error, timedOut bool) (exitCode int32, execFailure
 		errors.As(err, &exitErr)
 		return int32(exitErr.ExitCode()), ""
 	default:
-		return exitCodeNotExecutable, fmt.Sprintf("dash0 agent0-connector failed to execute kubectl: %s", err)
+		return exitCodeNotExecutable, fmt.Sprintf("dash0 kubectl connector failed to execute kubectl: %s", err)
 	}
 }
 
@@ -355,7 +355,7 @@ func appendLine(existing, line string) string {
 func withTruncationNotice(output string, limit int) string {
 	return appendLine(
 		output,
-		fmt.Sprintf("[dash0 agent0-connector truncated the output at %d bytes]", limit),
+		fmt.Sprintf("[dash0 kubectl connector truncated the output at %d bytes]", limit),
 	)
 }
 
