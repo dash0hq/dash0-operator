@@ -178,7 +178,7 @@ determine_container_images() {
   target_allocator_image_tag="$image_tag"
   target_allocator_image_digest=""
   target_allocator_image_pull_policy="$pull_policy"
-  kubectl_connector_image_repository="${image_repository_prefix}kubectl-connector"
+  kubectl_connector_image_repository="${image_repository_prefix}agent0-connector"
   kubectl_connector_image_tag="$image_tag"
   kubectl_connector_image_digest=""
   kubectl_connector_image_pull_policy="$pull_policy"
