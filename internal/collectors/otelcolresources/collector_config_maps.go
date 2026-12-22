@@ -493,6 +493,10 @@ func newExporterBatching(
 	} else if memorySoftLimitMiB > 0 {
 		queueSizeMiB = uint64(max(1, memorySoftLimitMiB*exporterQueueSoftLimitPercent/100))
 	}
+	if batchSizer == batchSizerBytes {
+		// The collector rejects a configuration with min_size > queue_size if both use the same sizer.
+		minSize = uint32(min(uint64(minSize), queueSizeMiB*mebibyte))
+	}
 	return exporterBatching{
 		QueueSizeBytes: queueSizeMiB * mebibyte,
 		BatchSizer:     batchSizer,
