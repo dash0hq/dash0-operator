@@ -85,6 +85,8 @@ type environmentVariables struct {
 	caBundleTargets                             []webhookcerts.Target
 	iacPeriodicRetryEnabled                     bool
 	iacPeriodicRetryInterval                    time.Duration
+	iacPeriodicResyncEnabled                    bool
+	iacPeriodicResyncInterval                   time.Duration
 	autoPatchPersesDashboardConversionWebhook   bool
 	managedResourceNamePrefix                   string
 	operatorImage                               string
@@ -230,6 +232,8 @@ const (
 	persesDashboardAutoPatchConversionWebhookEnvVarName   = "DASH0_PERSES_DASHBOARD_AUTO_PATCH_CONVERSION_WEBHOOK"
 	periodicRetryEnabledEnvVarName                        = "DASH0_IAC_PERIODIC_RETRY_ENABLED"
 	periodicRetryIntervalEnvVarName                       = "DASH0_IAC_PERIODIC_RETRY_INTERVAL"
+	periodicResyncEnabledEnvVarName                       = "DASH0_IAC_PERIODIC_RESYNC_ENABLED"
+	periodicResyncIntervalEnvVarName                      = "DASH0_IAC_PERIODIC_RESYNC_INTERVAL"
 	managedResourceNamePrefixEnvVarName                   = "DASH0_MANAGED_RESOURCE_NAME_PREFIX"
 	operatorImageEnvVarName                               = "DASH0_OPERATOR_IMAGE"
 	instrumentationImageEnvVarName                        = "DASH0_INSTRUMENTATION_IMAGE"
@@ -1036,6 +1040,11 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	iacPeriodicRetryEnabled := readOptionalBoolFromEnvironmentVariable(periodicRetryEnabledEnvVarName, true)
 	iacPeriodicRetryInterval :=
 		readOptionalDurationFromEnvironmentVariable(periodicRetryIntervalEnvVarName, defaultPeriodicRetryInterval)
+	iacPeriodicResyncEnabled := readOptionalBoolFromEnvironmentVariable(periodicResyncEnabledEnvVarName, true)
+	iacPeriodicResyncInterval := readOptionalDurationFromEnvironmentVariable(
+		periodicResyncIntervalEnvVarName,
+		controller.DefaultPeriodicResyncInterval,
+	)
 
 	managedResourceNamePrefix, isSet := os.LookupEnv(managedResourceNamePrefixEnvVarName)
 	if !isSet {
@@ -1201,6 +1210,8 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		caBundleTargets:                             caBundleTargets,
 		iacPeriodicRetryEnabled:                     iacPeriodicRetryEnabled,
 		iacPeriodicRetryInterval:                    iacPeriodicRetryInterval,
+		iacPeriodicResyncEnabled:                    iacPeriodicResyncEnabled,
+		iacPeriodicResyncInterval:                   iacPeriodicResyncInterval,
 		autoPatchPersesDashboardConversionWebhook:   autoPatchPersesDashboardConversionWebhook,
 		managedResourceNamePrefix:                   managedResourceNamePrefix,
 		operatorImage:                               operatorImage,
@@ -1546,6 +1557,10 @@ func setupApiSyncControllers(
 			Enabled:  envVars.iacPeriodicRetryEnabled,
 			MaxDelay: envVars.iacPeriodicRetryInterval,
 		},
+		PeriodicResync: controller.PeriodicResyncSettings{
+			Enabled:  envVars.iacPeriodicResyncEnabled,
+			Interval: envVars.iacPeriodicResyncInterval,
+		},
 		Logger: setupLog,
 	}
 	if setup.Retries.Enabled {
@@ -1557,6 +1572,16 @@ func setupApiSyncControllers(
 	} else {
 		setupLog.Info("Retrying failed synchronizations to the Dash0 API is disabled (operator.iac.periodicRetry.enabled=false).")
 	}
+	if setup.PeriodicResync.Enabled {
+		setupLog.Info(fmt.Sprintf(
+			"All resources that are synchronized to the Dash0 API are synchronized again about every %s.",
+			setup.PeriodicResync.Interval,
+		))
+	} else {
+		setupLog.Info(
+			"The periodic resynchronization to the Dash0 API is disabled (operator.iac.periodicResync.enabled=false).")
+	}
+	controller.SynchronizeResourcesWhenDatasetIsCreated(apiSyncControllers)
 	for _, apiSyncController := range apiSyncControllers {
 		if err := apiSyncController.SetupApiSyncController(ctx, mgr, setup); err != nil {
 			return fmt.Errorf("unable to set up the %s reconciler: %w", apiSyncController.Kind(), err)

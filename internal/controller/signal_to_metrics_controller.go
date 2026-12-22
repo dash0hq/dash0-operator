@@ -100,11 +100,25 @@ func (r *SignalToMetricsReconciler) MapResourceToApiCalls(
 				if err != nil {
 					return "", err
 				}
-				updatedSignalToMetrics, err := apiClient.UpdateSignalToMetrics(
-					ctx,
-					signalToMetricsOrigin,
-					signalToMetricsDefinition,
-					&dataset,
+				updatedSignalToMetrics, err := putUnlessUpToDate(
+					apiObjectAccess[dash0apiclient.SignalToMetricsDefinition]{
+						get: func() (*dash0apiclient.SignalToMetricsDefinition, error) {
+							return apiClient.GetSignalToMetrics(ctx, signalToMetricsOrigin, &dataset)
+						},
+						isUpToDate: func(existing *dash0apiclient.SignalToMetricsDefinition) (bool, error) {
+							return isSignalToMetricsUpToDate(existing, signalToMetricsDefinition)
+						},
+						put: func() (*dash0apiclient.SignalToMetricsDefinition, error) {
+							return apiClient.UpdateSignalToMetrics(
+								ctx,
+								signalToMetricsOrigin,
+								signalToMetricsDefinition,
+								&dataset,
+							)
+						},
+					},
+					fmt.Sprintf("%s \"%s\"", r.ShortName(), itemName),
+					logger,
 				)
 				if err != nil {
 					return "", err

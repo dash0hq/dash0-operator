@@ -138,6 +138,10 @@ var _ = Describe(
 					Times(1).
 					Reply(200).
 					JSON(datasetResponse(clusterId))
+				var createdDatasets []string
+				datasetReconciler.onDatasetCreated = func(_ context.Context, dataset string, _ logd.Logger) {
+					createdDatasets = append(createdDatasets, dataset)
+				}
 
 				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
 				reconcileDataset()
@@ -151,6 +155,7 @@ var _ = Describe(
 					"",
 				)
 				Expect(gock.IsDone()).To(BeTrue())
+				Expect(createdDatasets).To(Equal([]string{datasetSlug}))
 			},
 		)
 

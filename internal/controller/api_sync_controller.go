@@ -64,6 +64,7 @@ type ApiSyncControllerSetup struct {
 	// StartupK8sClient is an uncached client, for reads that happen before the manager's cache has been started.
 	StartupK8sClient client.Client
 	Retries          SynchronizationRetrySettings
+	PeriodicResync   PeriodicResyncSettings
 	Logger           logd.Logger
 }
 
@@ -90,6 +91,8 @@ type apiSyncControllerConfig[T client.Object] struct {
 	beforeSynchronization func(T, logd.Logger)
 	// synchronizationSuspended reports whether no resource of this type must be synchronized at the moment. Optional.
 	synchronizationSuspended func() bool
+	// organizationScoped is set for resource types that do not belong to a dataset in Dash0.
+	organizationScoped bool
 }
 
 // apiSyncController implements everything that the reconcilers of the resource types owned by the operator have in
@@ -113,6 +116,11 @@ type apiSyncController[T client.Object] struct {
 	initialSyncMutex   sync.Mutex
 	initialSyncStarted bool
 
+	// skippedNamespaces is the set of namespaces with resources that have not been synchronized because a precondition
+	// was not met, see SetSynchronizationEnabled.
+	skippedNamespaces sync.Map
+
+	periodicResync         PeriodicResyncSettings
 	triggers               apiSyncTriggerSource
 	retries                apiSyncRetries
 	reconcileRequestMetric otelmetric.Int64Counter
@@ -142,11 +150,26 @@ func (c *apiSyncController[T]) SetupApiSyncController(
 	mgr manager.Manager,
 	setup ApiSyncControllerSetup,
 ) error {
-	c.retries.configure(setup.Retries)
+	c.configure(setup)
 	return c.setupController(mgr, generationLabelOrDash0AnnotationChangePredicate)
 }
 
+func (c *apiSyncController[T]) configure(setup ApiSyncControllerSetup) {
+	c.retries.configure(setup.Retries)
+	c.periodicResync = setup.PeriodicResync
+}
+
 func (c *apiSyncController[T]) setupController(mgr manager.Manager, eventFilter predicate.Predicate) error {
+	if c.periodicResync.Enabled {
+		if err := mgr.Add(&periodicResyncRunnable{
+			interval: c.periodicResync.Interval,
+			resync: func(ctx context.Context) {
+				c.synchronizeNamespacedResources(ctx, "", logd.FromContext(ctx))
+			},
+		}); err != nil {
+			return err
+		}
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(c.config.newObject()).
 		WithEventFilter(eventFilter).
@@ -242,13 +265,37 @@ func (c *apiSyncController[T]) RemoveNamespacedApiConfigs(ctx context.Context, n
 	}
 }
 
-// SetSynchronizationEnabled is a no-op: resource types owned by the operator have no per-namespace sync toggle.
+// SetSynchronizationEnabled is called whenever the monitoring resource of a namespace has been reconciled, after its API
+// configs have been applied. Resource types owned by the operator have no per-namespace sync toggle, but resources that
+// have been skipped earlier, for example because there was no monitoring resource in the namespace, might be
+// synchronizable now.
 func (c *apiSyncController[T]) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
+	ctx context.Context,
+	namespace string,
 	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
+	logger logd.Logger,
 ) {
+	if _, hasSkippedResources := c.skippedNamespaces.LoadAndDelete(namespace); hasSkippedResources {
+		c.synchronizeNamespacedResources(ctx, namespace, logger)
+	}
+}
+
+// synchronizeResourcesOfDataset enqueues the resources that are synchronized to the given dataset.
+func (c *apiSyncController[T]) synchronizeResourcesOfDataset(ctx context.Context, dataset string, logger logd.Logger) {
+	if c.config.organizationScoped {
+		return
+	}
+	usesDataset := func(apiConfig ApiConfig) bool { return apiConfig.Dataset == dataset }
+	if slices.ContainsFunc(c.defaultApiConfigs.Get(), usesDataset) {
+		c.synchronizeNamespacedResources(ctx, "", logger)
+		return
+	}
+	for _, namespace := range c.namespacedApiConfigs.Keys() {
+		apiConfigs, _ := c.namespacedApiConfigs.Get(namespace)
+		if slices.ContainsFunc(apiConfigs, usesDataset) {
+			c.synchronizeNamespacedResources(ctx, namespace, logger)
+		}
+	}
 }
 
 // RemoveSynchronizationEnabled is a no-op: resource types owned by the operator have no per-namespace sync toggle.
@@ -409,6 +456,9 @@ func (c *apiSyncController[T]) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 
 	syncResults := synchronizeViaApiAndUpdateStatus(ctx, c.syncType, unstructuredResource, resource, action, logger)
+	if syncResults.preconditionsNotMet && action != deleteAction {
+		c.skippedNamespaces.Store(req.Namespace, struct{}{})
+	}
 	return c.retries.resultAfterSynchronization(req, kindDisplayName, action, syncResults, logger), nil
 }
 

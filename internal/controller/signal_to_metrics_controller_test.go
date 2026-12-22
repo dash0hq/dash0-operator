@@ -294,6 +294,7 @@ var _ = Describe(
 					func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 
+						gock.New(ApiEndpointTest).Get(defaultExpectedPathSignalToMetrics).Times(1).Reply(404)
 						gock.New(ApiEndpointTest).
 							Put(defaultExpectedPathSignalToMetrics).
 							MatchParam("dataset", DatasetCustomTest).
@@ -350,6 +351,7 @@ var _ = Describe(
 						)
 						originPatternAlt := "dash0-operator_%s_test-dataset-alt_test-namespace_test-signal-to-metrics"
 
+						gock.New(ApiEndpointTestAlternative).Get(expectedPathAlt).Times(1).Reply(404)
 						gock.New(ApiEndpointTestAlternative).
 							Put(expectedPathAlt).
 							MatchHeader("Authorization", AuthorizationHeaderTestAlternative).
@@ -776,6 +778,7 @@ func createSignalToMetricsReconciler(clusterId string) *SignalToMetricsReconcile
 }
 
 func expectSignalToMetricsPutRequest(clusterId string, expectedPath string) {
+	gock.New(ApiEndpointTest).Get(expectedPath).Times(1).Reply(404)
 	gock.New(ApiEndpointTest).
 		Put(expectedPath).
 		MatchHeader("Authorization", AuthorizationHeaderTest).

@@ -337,6 +337,11 @@ type synchronizationResults struct {
 	validationIssues    map[string][]string
 	resultsPerApiConfig []synchronizationResultPerApiConfig
 	isDeletion          bool
+	// preconditionsNotMet is set when the resource has not been synchronized because a precondition is not met.
+	preconditionsNotMet bool
+	// monitoringResourceLookupFailed is set when the resource has not been synchronized because the monitoring resource
+	// could not be read.
+	monitoringResourceLookupFailed bool
 }
 
 // ownedResourceCommonStatus holds pointers to the status fields that all resource types owned by the operator have in
@@ -373,8 +378,11 @@ func (s *synchronizationResults) allSynchronizationErrors() []map[string]string 
 }
 
 // hasRetryableSynchronizationError reports whether the synchronization of at least one item failed with an error that
-// is retried, see isRetryableHttpStatusCode.
+// is retried, see isRetryableHttpStatusCode, or could not be attempted because reading the monitoring resource failed.
 func (s *synchronizationResults) hasRetryableSynchronizationError() bool {
+	if s.monitoringResourceLookupFailed {
+		return true
+	}
 	for _, resultPerApiConfig := range s.resultsPerApiConfig {
 		requestsResult := resultPerApiConfig.resourceToRequestsResult
 		if requestsResult == nil {
@@ -443,7 +451,7 @@ func firstSynchronizationErrorAndStatusCode(result *ResourceToRequestsResult) (s
 // synchronizeViaApiAndUpdateStatus synchronizes the given dash0ApiResource to the Dash0 API. It either upserts or
 // deletes the corresponding Dash0 API object(s), depending on the action. For upserts it
 // then writes the synchronization result to the status of the resource. It returns the synchronization results, which
-// are empty when the resource has not been synchronized because a precondition is not met.
+// only state that the preconditions are not met when the resource has not been synchronized for that reason.
 //
 // The synchronization is executed for every validated API config (preconditionChecksResult.validatedApiConfigs).
 //
@@ -487,8 +495,8 @@ func synchronizeViaApiAndUpdateStatus(
 // For Dash0 resource types (Dash0View etc.), pass a pointer of the corresponding type as ownedResource. For
 // third-party resource types (PersesDashboard, PrometheusRule) pass nil for ownedResource.
 //
-// It returns the synchronization results, which are empty when the resource has not been synchronized because a
-// precondition is not met.
+// It returns the synchronization results, which only state that the preconditions are not met when the resource has not
+// been synchronized for that reason.
 func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 	ctx context.Context,
 	apiSyncReconciler ApiSyncReconciler,
@@ -511,7 +519,11 @@ func synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
 		} else {
 			apiSyncFailures.delete(syncKey)
 		}
-		return synchronizationResults{}
+		return synchronizationResults{
+			preconditionsNotMet: true,
+			monitoringResourceLookupFailed: preconditionChecksResult.preconditionFailure ==
+				apiSyncPreconditionFailureMonitoringResourceLookup,
+		}
 	}
 
 	resourceHasBeenDeleted := action == deleteAction

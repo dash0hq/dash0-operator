@@ -466,6 +466,21 @@ operator:
       # is used instead.
       interval: 10m
 
+    # Settings for periodically synchronizing all Dash0 custom resources that represent objects in Dash0 (views,
+    # synthetic checks, notification channels, ...) again. This reverts changes that have been made to these objects
+    # directly in Dash0, and it recreates objects that have been deleted there. PrometheusRule and PersesDashboard
+    # resources are not included.
+    periodicResync:
+      # Whether to resynchronize all resources periodically. Defaults to true. Set this to false to only synchronize a
+      # resource when it changes, when the Dash0 API connection changes, and when the operator starts.
+      enabled: true
+
+      # The time between two resynchronizations. The actual time varies by up to 10%, so that the resource types are not
+      # all synchronized at the same time. The value uses the same format as periodicRetry.interval. Defaults to "6h"
+      # (six hours). Values that cannot be parsed, or that are zero or negative, are ignored and the default ("6h") is
+      # used instead.
+      interval: 6h
+
     # Settings for synchronizing perses.dev PersesDashboard resources to Dash0 dashboards.
     persesDashboard:
       # As of Perses operator 0.3.0, the PersesDashboard CRD has two versions (v1alpha1, v1alpha2) with v1alpha2 as the

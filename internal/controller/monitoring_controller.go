@@ -17,10 +17,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
@@ -116,8 +119,34 @@ func (r *MonitoringReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&dash0v1beta1.Dash0Monitoring{}).
+		Watches(
+			&corev1.Secret{},
+			handler.EnqueueRequestsFromMapFunc(r.dash0ApiAuthSecretRequests),
+			builder.WithPredicates(authSecretPredicate(r.operatorNamespace))).
 		WithEventFilter(monitoringPredicate{}).
 		Complete(r)
+}
+
+// dash0ApiAuthSecretRequests returns a request for every monitoring resource with a Dash0 API connection that reads its
+// auth token from the given secret.
+func (r *MonitoringReconciler) dash0ApiAuthSecretRequests(
+	ctx context.Context,
+	secret client.Object,
+) []reconcile.Request {
+	logger := logd.FromContext(ctx)
+	monitoringResources := &dash0v1beta1.Dash0MonitoringList{}
+	if err := r.List(ctx, monitoringResources); err != nil {
+		logger.Error(err, "Failed to list the monitoring resources after an auth token secret has changed.")
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range monitoringResources.Items {
+		monitoringResource := &monitoringResources.Items[i]
+		if usesAuthSecret(monitoringResource.EffectiveDash0ApiConfigurations(), secret.GetName()) {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(monitoringResource)})
+		}
+	}
+	return requests
 }
 
 func (r *MonitoringReconciler) InitializeSelfMonitoringMetrics(

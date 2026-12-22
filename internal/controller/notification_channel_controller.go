@@ -45,8 +45,9 @@ func NewNotificationChannelReconciler(
 		apiReader,
 		leaderElectionAware,
 		apiSyncControllerConfig[*dash0v1beta1.Dash0NotificationChannel]{
-			newObject: func() *dash0v1beta1.Dash0NotificationChannel { return &dash0v1beta1.Dash0NotificationChannel{} },
-			newList:   func() client.ObjectList { return &dash0v1beta1.Dash0NotificationChannelList{} },
+			newObject:          func() *dash0v1beta1.Dash0NotificationChannel { return &dash0v1beta1.Dash0NotificationChannel{} },
+			newList:            func() client.ObjectList { return &dash0v1beta1.Dash0NotificationChannelList{} },
+			organizationScoped: true,
 		},
 	)
 	return r
@@ -98,10 +99,24 @@ func (r *NotificationChannelReconciler) MapResourceToApiCalls(
 				if err != nil {
 					return "", err
 				}
-				updatedNotificationChannel, err := apiClient.UpdateNotificationChannel(
-					ctx,
-					notificationChannelOrigin,
-					notificationChannelDefinition,
+				updatedNotificationChannel, err := putUnlessUpToDate(
+					apiObjectAccess[dash0apiclient.NotificationChannelDefinition]{
+						get: func() (*dash0apiclient.NotificationChannelDefinition, error) {
+							return apiClient.GetNotificationChannel(ctx, notificationChannelOrigin)
+						},
+						isUpToDate: func(existing *dash0apiclient.NotificationChannelDefinition) (bool, error) {
+							return isNotificationChannelUpToDate(existing, notificationChannelDefinition)
+						},
+						put: func() (*dash0apiclient.NotificationChannelDefinition, error) {
+							return apiClient.UpdateNotificationChannel(
+								ctx,
+								notificationChannelOrigin,
+								notificationChannelDefinition,
+							)
+						},
+					},
+					fmt.Sprintf("%s \"%s\"", r.ShortName(), itemName),
+					logger,
 				)
 				if err != nil {
 					return "", err

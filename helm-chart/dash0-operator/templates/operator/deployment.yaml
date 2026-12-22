@@ -223,6 +223,10 @@ spec:
           value: {{ .Values.operator.iac.periodicRetry.enabled | toString | quote }}
         - name: DASH0_IAC_PERIODIC_RETRY_INTERVAL
           value: {{ .Values.operator.iac.periodicRetry.interval | toString | quote }}
+        - name: DASH0_IAC_PERIODIC_RESYNC_ENABLED
+          value: {{ .Values.operator.iac.periodicResync.enabled | toString | quote }}
+        - name: DASH0_IAC_PERIODIC_RESYNC_INTERVAL
+          value: {{ .Values.operator.iac.periodicResync.interval | toString | quote }}
         - name: DASH0_MANAGED_RESOURCE_NAME_PREFIX
           value: {{ include "dash0-operator.managedResourceNamePrefix" . | quote }}
         - name: DASH0_OPERATOR_IMAGE

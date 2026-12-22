@@ -39,6 +39,17 @@ To manage a resource in a dataset other than the one of the operator configurati
 namespace whose Dash0 monitoring resource has `spec.dash0Api` with that dataset, see
 [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
+### Resynchronization
+
+The operator synchronizes a resource when it changes, when the Dash0 API connection for its namespace or the auth token
+of that connection changes, and when the operator starts.
+In addition, it synchronizes all resources again about every six hours.
+This reverts changes that have been made directly in Dash0, and it recreates objects that have been deleted there.
+Use the Helm values `operator.iac.periodicResync.enabled` and `operator.iac.periodicResync.interval` to turn this off or
+to change the interval.
+The periodic resynchronization does not include dashboards that are managed via `PersesDashboard` resources and check
+rules that are managed via `PrometheusRule` resources.
+
 ### Managing Dash0 Dashboards
 
 You can manage your Dash0 dashboards via the Dash0 operator.
@@ -1764,7 +1775,7 @@ a failed precondition has no `dash0.operator.sync.action` and no `dash0.operator
 `error.type` has one of the following values:
 
 * `monitoring_resource_lookup_failed`: the Dash0 monitoring resource of the namespace could not be looked up. The
-  operator does not retry this, the resource stays reported until it is synchronized again.
+  operator retries this, the resource stays reported until it is synchronized again.
 * `api_config_unavailable`: the Dash0 monitoring resource of the namespace configures API access (`dash0Api`), but
   the auth token of none of its Dash0 API connections can be resolved. Right after the operator has started, resources can be
   reported with this value (and counted as failed synchronization attempts) for a short time, until the operator has

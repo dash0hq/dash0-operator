@@ -214,6 +214,8 @@ func reservedEnvVarNames() map[string]bool {
 		persesDashboardAutoPatchConversionWebhookEnvVarName,
 		periodicRetryEnabledEnvVarName,
 		periodicRetryIntervalEnvVarName,
+		periodicResyncEnabledEnvVarName,
+		periodicResyncIntervalEnvVarName,
 		managedResourceNamePrefixEnvVarName,
 		operatorImageEnvVarName,
 		instrumentationImageEnvVarName,

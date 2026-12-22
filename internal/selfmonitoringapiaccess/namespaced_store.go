@@ -3,7 +3,11 @@
 
 package selfmonitoringapiaccess
 
-import "sync"
+import (
+	"maps"
+	"slices"
+	"sync"
+)
 
 // SynchronizedSlice provides a thread-safe storage backed by a slice.
 // T must be a pure value type (no pointers, slices, maps, interfaces, or channels
@@ -90,6 +94,16 @@ func (s *SynchronizedMapSlice[T]) Get(key string) ([]T, bool) {
 	cp := make([]T, len(v))
 	copy(cp, v)
 	return cp, true
+}
+
+// Keys returns all keys in no particular order.
+func (s *SynchronizedMapSlice[T]) Keys() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Collect(maps.Keys(s.values))
 }
 
 // Set replaces the slice at the given key with a copy of the provided values.

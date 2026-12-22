@@ -46,8 +46,9 @@ func NewTeamReconciler(
 		apiReader,
 		leaderElectionAware,
 		apiSyncControllerConfig[*dash0dashv1alpha1.Dash0Team]{
-			newObject: func() *dash0dashv1alpha1.Dash0Team { return &dash0dashv1alpha1.Dash0Team{} },
-			newList:   func() client.ObjectList { return &dash0dashv1alpha1.Dash0TeamList{} },
+			newObject:          func() *dash0dashv1alpha1.Dash0Team { return &dash0dashv1alpha1.Dash0Team{} },
+			newList:            func() client.ObjectList { return &dash0dashv1alpha1.Dash0TeamList{} },
+			organizationScoped: true,
 		},
 	)
 	return r
@@ -101,7 +102,27 @@ func (r *TeamReconciler) MapResourceToApiCalls(
 				if err != nil {
 					return "", err
 				}
-				upsertedTeam, err := apiClient.UpsertTeam(ctx, teamOrigin, teamDefinition)
+				var existingMembers []dash0apiclient.MemberDefinition
+				upsertedTeam, err := putUnlessUpToDate(
+					apiObjectAccess[dash0apiclient.TeamDefinitionV1Alpha1]{
+						get: func() (*dash0apiclient.TeamDefinitionV1Alpha1, error) {
+							existing, err := apiClient.GetTeamWithAssets(ctx, teamOrigin)
+							if err != nil {
+								return nil, err
+							}
+							existingMembers = existing.Members
+							return &existing.Team, nil
+						},
+						isUpToDate: func(existing *dash0apiclient.TeamDefinitionV1Alpha1) (bool, error) {
+							return isTeamUpToDate(existing, existingMembers, teamDefinition), nil
+						},
+						put: func() (*dash0apiclient.TeamDefinitionV1Alpha1, error) {
+							return apiClient.UpsertTeam(ctx, teamOrigin, teamDefinition)
+						},
+					},
+					fmt.Sprintf("%s \"%s\"", r.ShortName(), itemName),
+					logger,
+				)
 				if err != nil {
 					return "", err
 				}

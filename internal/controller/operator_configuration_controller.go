@@ -134,6 +134,10 @@ func (r *OperatorConfigurationReconciler) SetupWithManager(mgr ctrl.Manager) err
 			&corev1.ConfigMap{},
 			handler.EnqueueRequestsFromMapFunc(r.exportTlsReferenceRequests),
 			builder.WithPredicates(r.exportTlsReferencePredicate())).
+		Watches(
+			&corev1.Secret{},
+			handler.EnqueueRequestsFromMapFunc(r.dash0ApiAuthSecretRequests),
+			builder.WithPredicates(authSecretPredicate(r.operatorNamespace))).
 		WithEventFilter(operatorConfigurationPredicate{}).
 		Complete(r)
 }
@@ -205,6 +209,30 @@ func (r *OperatorConfigurationReconciler) exportTlsReferenceRequests(
 		"name", object.GetName(),
 	)
 	return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(operatorConfigurationResource.Get())}}
+}
+
+// dash0ApiAuthSecretRequests returns a request for the operator configuration resource if one of its Dash0 API
+// connections reads its auth token from the given secret.
+func (r *OperatorConfigurationReconciler) dash0ApiAuthSecretRequests(
+	ctx context.Context,
+	secret client.Object,
+) []reconcile.Request {
+	logger := logd.FromContext(ctx)
+	resource, err := resources.FindUniqueOrMostRecentResourceInScope(
+		ctx, r.Client, "", &dash0v1alpha1.Dash0OperatorConfiguration{}, logger)
+	if err != nil || resource == nil {
+		return nil
+	}
+	operatorConfigurationResource := resource.(*dash0v1alpha1.Dash0OperatorConfiguration)
+	if !usesAuthSecret(operatorConfigurationResource.EffectiveDash0ApiConfigurations(), secret.GetName()) {
+		return nil
+	}
+	logger.Info(
+		"a secret with an auth token for the Dash0 API has changed, reconciling the operator configuration resource",
+		"namespace", secret.GetNamespace(),
+		"name", secret.GetName(),
+	)
+	return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(operatorConfigurationResource)}}
 }
 
 // reportDeprecatedFields logs a warning when the resource uses deprecated fields, once per generation of the resource.

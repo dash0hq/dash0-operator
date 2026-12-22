@@ -11,6 +11,23 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+var _ = Describe("SynchronizedMapSlice.Keys", func() {
+	It("returns the keys that have values", func() {
+		store := NewSynchronizedMapSlice[string]()
+		Expect(store.Keys()).To(BeEmpty())
+		store.Set("a", []string{"1"})
+		store.Set("b", []string{"2"})
+		store.Set("c", []string{"3"})
+		store.Delete("b")
+		Expect(store.Keys()).To(ConsistOf("a", "c"))
+	})
+
+	It("does not panic when the receiver is nil", func() {
+		var store *SynchronizedMapSlice[string]
+		Expect(store.Keys()).To(BeEmpty())
+	})
+})
+
 var _ = Describe(
 	"SynchronizedSlice", func() {
 		Context(

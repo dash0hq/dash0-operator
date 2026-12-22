@@ -294,6 +294,7 @@ var _ = Describe(
 					"reports http errors when synchronizing a notification channel", func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 
+						gock.New(ApiEndpointTest).Get(defaultExpectedPathNotificationChannel).Times(1).Reply(404)
 						gock.New(ApiEndpointTest).
 							Put(defaultExpectedPathNotificationChannel).
 							Times(3).
@@ -707,6 +708,7 @@ func createNotificationChannelReconciler(clusterId string) *NotificationChannelR
 }
 
 func expectNotificationChannelPutRequest(clusterId string, expectedPath string) {
+	gock.New(ApiEndpointTest).Get(expectedPath).Times(1).Reply(404)
 	gock.New(ApiEndpointTest).
 		Put(expectedPath).
 		MatchHeader("Authorization", AuthorizationHeaderTest).

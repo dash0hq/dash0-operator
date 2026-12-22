@@ -86,7 +86,7 @@ func (r *SLOReconciler) SetupApiSyncController(
 	setup ApiSyncControllerSetup,
 ) error {
 	logger := setup.Logger
-	r.retries.configure(setup.Retries)
+	r.configure(setup)
 	// TODO(phase3): confirm the conflict policy with Michele. Provisionally: the Helm chart ships the CRD
 	// unconditionally, and a conflict only logs and stops synchronizing, instead of surfacing as a status condition.
 	conflict, err := r.detectConflictingCrd(ctx, setup.StartupK8sClient)

@@ -224,6 +224,7 @@ var _ = Describe(
 					func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
 
+						gock.New(ApiEndpointTest).Get(defaultExpectedPathTeam).Times(1).Reply(404)
 						gock.New(ApiEndpointTest).
 							Put(defaultExpectedPathTeam).
 							MatchHeader("Authorization", AuthorizationHeaderTest).
@@ -419,6 +420,7 @@ func createTeamReconciler(clusterId string) *TeamReconciler {
 }
 
 func expectTeamPutRequest(clusterId string, expectedPath string) {
+	gock.New(ApiEndpointTest).Get(expectedPath).Times(1).Reply(404)
 	gock.New(ApiEndpointTest).
 		Put(expectedPath).
 		MatchHeader("Authorization", AuthorizationHeaderTest).

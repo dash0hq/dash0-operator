@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -19,11 +20,13 @@ import (
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
 
@@ -147,6 +150,131 @@ var _ = Describe("The shared API sync controller", func() {
 		third := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "namespace", Name: "third"}}
 		source.add(third, 0)
 		Eventually(queue.Len).Should(Equal(3))
+	})
+
+	Describe("resynchronization after a failed precondition", func() {
+		puts := func() int {
+			backend.mu.Lock()
+			defer backend.mu.Unlock()
+			return backend.creates + backend.updates
+		}
+
+		reconcileAndExpectNoRequest := func() {
+			GinkgoHelper()
+			reconcileAndExpectRequeueAfter(0)
+			Expect(puts()).To(Equal(0))
+		}
+
+		deleteMonitoringResource := func() *dash0v1beta1.Dash0Monitoring {
+			GinkgoHelper()
+			monitoring := &dash0v1beta1.Dash0Monitoring{}
+			Expect(kube.Get(ctx, types.NamespacedName{Namespace: "namespace", Name: "monitoring"}, monitoring)).To(Succeed())
+			Expect(kube.Delete(ctx, monitoring)).To(Succeed())
+			monitoring.ResourceVersion = ""
+			return monitoring
+		}
+
+		It("synchronizes skipped resources once when the monitoring resource appears", func() {
+			setUp(backend)
+			monitoring := deleteMonitoringResource()
+			reconcileAndExpectNoRequest()
+
+			startApiSyncTestController(ctx, r)
+			Expect(kube.Create(ctx, monitoring)).To(Succeed())
+			r.SetSynchronizationEnabled(ctx, "other-namespace", monitoring, logd.FromContext(ctx))
+			Consistently(puts, 200*time.Millisecond).Should(Equal(0))
+			r.SetSynchronizationEnabled(ctx, "namespace", monitoring, logd.FromContext(ctx))
+			Eventually(puts).Should(Equal(1))
+
+			r.SetSynchronizationEnabled(ctx, "namespace", monitoring, logd.FromContext(ctx))
+			Consistently(puts, 200*time.Millisecond).Should(Equal(1))
+		})
+
+		It("synchronizes resources again that have been skipped although the API config has not changed", func() {
+			setUp(backend)
+			apiConfigs := r.defaultApiConfigs.Get()
+			r.namespacedApiConfigs.Set("namespace", apiConfigs)
+			monitoring := deleteMonitoringResource()
+			reconcileAndExpectNoRequest()
+
+			startApiSyncTestController(ctx, r)
+			Expect(kube.Create(ctx, monitoring)).To(Succeed())
+			r.SetNamespacedApiConfigs(ctx, "namespace", apiConfigs, logd.FromContext(ctx))
+			r.SetSynchronizationEnabled(ctx, "namespace", monitoring, logd.FromContext(ctx))
+			Eventually(puts).Should(Equal(1))
+		})
+
+		It("does not synchronize a namespace again in which no resource has been skipped", func() {
+			setUp(backend)
+			reconcileAndExpectRequeueAfter(0)
+			Expect(puts()).To(Equal(1))
+			startApiSyncTestController(ctx, r)
+			r.SetSynchronizationEnabled(ctx, "namespace", nil, logd.FromContext(ctx))
+			Consistently(puts, 200*time.Millisecond).Should(Equal(1))
+		})
+
+		It("requeues a resource when the monitoring resource cannot be read", func() {
+			failLookup := true
+			kube = interceptor.NewClient(kube.(client.WithWatch), interceptor.Funcs{
+				List: func(
+					ctx context.Context,
+					next client.WithWatch,
+					list client.ObjectList,
+					opts ...client.ListOption,
+				) error {
+					if _, isMonitoringList := list.(*dash0v1beta1.Dash0MonitoringList); isMonitoringList && failLookup {
+						return errors.New("test failure")
+					}
+					return next.List(ctx, list, opts...)
+				},
+			})
+			setUp(backend)
+			reconcileAndExpectRequeueAfter(synchronizationRetryBaseDelay)
+			reconcileAndExpectRequeueAfter(2 * synchronizationRetryBaseDelay)
+			Expect(puts()).To(Equal(0))
+
+			failLookup = false
+			reconcileAndExpectRequeueAfter(0)
+			Expect(puts()).To(Equal(1))
+		})
+	})
+
+	Describe("resynchronization of the resources of a dataset", func() {
+		var datasetReconciler *DatasetReconciler
+
+		createsAndUpdates := func() int {
+			backend.mu.Lock()
+			defer backend.mu.Unlock()
+			return backend.creates + backend.updates
+		}
+
+		BeforeEach(func() {
+			setUp(backend)
+			datasetReconciler = NewDatasetReconciler(kube, kube, "cluster-uid", NewLeaderElectionAwareMock(true), nil)
+			SynchronizeResourcesWhenDatasetIsCreated([]ApiSyncController{r, datasetReconciler})
+			startApiSyncTestController(ctx, r)
+		})
+
+		It("synchronizes all resources when the default API config uses the dataset", func() {
+			datasetReconciler.onDatasetCreated(ctx, "other", logd.FromContext(ctx))
+			Consistently(createsAndUpdates, 200*time.Millisecond).Should(Equal(0))
+			datasetReconciler.onDatasetCreated(ctx, "production", logd.FromContext(ctx))
+			Eventually(createsAndUpdates).Should(Equal(1))
+		})
+
+		It("synchronizes the resources of a namespace when its API config uses the dataset", func() {
+			apiConfigs := r.defaultApiConfigs.Get()
+			r.defaultApiConfigs.Clear()
+			r.namespacedApiConfigs.Set("namespace", apiConfigs)
+			datasetReconciler.onDatasetCreated(ctx, "production", logd.FromContext(ctx))
+			Eventually(createsAndUpdates).Should(Equal(1))
+		})
+
+		It("does not synchronize resources that do not belong to a dataset", func() {
+			r.config.organizationScoped = true
+			datasetReconciler.onDatasetCreated(ctx, "production", logd.FromContext(ctx))
+			Consistently(createsAndUpdates, 200*time.Millisecond).Should(Equal(0))
+		})
 	})
 
 	DescribeTable("names the reconcile request metric after the kind", func(kind string, expected string) {

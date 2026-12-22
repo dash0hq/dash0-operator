@@ -26,6 +26,8 @@ type DatasetReconciler struct {
 	apiSyncController[*dash0dashv1alpha1.Dash0Dataset]
 	pseudoClusterUid types.UID
 	apiClientPool    *ApiClientPool
+	// onDatasetCreated is called with the slug of a dataset after it has been created in Dash0. Optional.
+	onDatasetCreated func(context.Context, string, logd.Logger)
 }
 
 // NewDatasetReconciler creates the reconciler for Dash0Dataset resources. The pool's transport should retry 409
@@ -48,11 +50,34 @@ func NewDatasetReconciler(
 		apiReader,
 		leaderElectionAware,
 		apiSyncControllerConfig[*dash0dashv1alpha1.Dash0Dataset]{
-			newObject: func() *dash0dashv1alpha1.Dash0Dataset { return &dash0dashv1alpha1.Dash0Dataset{} },
-			newList:   func() client.ObjectList { return &dash0dashv1alpha1.Dash0DatasetList{} },
+			newObject:          func() *dash0dashv1alpha1.Dash0Dataset { return &dash0dashv1alpha1.Dash0Dataset{} },
+			newList:            func() client.ObjectList { return &dash0dashv1alpha1.Dash0DatasetList{} },
+			organizationScoped: true,
 		},
 	)
 	return r
+}
+
+// SynchronizeResourcesWhenDatasetIsCreated makes the dataset reconciler among the given controllers resynchronize the
+// resources of all other controllers that belong to a dataset as soon as it has created that dataset. The Dash0 API
+// rejects resources for a dataset that does not exist with a client error, which is not retried.
+func SynchronizeResourcesWhenDatasetIsCreated(apiSyncControllers []ApiSyncController) {
+	type datasetResourceSynchronizer interface {
+		synchronizeResourcesOfDataset(context.Context, string, logd.Logger)
+	}
+	for _, apiSyncController := range apiSyncControllers {
+		datasetReconciler, ok := apiSyncController.(*DatasetReconciler)
+		if !ok {
+			continue
+		}
+		datasetReconciler.onDatasetCreated = func(ctx context.Context, dataset string, logger logd.Logger) {
+			for _, candidate := range apiSyncControllers {
+				if synchronizer, ok := candidate.(datasetResourceSynchronizer); ok {
+					synchronizer.synchronizeResourcesOfDataset(ctx, dataset, logger)
+				}
+			}
+		}
+	}
 }
 
 func (r *DatasetReconciler) KindDisplayName() string {
@@ -97,7 +122,11 @@ func (r *DatasetReconciler) MapResourceToApiCalls(
 				if err != nil {
 					return "", err
 				}
-				return upsertDataset(ctx, apiClient, slug, datasetOrigin, datasetDefinition)
+				return upsertDataset(ctx, apiClient, slug, datasetOrigin, datasetDefinition, func() {
+					if r.onDatasetCreated != nil {
+						r.onDatasetCreated(ctx, slug, logger)
+					}
+				})
 			},
 		}
 	case deleteAction:
@@ -130,13 +159,14 @@ func (r *DatasetReconciler) MapResourceToApiCalls(
 // upsertDataset updates the dataset with the given slug, or creates it when it does not exist. A soft-deleted dataset
 // also answers 404, and the create restores it. An existing dataset without an origin, for example one created in the
 // Dash0 UI, is adopted. An existing dataset with another origin is left untouched. A dataset with the same origin
-// under another slug is deleted before the create.
+// under another slug is deleted before the create. onCreated is called after a successful create.
 func upsertDataset(
 	ctx context.Context,
 	apiClient dash0apiclient.Client,
 	slug string,
 	origin string,
 	datasetDefinition *dash0apiclient.DatasetDefinition,
+	onCreated func(),
 ) (string, error) {
 	var result *dash0apiclient.DatasetDefinition
 	existing, err := apiClient.GetDataset(ctx, slug)
@@ -158,6 +188,9 @@ func upsertDataset(
 			return "", err
 		}
 		result, err = apiClient.CreateDataset(ctx, datasetDefinition)
+		if err == nil {
+			onCreated()
+		}
 		// The API ignores spec.permissions on create.
 		if err == nil && datasetDefinition.Spec.Permissions != nil && len(*datasetDefinition.Spec.Permissions) > 0 {
 			result, err = apiClient.UpdateDataset(ctx, slug, datasetDefinition)
