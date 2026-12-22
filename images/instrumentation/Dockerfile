@@ -3,7 +3,7 @@
 
 # download the opentelemetry-injector binary for the target architecture and verify it against the SHA-256 pinned in
 # opentelemetry-injector/version (KEY=value lines sourced by this stage, written by opentelemetry-injector/update.sh)
-FROM alpine:3.25.0 AS download-injector-binary
+FROM alpine:3.25.1 AS download-injector-binary
 
 RUN apk add --no-cache wget
 
@@ -48,7 +48,7 @@ RUN NPM_CONFIG_UPDATE_NOTIFIER=false \
   && find node_modules -type d \( -name esm -o -name esnext \) -path '*/@opentelemetry/*/build/*' -exec rm -rf {} +
 
 # download the Dash0 OpenTelemetry .NET distribution
-FROM alpine:3.25.0 AS build-dotnet
+FROM alpine:3.25.1 AS build-dotnet
 RUN apk add --no-cache \
 		curl \
 		tar
@@ -79,7 +79,7 @@ RUN . /tmp/dash0-python-distribution-version && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
 # install Python artifacts (musl)
-FROM python:3.14.10-alpine3.24 AS build-python-musl
+FROM python:3.14.11-alpine3.24 AS build-python-musl
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
 COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
@@ -96,7 +96,7 @@ RUN . /tmp/dash0-python-distribution-version && \
 # github.com/dash0hq/opentelemetry-ruby-distribution plus the SHA-256 of the source tarball GitHub serves for that
 # tag, as KEY=value lines sourced by this stage; ruby/update.sh writes both and rewrites the whole file, so it must not
 # contain comments.
-FROM alpine:3.25.0 AS download-dash0-ruby-distribution
+FROM alpine:3.25.1 AS download-dash0-ruby-distribution
 RUN apk add --no-cache curl tar
 COPY ruby/dash0-ruby-distribution-version /tmp/dash0-ruby-distribution-version
 RUN . /tmp/dash0-ruby-distribution-version && \
@@ -124,15 +124,12 @@ COPY ruby/install-bundle.sh /tmp/install-bundle.sh
 RUN /tmp/install-bundle.sh /tmp/dash0-ruby-distribution /dash0-instrumentation/ruby
 
 # build the final instrumentation image
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 COPY copy-instrumentation.sh /
 
 # copy artifacts (distros, injector binary) from the build stages to the final image
 COPY --from=download-injector-binary /libotelinject.so /dash0-instrumentation/injector/libotelinject.so
 COPY opentelemetry-injector/injector.conf /dash0-instrumentation/injector/injector.conf
-COPY opentelemetry-injector/injector-with-python.conf /dash0-instrumentation/injector/injector-with-python.conf
-COPY opentelemetry-injector/injector-with-ruby.conf /dash0-instrumentation/injector/injector-with-ruby.conf
-COPY opentelemetry-injector/injector-with-python-and-ruby.conf /dash0-instrumentation/injector/injector-with-python-and-ruby.conf
 COPY --from=build-dotnet /glibc /dash0-instrumentation/agents/dotnet/glibc
 COPY --from=build-dotnet /musl /dash0-instrumentation/agents/dotnet/musl
 COPY --from=build-jvm /dash0-instrumentation/jvm/build /dash0-instrumentation/agents/jvm

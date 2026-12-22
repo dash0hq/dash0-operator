@@ -20,6 +20,37 @@ const (
 	cronjob = "cronjob"
 )
 
+// installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented installs a deployment of the test application for the
+// given runtime, and verifies that the operator modifies the deployment, but the application produces no spans, since
+// auto-instrumentation has been disabled for this runtime.
+func installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+	namespace string,
+	runtime runtimeType,
+	images Images,
+) {
+	testId := generateNewTestId(runtime, workloadTypeDeployment)
+	query := fmt.Sprintf("id=%s", testId)
+	By(fmt.Sprintf("installing the %s deployment", runtime.runtimeTypeLabel))
+	Expect(installTestAppWorkload(runtime, workloadTypeDeployment, namespace, "", nil, nil)).To(Succeed())
+
+	By(fmt.Sprintf(
+		"waiting for the %s deployment to get modified (polling its labels and events to check)",
+		runtime.runtimeTypeLabel,
+	))
+	Eventually(func(g Gomega) {
+		verifyLabels(g, namespace, runtime, workloadTypeDeployment, true, images, "webhook")
+		verifySuccessfulInstrumentationEvent(g, namespace, runtime, workloadTypeDeployment, "webhook")
+	}, labelChangeTimeout, pollingInterval).Should(Succeed())
+
+	waitForApplicationToBecomeResponsive(runtime, workloadTypeDeployment, testEndpoint, query)
+	secondsToCheckForSpans := 20
+	By(fmt.Sprintf("verifying that no spans are produced (checking for %d seconds)", secondsToCheckForSpans))
+	timestampLowerBound := time.Now()
+	Consistently(func(g Gomega) {
+		verifyNoSpans(g, runtime, workloadTypeDeployment, testEndpoint, query, timestampLowerBound)
+	}, time.Duration(secondsToCheckForSpans)*time.Second, 1*time.Second).Should(Succeed())
+}
+
 func verifyThatWorkloadHasBeenInstrumented(
 	namespace string,
 	runtime runtimeType,

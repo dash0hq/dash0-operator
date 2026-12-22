@@ -35,7 +35,13 @@ A few export constraints apply in the current beta: multi-organization exporters
 Because tail-sampling makes a single keep-or-drop decision for an entire trace, we recommend to ensure all spans of a given trace are routed to the same dataset.
 When the spans of a trace are split across multiple namespaces and sampling is only applied to some of them, it might result in orphaned spans in Dash0.
 
-To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled` which can be either supplied in the values file or via `--set operator.signalControl.enabled=true`.
+To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled`:
+
+```yaml
+operator:
+  signalControl:
+    enabled: true
+```
 
 The SCE components do not run in the per-node collector.
 Instead, the operator deploys a dedicated **SignalControl collector** (a Deployment plus a Service in the operator namespace) that receives the Dash0-bound telemetry of the other two collectors, applies SignalControl Edge and exports to Dash0.
@@ -58,7 +64,9 @@ spec: {}
 After creating this resource, you should now see two new components in the operator namespace — the SignalControl collector and the edge proxy — and if you inspect the SignalControl collector's config map, you will see the SCE components.
 The per-node collector's config map instead contains an `otlp/signal-control-collector` exporter.
 
-As a test, you can define a cluster-scoped `Dash0SamplingRule` resource.
+As a test, you can define a `Dash0SamplingRule` resource.
+Sampling rules are namespaced, and the operator only synchronizes a rule if its namespace has a `Dash0Monitoring` resource.
+The namespace selects the Dash0 dataset the rule is synchronized to, and the rule then applies to that whole dataset, not only to the traces from its namespace.
 The probabilistic rule below keeps 10% of all traces and is evaluated locally in the collector, without involving the Decision Maker:
 
 ```yaml
@@ -337,9 +345,11 @@ Synchronizing Dash0 resources (dashboards, check rules, synthetic checks, views,
 
 To enable SCE-only mode, install the operator with the following Helm values:
 
-```
---set operator.signalControl.enabled=true
---set operator.telemetryCollectionEnabled=false
+```yaml
+operator:
+  signalControl:
+    enabled: true
+  telemetryCollectionEnabled: false
 ```
 
 The SignalControl collector is only deployed once an enabled `Dash0SignalControl` resource exists and the operator configuration has a default Dash0 export.
@@ -393,6 +403,9 @@ With only `k8s.namespace.name`, Dash0 groups all applications of the namespace i
 
 Telemetry without `k8s.namespace.name` is sent to the default export of the operator configuration.
 
+A namespace whose `Dash0Monitoring` resource has a Dash0 export of its own does not fall back to the Dash0 API connection of the operator configuration for synchronizing its Dash0 resources.
+Set `spec.dash0Api` in that `Dash0Monitoring` resource as well, see [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
+
 ### Sizing and load balancing
 
 The SignalControl collector receives the telemetry of every application process directly, instead of from a few collector pods that batch it.
@@ -413,5 +426,7 @@ Instead:
 2. Uninstall the operator, which removes the instrumentation from all workloads.
 3. Re-install it with `operator.telemetryCollectionEnabled=false`.
 
-In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in new `Dash0Monitoring` resources.
+In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in `Dash0Monitoring` resources that are created or updated manually.
 These values are kept when switching back to the regular mode, so set them explicitly in these resources to instrument workloads and collect telemetry again.
+The operator does not store these defaults in the monitoring template for [automatic namespace monitoring](configuration.md#automatic-namespace-monitoring), it applies them whenever it creates or updates `Dash0Monitoring` resources from the template.
+Automatically monitored namespaces therefore follow the switch back to the regular mode without changes, unless the monitoring template sets these values explicitly.

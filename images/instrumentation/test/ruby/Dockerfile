@@ -14,4 +14,4 @@ COPY test-cases /test-cases
 # setting the LD_PRELOAD environment variable via the operator.
 COPY --from=init /dash0-instrumentation /__otel_auto_instrumentation
 ENV LD_PRELOAD=/__otel_auto_instrumentation/injector/libotelinject.so
-ENV OTEL_INJECTOR_CONFIG_FILE=/__otel_auto_instrumentation/injector/injector-with-ruby.conf
+ENV OTEL_INJECTOR_CONFIG_FILE=/__otel_auto_instrumentation/injector/injector.conf

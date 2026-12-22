@@ -682,7 +682,7 @@ operator:
     repository: "ghcr.io/dash0hq/signal-control-collector"
     # The Signal Control collector is versioned independently of the operator, so this tag is pinned to that component
     # version; it does not track the chart appVersion.
-    tag: "1.8.0"
+    tag: "1.9.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy
@@ -693,7 +693,7 @@ operator:
     repository: "ghcr.io/dash0hq/edge-proxy"
     # The Edge Proxy is versioned independently of the operator, so this tag is pinned to that component version; it
     # does not track the chart appVersion.
-    tag: "1.8.0"
+    tag: "1.9.0"
     # pull image by digest instead of tag; if this is set, the tag value will be ignored
     digest:
     # override the default image pull policy
@@ -839,6 +839,20 @@ operator:
     # This setting has no effect if operator.dash0Export.enabled is false, as no Dash0OperatorConfiguration
     # resource will be created by the Helm chart then.
     delivery: auto
+
+    # Auto-instrumentation is enabled for all supported runtimes by default. Set one of the following values to false
+    # to disable auto-instrumentation for that runtime in the whole cluster. Changing one of these values for an
+    # existing operator installation restarts all instrumented workloads in namespaces with
+    # instrumentWorkloads.mode=all.
+
+    # .NET auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableDotnetAutoInstrumentation: true
+
+    # JVM auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableJvmAutoInstrumentation: true
+
+    # Node.js auto-instrumentation is enabled by default. Set this to false to disable it.
+    enableNodeJsAutoInstrumentation: true
 
     # Python auto-instrumentation is enabled by default. Set this to false to disable it.
     enablePythonAutoInstrumentation: true
