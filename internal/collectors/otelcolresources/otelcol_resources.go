@@ -230,6 +230,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		SendBatchSize:                 m.collectorConfig.SendBatchSize,
 		SendBatchMaxSize:              m.collectorConfig.SendBatchMaxSize,
 		SendingQueueSizeMiB:           m.collectorConfig.SendingQueueSizeMiB,
+		FileLogMaxLogSizeBytes:        m.collectorConfig.FileLogMaxLogSizeBytes,
 		SelfMonitoringConfiguration:   selfMonitoringConfiguration,
 		KubernetesInfrastructureMetricsCollectionEnabled: kubernetesInfrastructureMetricsCollectionEnabled,
 		CollectPodLabelsAndAnnotationsEnabled:            collectPodLabelsAndAnnotationsEnabled,
@@ -749,6 +750,7 @@ func (m *OTelColResourceManager) DeleteResources(
 		SendBatchSize:               m.collectorConfig.SendBatchSize,
 		SendBatchMaxSize:            m.collectorConfig.SendBatchMaxSize,
 		SendingQueueSizeMiB:         m.collectorConfig.SendingQueueSizeMiB,
+		FileLogMaxLogSizeBytes:      m.collectorConfig.FileLogMaxLogSizeBytes,
 		SelfMonitoringConfiguration: selfmonitoringapiaccess.SelfMonitoringConfiguration{SelfMonitoringEnabled: false},
 		// KubernetesInfrastructureMetricsCollectionEnabled=false would lead to not deleting the collector-deployment-
 		// related resources, we always try to delete all collector resources (daemonset & deployment), no matter

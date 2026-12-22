@@ -87,6 +87,7 @@ type CollectorConfig struct {
 	SendBatchSize                          *uint32
 	SendBatchMaxSize                       *uint32
 	SendingQueueSizeMiB                    *uint32
+	FileLogMaxLogSizeBytes                 *uint32
 	K8sAttributesDisableReplicasetInformer bool
 	K8sAttributesDisableJobInformer        bool
 	K8sAttributesWaitForMetadata           bool

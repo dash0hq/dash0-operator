@@ -396,6 +396,18 @@ spec:
         - name: OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB
           value: {{ .Values.operator.collectors.sendingQueueSizeMiB | quote }}
         {{- end }}
+        {{- $fileLogMaxLogSizeRaw := .Values.operator.collectors.file_log.max_log_size | default 0 }}
+        {{- $fileLogMaxLogSize := int $fileLogMaxLogSizeRaw }}
+        {{- if and (kindIs "string" $fileLogMaxLogSizeRaw) (not (regexMatch "^[0-9]+$" $fileLogMaxLogSizeRaw)) }}
+        {{- fail (printf "Error: operator.collectors.file_log.max_log_size must be a number of bytes without a unit, but was \"%s\"." $fileLogMaxLogSizeRaw) -}}
+        {{- end }}
+        {{- if or (lt $fileLogMaxLogSize 0) (gt $fileLogMaxLogSize 1048576) }}
+        {{- fail "Error: operator.collectors.file_log.max_log_size must be between 0 and 1048576 (1 MiB)." -}}
+        {{- end }}
+        {{- if gt $fileLogMaxLogSize 0 }}
+        - name: OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE
+          value: {{ $fileLogMaxLogSize | quote }}
+        {{- end }}
         {{- if or .Values.operator.collectors.k8s_attributes.disableReplicasetInformer .Values.operator.collectors.disableReplicasetInformer }}
         - name: OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_REPLICASET_INFORMER
           value: {{ or .Values.operator.collectors.k8s_attributes.disableReplicasetInformer .Values.operator.collectors.disableReplicasetInformer | toString | quote }}

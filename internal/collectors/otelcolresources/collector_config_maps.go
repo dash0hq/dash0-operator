@@ -570,12 +570,17 @@ func exporterQueueSizeBytes(config *oTelColConfig, collectorMemoryLimit resource
 	).QueueSizeBytes
 }
 
-// fileLogMaxLogSizeBytes derives the max_log_size of the container parser of the file_log receivers from the sending
-// queue capacity of the collector's exporters. The container runtime splits long log lines into partial lines, which
+// fileLogMaxLogSizeBytes returns the max_log_size of the container parser of the file_log receivers. If
+// configuredMaxLogSizeBytes (Helm value operator.collectors.file_log.max_log_size) is set, it is used, but at most
+// fileLogMaxLogSizeUpperBound; with a value above the derived limit, a request of the file_log receiver can be too large
+// for the sending queue. Otherwise, the limit is derived from the sending queue capacity of the collector's exporters. The container runtime splits long log lines into partial lines, which
 // the container parser joins again up to max_log_size; longer lines arrive as several log records. The limit is chosen
 // so that a request of the file_log receiver with records of that size always fits into the sending queue, see
 // fileLogMaxLogSizeQueueDivisor, and it is bounded by fileLogMaxLogSizeLowerBound and fileLogMaxLogSizeUpperBound.
-func fileLogMaxLogSizeBytes(queueSizeBytes uint64) uint64 {
+func fileLogMaxLogSizeBytes(configuredMaxLogSizeBytes *uint32, queueSizeBytes uint64) uint64 {
+	if configuredMaxLogSizeBytes != nil && *configuredMaxLogSizeBytes > 0 {
+		return min(uint64(*configuredMaxLogSizeBytes), fileLogMaxLogSizeUpperBound)
+	}
 	return min(max(queueSizeBytes/fileLogMaxLogSizeQueueDivisor, fileLogMaxLogSizeLowerBound), fileLogMaxLogSizeUpperBound)
 }
 
@@ -696,7 +701,7 @@ func newCollectorConfigurationTemplateValues(
 			collectorMemoryLimit,
 			upstreamCollectorMemoryLimits,
 		),
-		FileLogMaxLogSizeBytes: fileLogMaxLogSizeBytes(exporterBatching.QueueSizeBytes),
+		FileLogMaxLogSizeBytes: fileLogMaxLogSizeBytes(config.FileLogMaxLogSizeBytes, exporterBatching.QueueSizeBytes),
 	}
 }
 

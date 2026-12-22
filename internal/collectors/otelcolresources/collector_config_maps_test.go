@@ -4381,16 +4381,18 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
 	)
 
-	DescribeTable("should derive the max_log_size of the file_log receivers from the sending queue capacity", func(
+	DescribeTable("should set the max_log_size of the file_log receivers", func(
 		daemonSetMemoryLimit string,
 		sendingQueueSizeMiB *uint32,
+		configuredMaxLogSizeBytes *uint32,
 		expectedMaxLogSize int,
 	) {
 		config := &oTelColConfig{
-			OperatorNamespace:   OperatorNamespace,
-			NamePrefix:          namePrefix,
-			Exporters:           cmTestSingleDefaultOtlpExporter(),
-			SendingQueueSizeMiB: sendingQueueSizeMiB,
+			OperatorNamespace:      OperatorNamespace,
+			NamePrefix:             namePrefix,
+			Exporters:              cmTestSingleDefaultOtlpExporter(),
+			SendingQueueSizeMiB:    sendingQueueSizeMiB,
+			FileLogMaxLogSizeBytes: configuredMaxLogSizeBytes,
 			SelfMonitoringConfiguration: selfmonitoringapiaccess.SelfMonitoringConfiguration{
 				SelfMonitoringEnabled: true,
 			},
@@ -4411,16 +4413,20 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		}
 	},
 		// The queue gets 20% of the memory_limiter soft limit, max_log_size is 1/256 of the queue capacity.
-		Entry("with the default memory limit (queue capacity 74 MiB)", "500Mi", nil, 74*1024*1024/256),
-		Entry("with the default queue capacity if the collector has no memory limit (64 MiB)", "", nil, 256*1024),
-		Entry("with a larger memory limit (queue capacity 174 MiB)", "1Gi", nil, 174*1024*1024/256),
-		Entry("with at most 1 MiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, 1024*1024),
-		Entry("with the configured queue capacity", "500Mi", ptr.To(uint32(100)), 100*1024*1024/256),
-		Entry("with at least 100 KiB for small queue capacities", "500Mi", ptr.To(uint32(20)), 100*1024),
+		Entry("with the default memory limit (queue capacity 74 MiB)", "500Mi", nil, nil, 74*1024*1024/256),
+		Entry("with the default queue capacity if the collector has no memory limit (64 MiB)", "", nil, nil, 256*1024),
+		Entry("with a larger memory limit (queue capacity 174 MiB)", "1Gi", nil, nil, 174*1024*1024/256),
+		Entry("with at most 1 MiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, nil, 1024*1024),
+		Entry("with the configured queue capacity", "500Mi", ptr.To(uint32(100)), nil, 100*1024*1024/256),
+		Entry("with at least 100 KiB for small queue capacities", "500Mi", ptr.To(uint32(20)), nil, 100*1024),
+		Entry("with the configured value above the derived limit", "500Mi", nil, ptr.To(uint32(1000000)), 1000000),
+		Entry("with the configured value below the derived limit", "500Mi", nil, ptr.To(uint32(50000)), 50000),
+		Entry("with at most 1 MiB for the configured value", "500Mi", nil, ptr.To(uint32(2*1024*1024)), 1024*1024),
+		Entry("with the derived limit if the configured value is 0", "500Mi", nil, ptr.To(uint32(0)), 74*1024*1024/256),
 	)
 
 	DescribeTable("should bound max_log_size of the file_log receivers", func(queueSizeBytes uint64, expected uint64) {
-		Expect(fileLogMaxLogSizeBytes(queueSizeBytes)).To(Equal(expected))
+		Expect(fileLogMaxLogSizeBytes(nil, queueSizeBytes)).To(Equal(expected))
 	},
 		Entry("with the lower bound for an empty queue", uint64(0), uint64(100*1024)),
 		Entry("with the lower bound up to a queue capacity of 25 MiB", uint64(25*1024*1024), uint64(100*1024)),

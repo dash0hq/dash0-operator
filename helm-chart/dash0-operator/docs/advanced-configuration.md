@@ -385,6 +385,20 @@ The container runtime writes long log lines to the log file in chunks of 16 KiB,
 The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and at most 1 MiB, so the requests of the filelog receiver always fit into the queue.
 With the default memory limit of `500Mi`, log lines of up to about 296 KiB are collected as one log record; from a memory limit of `1.5Gi` (or with `operator.collectors.sendingQueueSizeMiB` set to 256 or more), log lines of up to 1 MiB are collected as one log record, which is also the maximum size of a log record body that Dash0 accepts without truncating it.
 
+This limit is a very conservative estimate: even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the queue.
+If some log lines are longer than the derived limit, but such lines only occur occasionally, set `operator.collectors.file_log.max_log_size` (in bytes, at most `1048576`) instead of raising the memory limit:
+
+```yaml
+operator:
+  collectors:
+    file_log:
+      max_log_size: 1048576
+```
+
+> **Warning:** With a value above the derived limit, a burst of very long log lines can produce a request that is larger than the queue capacity.
+> The filelog receiver retries such a request for up to five minutes and then drops it; in the meantime, it does not read any other pod logs on that node.
+> If long log lines occur frequently or in bursts, raise the memory limit of the daemonset collector instead.
+
 Exporters to backends other than Dash0 (`grpc` and `http` exports) do not retry failed exports, and drop exports that take longer than five seconds, see [Exporting to Multiple Backends](#exporting-to-multiple-backends).
 
 The collectors report the state of their queues in their self-monitoring metrics: `otelcol_exporter_queue_size` and `otelcol_exporter_queue_capacity` (the fill level of the queue), `otelcol_exporter_enqueue_failed_*` (data rejected because the queue was full), `otelcol_exporter_send_failed_*` (data dropped after the retries were exhausted) and `otelcol_receiver_refused_*` (data that receivers could not hand over to the pipeline).

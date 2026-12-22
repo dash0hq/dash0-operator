@@ -1438,6 +1438,29 @@ operator:
       # currently in alpha stage. The default is true, set this to false to run one instance per pipeline.
       shareProcessorBetweenPipelines: true
 
+    # Settings for the file_log receiver in the DaemonSet collector, which collects the pod logs:
+    file_log:
+
+      # The maximum size of a log record in bytes (at most 1048576, that is, 1 MiB, the maximum size of a log record
+      # body that Dash0 accepts without truncating it). Longer log lines are split into several log records, which for
+      # example prevents them from being parsed as JSON.
+      #
+      # By default (0), the operator derives the value from the capacity of the sending queue (1/256 of the capacity, at
+      # least 100 KiB and at most 1 MiB), and thereby from the memory limit of the collector container: about 296 KiB
+      # for the default memory limit of 500Mi, 1 MiB from a memory limit of 1.5Gi. This is a very conservative estimate:
+      # even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the
+      # sending queue.
+      #
+      # Set this value if some log lines are longer than the derived limit, but such lines only occur occasionally, so
+      # that you do not need to raise the memory limit only for them.
+      #
+      # Risk: If the value is higher than the derived limit, a burst of very long log lines can produce a request that
+      # is larger than the capacity of the sending queue. The receiver retries such a request for up to five minutes
+      # and then drops it. In the meantime, it does not read any other pod logs on that node. If long log lines occur
+      # frequently or in bursts, raise the memory limit of the collector container instead
+      # (daemonSetCollectorContainerResources).
+      max_log_size: 0
+
     # Settings for the kubeletstats receiver in the DaemonSet collector, which scrapes the local kubelet for Kubernetes
     # infrastructure metrics.
     #

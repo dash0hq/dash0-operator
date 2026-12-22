@@ -129,6 +129,7 @@ type environmentVariables struct {
 	sendBatchSize                               *uint32
 	sendBatchMaxSize                            *uint32
 	sendingQueueSizeMiB                         *uint32
+	fileLogMaxLogSizeBytes                      *uint32
 	k8sAttributesDisableReplicasetInformer      bool
 	k8sAttributesDisableJobInformer             bool
 	k8sAttributesWaitForMetadata                bool
@@ -283,6 +284,7 @@ const (
 	sendBatchSizeEnvVarName                          = "OTEL_COLLECTOR_SEND_BATCH_SIZE"
 	sendBatchMaxSizeEnvVarName                       = "OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE"
 	sendingQueueSizeMiBEnvVarName                    = "OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB"
+	fileLogMaxLogSizeEnvVarName                      = "OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE"
 	k8sAttributesDisableReplicasetInformerEnvVarName = "OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_REPLICASET_INFORMER"
 	k8sAttributesDisableJobInformerEnvVarName        = "OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_JOB_INFORMER"
 	k8sAttributesWaitForMetadataEnvVarName           = "OTEL_COLLECTOR_K8SATTRIBUTES_WAIT_FOR_METADATA"
@@ -1179,6 +1181,20 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		}
 	}
 
+	var fileLogMaxLogSizeBytes *uint32
+	fileLogMaxLogSizeRaw, isSet := os.LookupEnv(fileLogMaxLogSizeEnvVarName)
+	if isSet {
+		converted, err := strconv.ParseUint(fileLogMaxLogSizeRaw, 10, 32)
+		if err != nil {
+			logger.ErrorAsWarn(
+				err,
+				fmt.Sprintf("Ignoring invalid value for %s: %s", fileLogMaxLogSizeEnvVarName, fileLogMaxLogSizeRaw),
+			)
+		} else {
+			fileLogMaxLogSizeBytes = ptr.To(uint32(converted))
+		}
+	}
+
 	k8sAttributesDisableReplicasetInformer := readBooleanEnvVar(k8sAttributesDisableReplicasetInformerEnvVarName)
 	k8sAttributesDisableJobInformer := readBooleanEnvVar(k8sAttributesDisableJobInformerEnvVarName)
 
@@ -1248,6 +1264,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		sendBatchSize:                               sendBatchSize,
 		sendBatchMaxSize:                            sendBatchMaxSize,
 		sendingQueueSizeMiB:                         sendingQueueSizeMiB,
+		fileLogMaxLogSizeBytes:                      fileLogMaxLogSizeBytes,
 		k8sAttributesDisableReplicasetInformer:      k8sAttributesDisableReplicasetInformer,
 		k8sAttributesDisableJobInformer:             k8sAttributesDisableJobInformer,
 		k8sAttributesWaitForMetadata:                k8sAttributesWaitForMetadata,
@@ -2190,6 +2207,7 @@ func startDash0Controllers(
 			SendBatchSize:                          envVars.sendBatchSize,
 			SendBatchMaxSize:                       envVars.sendBatchMaxSize,
 			SendingQueueSizeMiB:                    envVars.sendingQueueSizeMiB,
+			FileLogMaxLogSizeBytes:                 envVars.fileLogMaxLogSizeBytes,
 			K8sAttributesDisableReplicasetInformer: envVars.k8sAttributesDisableReplicasetInformer,
 			K8sAttributesDisableJobInformer:        envVars.k8sAttributesDisableJobInformer,
 			K8sAttributesWaitForMetadata:           envVars.k8sAttributesWaitForMetadata,

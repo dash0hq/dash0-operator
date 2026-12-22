@@ -256,6 +256,7 @@ func reservedEnvVarNames() map[string]bool {
 		sendBatchSizeEnvVarName,
 		sendBatchMaxSizeEnvVarName,
 		sendingQueueSizeMiBEnvVarName,
+		fileLogMaxLogSizeEnvVarName,
 		k8sAttributesDisableReplicasetInformerEnvVarName,
 		k8sAttributesDisableJobInformerEnvVarName,
 		k8sAttributesWaitForMetadataEnvVarName,
