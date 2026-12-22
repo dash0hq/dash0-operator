@@ -299,7 +299,8 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 
 	It("has no schema drift against the generated public client spec", func() {
 		expectNoUnexpectedApiTypeDrift(reflect.TypeFor[dash0v1alpha1.Dash0TelemetryTransformationRuleSpec](),
-			reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](), nil, nil)
+			reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](), nil,
+			map[string]string{"labels": "not supported by Dash0TelemetryTransformationRule yet"})
 	})
 })
 
