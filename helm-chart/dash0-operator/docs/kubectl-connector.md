@@ -97,7 +97,7 @@ The kubectl connector is not restricted to the namespaces with a Dash0Monitoring
 ### Customizable RBAC Rules
 
 By default, the operator grants read-only access to a fixed set of well-known resource types: pods, the workload resource types, namespaces, nodes, services and other core resources, the networking and storage resource types, RBAC objects, resource metrics for `kubectl top`, the Dash0 custom resources, and the Prometheus and Perses custom resources the operator reconciles.
-You can review the default resource types it has access to [here](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml).
+You can review the default resource types it has access to [here](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml).
 
 You can replace that list entirely with the Helm value `operator.kubectlConnector.clusterRole.rules`, either to grant access to fewer resource types, or to add a resource type the defaults do not cover.
 See [Restricting or Widening the Permissions](#restricting-or-widening-the-permissions) below.
@@ -214,7 +214,7 @@ Auth tokens can be managed and copied from https://app.dash0.com/settings/auth-t
 ### Helm Values
 
 All values live under `operator.kubectlConnector` and are ignored when `operator.kubectlConnector.enabled` is `false`.
-With operator versions up to 0.165.0, and as a deprecated alias in later versions, they live under `operator.agent0Connector`, see [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields).
+With operator versions up to 0.166.0, and as a deprecated alias in later versions, they live under `operator.agent0Connector`, see [Renamed Helm Values and Operator Configuration Fields](#renamed-helm-values-and-operator-configuration-fields).
 
 | Value                         | Default                      | Description                                          |
 |-------------------------------|------------------------------|------------------------------------------------------|
@@ -287,11 +287,11 @@ Refer to [Configuring the Dash0 Backend Connection](configuration.md#configuring
 
 ### Restricting or Widening the Permissions
 
-The Helm value `operator.kubectlConnector.clusterRole.rules` **replaces** the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml), it is not merged with the default rules.
+The Helm value `operator.kubectlConnector.clusterRole.rules` **replaces** the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml), it is not merged with the default rules.
 To start from the current defaults, read them from the cluster and edit the copy:
 
 ```console
-kubectl get clusterrole dash0-operator-manager-agent0-connector-ro -o yaml
+kubectl get clusterrole dash0-operator-manager-kubectl-connector-ro -o yaml
 ```
 
 A minimal, deliberately narrow example that only allows looking at pods, the workload resources, and a few core resource types (namespaces, nodes, services):
@@ -365,7 +365,7 @@ Only enable them if you are sure that no credentials, API tokens, secrets or cus
 Note that pod logs and Kubernetes events can also be collected as telemetry by the operator, which makes them available to Agent0 without enabling these commands.
 
 Allowing a command does not grant the RBAC permissions it needs, and the default rules do not include access to pod logs or events.
-To enable both commands, set the respective flags and add the required rules to your custom rules, on top of the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml) (or whichever rules you start from):
+To enable both commands, set the respective flags and add the required rules to your custom rules, on top of the [default rules](https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml) (or whichever rules you start from):
 
 ```yaml
 operator:
@@ -444,44 +444,75 @@ Note that the status reports the deployment, not the pod: a successfully created
 Check the workload itself and its logs for that:
 
 ```console
-kubectl get deployment --namespace dash0-system dash0-operator-agent0-connector
-kubectl logs --namespace dash0-system deployment/dash0-operator-agent0-connector
+kubectl get deployment --namespace dash0-system dash0-operator-kubectl-connector
+kubectl logs --namespace dash0-system deployment/dash0-operator-kubectl-connector
 ```
 
 (If you have set `operator.managedResourceNamePrefix`, substitute its value for the `dash0-operator` prefix.
-Otherwise, substitute the Helm release name.)
+Otherwise, substitute the Helm release name.
+Operator versions that use the old resource names call the deployment `dash0-operator-agent0-connector`, see [Names and Operator Versions](#names-and-operator-versions).)
 
 ## Disabling the Kubectl Connector Again
 
 Setting `spec.kubectlConnector.enabled: false` (or the deprecated `spec.agent0Connector.enabled: false`) in the `Dash0OperatorConfiguration` resource makes the operator remove the kubectl connector and its resources again.
 (This is only available in clusters where the Dash0OperatorConfiguration resource is not automatically managed by the operator via the Helm chart.)
 
-Flipping the Helm value `operator.kubectlConnector.enabled` from `true` to `false` via `helm upgrade` behaves differently: the operator will **not** remove the kubectl connector deployment nor its service account, cluster roles and cluster role bindings.
-It cannot, because `operator.kubectlConnector.enabled=false` also removes the RBAC permissions the operator would need to delete those resources.
-The recommended path is to uninstall the operator entirely and re-install it with `operator.kubectlConnector.enabled=false`.
+Flipping the Helm value `operator.kubectlConnector.enabled` from `true` to `false` via `helm upgrade` removes the kubectl connector deployment, its service account, cluster role and cluster role binding as well.
+The operator cannot delete them itself, because `operator.kubectlConnector.enabled=false` also removes the RBAC permissions it would need for that.
+Instead, Kubernetes' garbage collection removes them: they are owned by the cluster role `dash0-operator-manager-kubectl-connector`, which the Helm chart only renders while the kubectl connector is enabled.
+With operator versions that use the old resource names, and with installations via OLM, the resources stay in the cluster; uninstall the operator and re-install it with the kubectl connector disabled to remove them.
 
 ## Names and Operator Versions
 
-Until operator version 0.165.0, this component was called the agent0-connector, because Agent0 was its only user.
-The Helm values, the fields of the `Dash0OperatorConfiguration` resource and the name of this documentation page carried that name.
-Now that more than Agent0 uses the component, the customer-facing names are being changed to "kubectl connector".
+Until operator version 0.166.0, this component was called the agent0-connector, because Agent0 was its only user.
+Now that more than Agent0 uses the component, it is being renamed to "kubectl connector" in two steps.
+The first step renamed the Helm values and the fields of the `Dash0OperatorConfiguration` resource, the second step renamed the Kubernetes resources the operator creates for the connector and its container image.
 
-| Operator version        | Helm values                                                              | `Dash0OperatorConfiguration` fields                                  |
-|-------------------------|--------------------------------------------------------------------------|----------------------------------------------------------------------|
-| 0.159.0 to 0.165.0      | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`            | `spec.agent0Connector`, `spec.components.agent0Connector`, `status.agent0Connector` |
-| 0.166.0 and later       | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`          | `spec.kubectlConnector`, `spec.components.kubectlConnector`, `status.kubectlConnector` |
+| Operator version                             | Helm values and `Dash0OperatorConfiguration` fields                                                          | Kubernetes resources and image                                                                                                                                  |
+|----------------------------------------------|--------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.159.0 to 0.166.0                           | `operator.agent0Connector.*`, `operator.agent0ConnectorImage`, `spec.agent0Connector`, `status.agent0Connector` | deployment `dash0-operator-agent0-connector`, service account `-agent0-connector-sa`, cluster role `-agent0-connector-cr`, image `ghcr.io/dash0hq/agent0-connector` |
+| first step (TODO: version)                   | `operator.kubectlConnector.*`, `operator.kubectlConnectorImage`, `spec.kubectlConnector`, `status.kubectlConnector` (old names as deprecated aliases) | unchanged: `agent0-connector`                                                                                                                                    |
+| second step (TODO: version) and later        | unchanged: `kubectlConnector` (old names as deprecated aliases)                                                | deployment `dash0-operator-kubectl-connector`, service account `-kubectl-connector-sa`, cluster role `-kubectl-connector-cr`, image `ghcr.io/dash0hq/kubectl-connector` |
+
+The prefix `dash0-operator` stands for the Helm release name or `operator.managedResourceNamePrefix`.
+The cluster roles the Helm chart renders for the operator manager follow the same pattern: `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro` before the second step, `dash0-operator-manager-kubectl-connector` and `dash0-operator-manager-kubectl-connector-ro` from the second step on.
+The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, the container name from `agent0-connector` to `kubectl-connector`.
 
 Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
 The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
 
-The names of the Kubernetes resources the operator creates for the kubectl connector have **not** changed.
-The deployment is still called `dash0-operator-agent0-connector` (with the Helm release name or `operator.managedResourceNamePrefix` in place of `dash0-operator`), the cluster roles are still called `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro`, the label values still contain `agent0-connector`, and the container image is still `ghcr.io/dash0hq/agent0-connector`.
-Upgrading the operator therefore does not create a second deployment next to the existing one, and does not restart a running kubectl connector.
-Renaming these resources is planned for a later release.
+### Upgrading to the Renamed Kubectl Connector Resources
+
+When an operator version with the new resource names starts, it deletes the deployment, the service account, the cluster role and the cluster role binding with the old names, and creates them with the new names.
+This works from every earlier operator version, including the versions before the first step; you do not need to install the releases in between.
+
+The operator only creates the new deployment once the old deployment and its pod are gone, since two connectors that connect to Dash0 for the same cluster would keep replacing each other's connection.
+The kubectl connector is therefore unavailable for a few seconds during the upgrade: the time the old pod needs to terminate plus the time the new pod needs to start.
+Only resources with the old names that carry the labels the operator has set on them are deleted.
+
+If you mirror the operator's images into a private registry, mirror `ghcr.io/dash0hq/kubectl-connector` before you upgrade.
+With `global.image.registry`, the chart pulls `<registry>/dash0hq/kubectl-connector`; a pull-through cache needs no change.
+If you set `operator.kubectlConnectorImage.repository` (or the deprecated `operator.agent0ConnectorImage.repository`) to a repository in your registry, the chart keeps using that repository, so make sure it holds the image of the new version.
+Images are also still published to `ghcr.io/dash0hq/agent0-connector` for the time being, so a mirror that copies that repository keeps working, but it should be switched to `ghcr.io/dash0hq/kubectl-connector`.
+
+### Rolling Back to an Operator Version With the Old Resource Names
+
+When you roll back with Helm (`helm rollback`, or a GitOps tool that applies the older chart and prunes resources that are no longer part of it), no manual step is needed.
+The resources with the new names are owned by the cluster role `dash0-operator-manager-kubectl-connector`, which the older chart does not contain, so Kubernetes' garbage collection removes them together with that cluster role.
+The older operator version then creates the resources with the old names again.
+
+If the deployment with the new name is still there after the rollback (for example because the operator was not installed via Helm, or because a tool restored the cluster role), delete the resources with the new names yourself, so that only one kubectl connector connects to Dash0:
+
+```console
+kubectl delete deployment --namespace dash0-system dash0-operator-kubectl-connector
+kubectl delete serviceaccount --namespace dash0-system dash0-operator-kubectl-connector-sa
+kubectl delete clusterrolebinding dash0-operator-kubectl-connector-crb
+kubectl delete clusterrole dash0-operator-kubectl-connector-cr
+```
 
 ## Renamed Helm Values and Operator Configuration Fields
 
-Starting with operator version 0.166.0, the settings of the kubectl connector live under `operator.kubectlConnector` instead of `operator.agent0Connector`, and the image settings under `operator.kubectlConnectorImage` instead of `operator.agent0ConnectorImage`.
+Starting with the first step of the rename (see [Names and Operator Versions](#names-and-operator-versions)), the settings of the kubectl connector live under `operator.kubectlConnector` instead of `operator.agent0Connector`, and the image settings under `operator.kubectlConnectorImage` instead of `operator.agent0ConnectorImage`.
 All sub-values have kept their names, for example `operator.agent0Connector.serverAddress` is now `operator.kubectlConnector.serverAddress`.
 
 ### The Old Names Still Work
@@ -516,5 +547,5 @@ Use the new field names when you create or change a `Dash0OperatorConfiguration`
 
 ### Rolling Back to an Older Operator Version
 
-When you roll back to an operator version that uses the old names (0.165.0 or earlier), set the renamed Helm values under their old names again: an older chart does not know `operator.kubectlConnector`, so values set there are silently ignored, and the kubectl connector falls back to its defaults (that is, it is disabled).
+When you roll back to an operator version that uses the old names (0.166.0 or earlier), set the renamed Helm values under their old names again: an older chart does not know `operator.kubectlConnector`, so values set there are silently ignored, and the kubectl connector falls back to its defaults (that is, it is disabled).
 The same applies to `spec.kubectlConnector` and `spec.components.kubectlConnector` in the `Dash0OperatorConfiguration` resource, which older operator versions do not read: use `spec.agent0Connector` and `spec.components.agent0Connector` there.
