@@ -16,6 +16,7 @@ In order to achieve that, the operator wires a set of custom Dash0 components in
 
 Tail-sampling decisions that require cross-collector coordination are made by the Dash0 Decision Maker (SaaS-side).
 Sampling rules, spam filters, and signal-to-metrics rules are configured in Dash0, either in the Dash0 UI, through the API, the CLI or Terraform, or as Kubernetes custom resources that the operator syncs to the Dash0 backend.
+The SignalControl Edge components receive the rules of the datasets that the auth token of the first Dash0 export of the operator configuration resource can access.
 
 ## Quickstart
 
@@ -328,7 +329,7 @@ kubectl get endpointslice \
 
 The rules that drive these components (sampling rules, spam filters, signal-to-metrics rules) can be authored in the Dash0 UI, through the API, the CLI or Terraform, or as Kubernetes custom resources.
 The operator reconciles each such resource and syncs it to the Dash0 backend via the Dash0 API.
-The SignalControl Edge components receive all rules of the organization, regardless of how each rule was created.
+The SignalControl Edge components receive the rules of the datasets that the auth token of the first Dash0 export of the operator configuration resource can access, however each rule was created.
 Independently, the collector pulls the effective, merged settings back down at runtime and feeds them to the SignalControl Edge components, so rule changes take effect without redeploying the collector.
 
 Most rules are evaluated locally in the SignalControl collector.
