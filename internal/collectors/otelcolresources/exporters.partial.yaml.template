@@ -141,8 +141,8 @@ other backends can receive resent data more than once.
 A backend that hangs instead of returning an error still holds each export until it times out, so the queue drains at
 no more than num_consumers × batch size / timeout. The timeout is therefore set explicitly: the otlp_http exporter
 would otherwise wait 30s (the timeout of its HTTP client) instead of the 5s of the otlp_grpc exporter. These exporters
-also send more batches concurrently, see nonDash0ExporterNumConsumers in collector_config_maps.go. A batch that a slow
-but healthy backend does not accept within the timeout is dropped.
+also send more batches concurrently, see exporterBatching.NonDash0 in collector_config_maps.go. A batch that a slow but
+healthy backend does not accept within the timeout is dropped.
 */ -}}
 {{- define "nonDash0ExportSettings" }}
     timeout: 5s

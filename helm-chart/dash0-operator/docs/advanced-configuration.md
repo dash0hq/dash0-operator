@@ -829,7 +829,7 @@ For that reason, exporters to backends other than Dash0 (`grpc` and `http` expor
 This also applies when no Dash0 export is configured.
 
 A backend that does not respond at all, instead of returning an error, still holds up each export until it times out.
-To keep their queues draining in that case as well, exporters to backends other than Dash0 send up to 20 batches concurrently, and drop a batch that the backend has not accepted within five seconds.
+To keep their queues draining in that case as well, exporters to backends other than Dash0 send 20 to 100 batches concurrently, depending on the queue capacity, and drop a batch that the backend has not accepted within five seconds.
 A backend that is slow but healthy also loses the batches it takes longer than five seconds to accept.
 
 While Dash0 is unavailable and the queues of the Dash0 exporters are full, the resent data can reach other backends more than once.

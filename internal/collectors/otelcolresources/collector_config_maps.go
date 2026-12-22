@@ -51,11 +51,11 @@ const (
 	// memory limit to derive it from.
 	defaultExporterQueueSizeMiB = 64
 	mebibyte                    = 1024 * 1024
-	// nonDash0ExporterNumConsumers is the number of batches that an exporter to another backend than Dash0 sends
-	// concurrently (upstream default: 10), see nonDash0ExportSettings in exporters.partial.yaml.template. A batch keeps
-	// its share of the queue capacity until its export has finished, so more concurrent exports only help as long as
-	// the batches in flight fit into the queue.
-	nonDash0ExporterNumConsumers = 20
+	// nonDash0ExporterMinNumConsumers and nonDash0ExporterMaxNumConsumers bound the number of batches that an exporter
+	// to another backend than Dash0 sends concurrently (upstream default: 10), see NonDash0 and nonDash0ExportSettings
+	// in exporters.partial.yaml.template. The maximum limits the number of concurrent requests to the backend.
+	nonDash0ExporterMinNumConsumers = 20
+	nonDash0ExporterMaxNumConsumers = 100
 )
 
 // exporterBatching holds the sending_queue settings that are rendered for every exporter, see the sendingQueue
@@ -69,9 +69,19 @@ type exporterBatching struct {
 	NumConsumers   uint32
 }
 
-// NonDash0 returns the sending_queue settings for exporters to other backends than Dash0.
+// NonDash0 returns the sending_queue settings for exporters to other backends than Dash0. A batch keeps its share of
+// the queue capacity until its export has finished, so more concurrent exports only help as long as the batches in
+// flight fit into the queue. For batches sized in bytes, the number of consumers is therefore the number of batches of
+// the minimum size that fit into the queue, between nonDash0ExporterMinNumConsumers and
+// nonDash0ExporterMaxNumConsumers.
 func (b exporterBatching) NonDash0() exporterBatching {
-	b.NumConsumers = nonDash0ExporterNumConsumers
+	b.NumConsumers = nonDash0ExporterMinNumConsumers
+	if b.BatchSizer == batchSizerBytes {
+		b.NumConsumers = uint32(min(
+			max(b.QueueSizeBytes/uint64(b.MinSize), nonDash0ExporterMinNumConsumers),
+			nonDash0ExporterMaxNumConsumers,
+		))
+	}
 	return b
 }
 
