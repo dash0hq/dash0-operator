@@ -30,8 +30,8 @@ const (
 	// defaultExporterBatchMinSizeBytes and defaultExporterBatchMaxSizeBytes bound the batches of all exporters, measured
 	// in protobuf-encoded bytes. The maximum stays well below the maximum gRPC message size of the Dash0 ingress
 	// (64 MiB), which rejects larger messages with a permanent error, so the exporter would drop the whole batch. The
-	// batcher splits requests that are larger than the maximum. The minimum roughly matches a batch of 8192 typical
-	// items.
+	// batcher splits requests that are larger than the maximum, but drops a single item (log record, span, data point)
+	// that is larger than the maximum. The minimum roughly matches a batch of 8192 typical items.
 	defaultExporterBatchMinSizeBytes = 2 * mebibyte
 	defaultExporterBatchMaxSizeBytes = 32 * mebibyte
 	// defaultExporterBatchMinSizeItems is the minimum batch size if batches are sized in items, which is the case when

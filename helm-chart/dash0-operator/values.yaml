@@ -866,10 +866,11 @@ operator:
     # https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md).
     # By default, batches are sized in bytes of protobuf-encoded telemetry, between 2 MiB and 32 MiB. The maximum keeps
     # every export request well below the maximum message size the Dash0 ingress accepts (64 MiB); larger requests are
-    # split. If sendBatchSize or sendBatchMaxSize is set to a value > 0, batches are sized in items (spans, metric data
-    # points, log records, profile samples) instead. Item-sized batches have no limit in bytes other than the capacity
-    # of the sending queue (see sendingQueueSizeMiB), so a batch of large items can exceed the maximum message size of
-    # the export destination, which then rejects the whole batch. There is usually no need to configure these settings.
+    # split, and a single item that is larger than the maximum is dropped. If sendBatchSize or sendBatchMaxSize is set
+    # to a value > 0, batches are sized in items (spans, metric data points, log records, profile samples) instead.
+    # Item-sized batches have no limit in bytes other than the capacity of the sending queue (see sendingQueueSizeMiB),
+    # so a batch of large items can exceed the maximum message size of the export destination, which then rejects the
+    # whole batch. There is usually no need to configure these settings.
     # If set to a value > 0, sendBatchSize sets the minimum number of items per batch (min_size); if only
     # sendBatchMaxSize is set, the minimum is 8192 items.
     sendBatchSize: 0
