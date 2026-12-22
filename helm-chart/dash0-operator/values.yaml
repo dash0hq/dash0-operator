@@ -1449,8 +1449,8 @@ operator:
       # By default (0), the operator derives the value from the capacity of the sending queue (1/256 of the capacity, at
       # least 100 KiB and at most 1 MiB), and thereby from the memory limit of the collector container: about 296 KiB
       # for the default memory limit of 500Mi, 1 MiB from a memory limit of 1.5Gi. This is a very conservative estimate:
-      # even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the
-      # sending queue.
+      # even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into
+      # the sending queue (unless its capacity is below about 25 MiB, or custom transforms enlarge the log records).
       #
       # Set this value if some log lines are longer than the derived limit, but such lines only occur occasionally, so
       # that you do not need to raise the memory limit only for them.

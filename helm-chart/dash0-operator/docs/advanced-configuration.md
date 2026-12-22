@@ -382,10 +382,13 @@ The OTLP HTTP receivers (port 4318) accept requests of up to 20 MiB.
 
 The queue capacity of the daemonset collector also limits the length of the log lines that the filelog receiver collects as one log record.
 The container runtime writes long log lines to the log file in chunks of 16 KiB, which the filelog receiver joins again up to the maximum log record size; a longer log line is split into several log records.
-The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and at most 1 MiB, so the requests of the filelog receiver always fit into the queue.
+The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and at most 1 MiB, so that the requests of the filelog receiver fit into the queue.
 With the default memory limit of `500Mi`, log lines of up to about 296 KiB are collected as one log record; from a memory limit of `1.5Gi` (or with `operator.collectors.sendingQueueSizeMiB` set to 256 or more), log lines of up to 1 MiB are collected as one log record, which is also the maximum size of a log record body that Dash0 accepts without truncating it.
 
 This limit is a very conservative estimate: even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the queue.
+There are two exceptions: queue capacities below about 25 MiB, for which the minimum of 100 KiB applies, and [custom transforms](configuration.md#monitoringresource.spec.transform) that enlarge log records considerably, for example by copying the parsed log body into attributes.
+If such transforms process bursts of very long log lines, raise the memory limit of the daemonset collector, or set `operator.collectors.file_log.max_log_size` to a value below the derived limit.
+
 If some log lines are longer than the derived limit, but such lines only occur occasionally, set `operator.collectors.file_log.max_log_size` instead of raising the memory limit:
 
 ```yaml

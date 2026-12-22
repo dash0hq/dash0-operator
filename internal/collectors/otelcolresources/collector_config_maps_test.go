@@ -4416,12 +4416,12 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		Entry("with the default memory limit (queue capacity 74 MiB)", "500Mi", nil, nil, 74*1024*1024/256),
 		Entry("with the default queue capacity if the collector has no memory limit (64 MiB)", "", nil, nil, 256*1024),
 		Entry("with a larger memory limit (queue capacity 174 MiB)", "1Gi", nil, nil, 174*1024*1024/256),
-		Entry("with at most 1 MiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, nil, 1024*1024),
+		Entry("with at most 1008 KiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, nil, 1008*1024),
 		Entry("with the configured queue capacity", "500Mi", ptr.To(uint32(100)), nil, 100*1024*1024/256),
 		Entry("with at least 100 KiB for small queue capacities", "500Mi", ptr.To(uint32(20)), nil, 100*1024),
 		Entry("with the configured value above the derived limit", "500Mi", nil, ptr.To(uint64(1000000)), 1000000),
 		Entry("with the configured value below the derived limit", "500Mi", nil, ptr.To(uint64(50000)), 50000),
-		Entry("with at most 1 MiB for the configured value", "500Mi", nil, ptr.To(uint64(2*1024*1024)), 1024*1024),
+		Entry("with at most 1008 KiB for the configured value", "500Mi", nil, ptr.To(uint64(1024*1024)), 1008*1024),
 		Entry("with the derived limit if the configured value is 0", "500Mi", nil, ptr.To(uint64(0)), 74*1024*1024/256),
 	)
 
@@ -4431,8 +4431,8 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		Entry("with the lower bound for an empty queue", uint64(0), uint64(100*1024)),
 		Entry("with the lower bound up to a queue capacity of 25 MiB", uint64(25*1024*1024), uint64(100*1024)),
 		Entry("with 1/256 of the queue capacity", uint64(64*1024*1024), uint64(256*1024)),
-		Entry("with the upper bound from a queue capacity of 256 MiB", uint64(256*1024*1024), uint64(1024*1024)),
-		Entry("with the upper bound for very large queues", uint64(10*1024*1024*1024), uint64(1024*1024)),
+		Entry("with the upper bound from a queue capacity of 252 MiB", uint64(252*1024*1024), uint64(1008*1024)),
+		Entry("with the upper bound for very large queues", uint64(10*1024*1024*1024), uint64(1008*1024)),
 	)
 
 	DescribeTable("should keep the queues of exporters to other backends than Dash0 draining", func(
