@@ -6341,6 +6341,9 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				collectorConfig := parseConfigMapContent(configMap)
 				Expect(ReadFromMap(collectorConfig, []string{"receivers", "k8s_cluster"})).ToNot(BeNil())
 				Expect(ReadFromMap(collectorConfig, []string{
+					"receivers", "k8s_cluster", "metrics", "k8s.pod.status_reason", "enabled",
+				})).To(BeTrue())
+				Expect(ReadFromMap(collectorConfig, []string{
 					"processors",
 					"filter/metrics/only_monitored_namespaces",
 				})).ToNot(BeNil())
