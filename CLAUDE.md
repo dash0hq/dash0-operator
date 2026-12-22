@@ -94,22 +94,22 @@ CRD specs must be fully typed with structured Go types (enums, nested objects, r
 Do not use opaque string fields to hold structured data.
 Validate the Go types against the canonical OpenAPI spec in `https://github.com/dash0hq/dash0hq/dash0/tree/main/modules/openapi-types/internal/spec/` to ensure they match the Dash0 API object schemas.
 
-### Adding or changing a CRD: secret redaction in the agent0-connector
+### Adding or changing a CRD: secret redaction in the kubectl connector
 
-The agent0-connector executes read-only kubectl commands on behalf of an upstream agent and redacts credentials from the responses before they leave the cluster.
+The kubectl connector executes read-only kubectl commands on behalf of an upstream agent and redacts credentials from the responses before they leave the cluster.
 It hands out only what it can walk for credentials: `kubectl describe` and the output formats that reshape a response (`-o go-template/template/jsonpath/jsonpath-as-json/custom-columns`, `--template`) are rejected for every resource type, as is `-o kyaml`.
 Allowed commands are
 * `kubectl get` with a content-free format (`-o name`, `-o wide`, the default table), which renders no content at all
 * `kubectl get` with `-o json`/`-o yaml`, for which the response is parsed, redacted and rendered again.
 
-A CRD change has to be checked against the list of credential *field names* in `images/agent0-connector/src/kubectl/redaction.go`, which is a copy of knowledge that actually lives in `api/operator`.
+A CRD change has to be checked against the list of credential *field names* in `images/kubectl-connector/src/kubectl/redaction.go`, which is a copy of knowledge that actually lives in `api/operator`.
 
 Missing that step can be silent: the new credential is simply not matched, the response is still considered fully redacted, and the credential is sent to the backend in plaintext.
 The test `api/operator/credential_field_coverage_test.go` is a heuristic that protects against this drift, but there is no guarantee that it will flag every change that would require updating the secret redaction.
 It matches field names against a list of fragments (`token`, `key`, `header`, ...) and only looks at fields that hold a value directly - a string, or a map of strings.
 It does not see a credential inside a list of name/value pairs, nor one in a free-text field, so a new credential field whose name matches no fragment passes it unnoticed.
 
-When adding or changing a CRD, grep for `credentialFieldsPerConfigObject`, `isUrlField` and `queryParameterFieldsPerResourceKind`, read the `case` clauses of `redactDocumentNodeRecursively` for the field names that are credentials wherever they occur, and extend the fixtures in `images/agent0-connector/src/kubectl/redaction_test.go` for any new credential field.
+When adding or changing a CRD, grep for `credentialFieldsPerConfigObject`, `isUrlField` and `queryParameterFieldsPerResourceKind`, read the `case` clauses of `redactDocumentNodeRecursively` for the field names that are credentials wherever they occur, and extend the fixtures in `images/kubectl-connector/src/kubectl/redaction_test.go` for any new credential field.
 Then run `go test ./api/operator/... -run TestAgent0ConnectorRedactsEveryCredentialField` to check the CRDs against the lists.
 
 Note which of the lists a field belongs in: a field listed in `credentialFieldsPerConfigObject` is redacted unconditionally, while a header or query parameter value - including a query parameter of a URL whose field name is recognized as a URL by `isUrlField` - is only redacted when it does not look like a well-known non-secret value (see `wellKnownNonSecretValues`).
@@ -119,10 +119,10 @@ A URL that is a credential as a whole belongs in `credentialFieldsPerConfigObjec
 The two do not collide: the configuration object is redacted one level above, before the walk descends to the `url` key, and `redactUrlParts` leaves the placeholder alone, so the unconditional rule wins.
 `TestWholeUrlCredentialWinsOverUrlFields` pins that ordering.
 
-Kubernetes secrets are the one resource type that is not redacted but blocked: listing them and checking for the presence of a particular one is allowed (assuming custom RBAC rules have been applied via `operator.kubectlConnector.clusterRole.rules` or `operator.kubectlConnector.clusterRole.additionalRules`), serializing their data is not (see `sensitiveResourceTypes` and `sensitiveContentRequested` in `images/agent0-connector/src/kubectl/validation.go`).
+Kubernetes secrets are the one resource type that is not redacted but blocked: listing them and checking for the presence of a particular one is allowed (assuming custom RBAC rules have been applied via `operator.kubectlConnector.clusterRole.rules` or `operator.kubectlConnector.clusterRole.additionalRules`), serializing their data is not (see `sensitiveResourceTypes` and `sensitiveContentRequested` in `images/kubectl-connector/src/kubectl/validation.go`).
 
-When adding a new Dash0 CRD, it also needs to be added to the two copies of the default RBAC rules of the agent0-connector's ClusterRole: helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml, from which the Helm chart renders the -manager-agent0-connector-ro ClusterRole, and `defaultAgent0ConnectorRbacRules` in internal/agent0connector/a0cresources/desired_state.go, which is what the operator grants to the agent0-connector service account.
-The Go test "drift protection: the default rules of the Helm chart are in sync with desired_state.go" in internal/agent0connector/a0cresources/desired_state_test.go compares both lists and fails when they diverge, so this drift cannot go unnoticed.
+When adding a new Dash0 CRD, it also needs to be added to the two copies of the default RBAC rules of the kubectl connector's ClusterRole: helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml, from which the Helm chart renders the -manager-kubectl-connector-ro ClusterRole, and `defaultKubectlConnectorRbacRules` in internal/kubectlconnector/kcresources/desired_state.go, which is what the operator grants to the kubectl connector service account.
+The Go test "drift protection: the default rules of the Helm chart are in sync with desired_state.go" in internal/kubectlconnector/kcresources/desired_state_test.go compares both lists and fails when they diverge, so this drift cannot go unnoticed.
 
 ### Adding a new reconciler with self-monitoring metrics
 

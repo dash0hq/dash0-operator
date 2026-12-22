@@ -195,7 +195,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
   `test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml`. Use `DEPLOY_SAMPLING_RULE` to also
   deploy one of the example sampling rules.
 * `test-resources/bin/test-scenario-12-component-settings.sh`: Deploys the operator with Signal Control and the
-  agent0-connector, then sets the component settings via `spec.components` of the operator configuration resource and
+  kubectl connector, then sets the component settings via `spec.components` of the operator configuration resource and
   of the Signal Control resource (see `test-resources/component-settings`). Some of them are also set to different
   values via Helm, which the operator reports with a warning ("overrides the custom Helm value").
 * `test-resources/bin/test-scenario-15-signal-control-only.sh`: Deploys the operator with Signal Control in SCE-only
@@ -228,18 +228,18 @@ Moving beyond the quickstart instructions, here are more details on the test scr
 * Additional parameterization can be achieved via environment variables. Here is a full list of all available variables.
     * `ADDITIONAL_NAMESPACES`: Create two more test namespaces (in addition to the usual one test namespace) and deploy
       workloads there as well.
-    * `AGENT0_CONNECTOR_ENABLED`: Set this to "true" to enable the kubectl connector. The kubectl connector connects to
-      `AGENT0_CONNECTOR_SERVER_ADDRESS` and authenticates with the token from the secret `dash0-authorization-secret`.
+    * `KUBECTL_CONNECTOR_ENABLED`: Set this to "true" to enable the kubectl connector. The kubectl connector connects to
+      `KUBECTL_CONNECTOR_SERVER_ADDRESS` and authenticates with the token from the secret `dash0-authorization-secret`.
       This defaults to "false", except in test scenario 12, and it is always enabled in scenario 13.
-    * `AGENT0_CONNECTOR_ENABLE_PPROF`: Set to "true" to enable pprof for the kubectl connector pod (only relevant with
-      `AGENT0_CONNECTOR_ENABLED=true`).
+    * `KUBECTL_CONNECTOR_ENABLE_PPROF`: Set to "true" to enable pprof for the kubectl connector pod (only relevant with
+      `KUBECTL_CONNECTOR_ENABLED=true`).
       See [Create Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for
       instructions on creating heap profiles.
-    * `AGENT0_CONNECTOR_INSECURE`: Set this to "true" to have the kubectl connector use a plaintext connection instead of
+    * `KUBECTL_CONNECTOR_INSECURE`: Set this to "true" to have the kubectl connector use a plaintext connection instead of
       TLS, for example for an outbound connector running locally.
       This defaults to "false".
-    * `AGENT0_CONNECTOR_SERVER_ADDRESS`: The server address of the kubectl connector, used with
-      `AGENT0_CONNECTOR_ENABLED=true`. It defaults to an unreachable address.
+    * `KUBECTL_CONNECTOR_SERVER_ADDRESS`: The server address of the kubectl connector, used with
+      `KUBECTL_CONNECTOR_ENABLED=true`. It defaults to an unreachable address.
       Use the Outbound Connector endpoint of your Dash0 organization, see https://app.dash0.com/goto/settings/endpoints?endpoint_type=outbound_connector.
     * `ALLOWED_KUBECTXS`: A comma separated lists of Kubernetes contexts that the script are allowed to use. The scripts
       will refuse to deploy to/delete from any context not on this list. This is a protection against accidentally

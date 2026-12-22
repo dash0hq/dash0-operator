@@ -1,6 +1,6 @@
 ---
 name: kubectl-parsing-drift-check
-description: Check whether a kubectl update makes the agent0-connector interpret kubectl command lines differently than the real kubectl binary does, and whether that opens a way to bypass the connector's validation or redaction. Use when the kubectl version in images/agent0-connector (Dockerfile and src/go.mod) changes, e.g. for a PR created by .github/workflows/update-agent0-connector-kubectl.yaml, or when images/agent0-connector/src/kubectl/parser.go changes.
+description: Check whether a kubectl update makes the kubectl connector interpret kubectl command lines differently than the real kubectl binary does, and whether that opens a way to bypass the connector's validation or redaction. Use when the kubectl version in images/kubectl-connector (Dockerfile and src/go.mod) changes, e.g. for a PR created by .github/workflows/update-kubectl-connector-kubectl.yaml, or when images/kubectl-connector/src/kubectl/parser.go changes.
 ---
 
 Invoke with:
@@ -13,8 +13,8 @@ Invoke with:
 
 # Goal
 
-The agent0-connector receives kubectl argument lists from an untrusted source (an AI agent), validates them and then executes them with the kubectl binary from the `registry.k8s.io/kubectl` image.
-The validation (`validation.go`) and the redaction (`redaction.go`) work on the result of `parseKubectlArguments` in `images/agent0-connector/src/kubectl/parser.go`.
+The kubectl connector receives kubectl argument lists from an untrusted source (an AI agent), validates them and then executes them with the kubectl binary from the `registry.k8s.io/kubectl` image.
+The validation (`validation.go`) and the redaction (`redaction.go`) work on the result of `parseKubectlArguments` in `images/kubectl-connector/src/kubectl/parser.go`.
 That function imitates how the kubectl binary resolves an argument list, using kubectl's own command tree from the `k8s.io/kubectl` Go module.
 
 The security property to protect is:
@@ -33,11 +33,11 @@ The output of this skill is a report.
 
 * If two versions were given in $ARGUMENTS, use them as the old and the new kubectl version.
 * If one version was given, audit only that version (skip the diffing in step 3, but do all other steps).
-* If no arguments were given, read the old version from `images/agent0-connector/Dockerfile` on `origin/main` (`git fetch origin main && git show origin/main:images/agent0-connector/Dockerfile`) and the new version from the working tree.
+* If no arguments were given, read the old version from `images/kubectl-connector/Dockerfile` on `origin/main` (`git fetch origin main && git show origin/main:images/kubectl-connector/Dockerfile`) and the new version from the working tree.
   If they are equal, audit the current version without a baseline.
 
 kubectl `v1.X.Y` belongs to the Go modules `k8s.io/kubectl`, `k8s.io/cli-runtime` and `k8s.io/component-base` in version `v0.X.Y`.
-Check that the Dockerfile and `images/agent0-connector/src/go.mod` agree on the new version (this is what `TestKubectlBinaryAndGoModuleVersionsMatch` checks).
+Check that the Dockerfile and `images/kubectl-connector/src/go.mod` agree on the new version (this is what `TestKubectlBinaryAndGoModuleVersionsMatch` checks).
 If they do not agree, report this as a finding first, because every other check assumes that they agree.
 
 # Step 2: Get the sources
@@ -48,20 +48,20 @@ Work in the session's scratchpad directory, not in the repository.
   The `Dir` field of the output contains the module sources.
 * Get the entry point of the kubectl binary and the `go.mod` of the Kubernetes release it was built from: `cmd/kubectl/kubectl.go` and `go.mod` of `kubernetes/kubernetes` at tag `v1.X.Y` (for example with `gh api 'repos/kubernetes/kubernetes/contents/cmd/kubectl/kubectl.go?ref=v1.X.Y' --jq .content | base64 -d`).
 * Note the versions of `github.com/spf13/cobra` and `github.com/spf13/pflag` in the `go.mod` of `kubernetes/kubernetes` at that tag.
-  Download these versions as well, and also the versions that the connector actually builds with (`go list -m github.com/spf13/cobra github.com/spf13/pflag` in `images/agent0-connector/src`).
+  Download these versions as well, and also the versions that the connector actually builds with (`go list -m github.com/spf13/cobra github.com/spf13/pflag` in `images/kubectl-connector/src`).
 
 # Step 3: Read the connector side
 
 Read these files completely before analyzing kubectl changes:
 
-* `images/agent0-connector/src/kubectl/parser.go`: how the argument list is resolved.
+* `images/kubectl-connector/src/kubectl/parser.go`: how the argument list is resolved.
   Pay attention to `newKubectlCommandTree` (`NewKubectlCommand` instead of `NewDefaultKubectlCommandWithArgs`, built once per process), `findCommand`, `newRequestFlagSet` (the per-request flag set that replaces cobra's `ParseFlags`), `newStandInFlag`, `commandPathBelowRoot`, `extractNormalizedResourceTypes`, `normalizeResourceType` and `addKlogFlagStandIns`.
-* `images/agent0-connector/src/kubectl/parsed_arguments.go`: how the parsed result is interpreted (output formats, `--template`).
-* `images/agent0-connector/src/kubectl/validation.go`: the allowed kubectl commands (`supportedKubectlCommands`, `unconditionallyRejectedKubectlCommands`, `allowedSubcommandsPerKubectlCommand`), the flag allowlist (`allowedFlags`), the output formats (`knownOutputFormats`), the blocked resource types (`sensitiveResourceTypes`) and the checks that mirror kubectl's scans of the raw argument list (`hiddenLogVerbosityRequested`, `hiddenKubercRequested`).
-* `images/agent0-connector/src/kubectl/kubectl.go`: how the binary is invoked, in particular `kubectlEnv`, `kubectlEnvPassThrough` and the kuberc settings.
-* `images/agent0-connector/src/kubectl/allowed_commands.go`: the configurable command allowlist.
-* `images/agent0-connector/Dockerfile`: what else is in the image and on `PATH`.
-* `images/agent0-connector/src/kubectl/parser_test.go` and `validation_test.go`: the cases that are already covered.
+* `images/kubectl-connector/src/kubectl/parsed_arguments.go`: how the parsed result is interpreted (output formats, `--template`).
+* `images/kubectl-connector/src/kubectl/validation.go`: the allowed kubectl commands (`supportedKubectlCommands`, `unconditionallyRejectedKubectlCommands`, `allowedSubcommandsPerKubectlCommand`), the flag allowlist (`allowedFlags`), the output formats (`knownOutputFormats`), the blocked resource types (`sensitiveResourceTypes`) and the checks that mirror kubectl's scans of the raw argument list (`hiddenLogVerbosityRequested`, `hiddenKubercRequested`).
+* `images/kubectl-connector/src/kubectl/kubectl.go`: how the binary is invoked, in particular `kubectlEnv`, `kubectlEnvPassThrough` and the kuberc settings.
+* `images/kubectl-connector/src/kubectl/allowed_commands.go`: the configurable command allowlist.
+* `images/kubectl-connector/Dockerfile`: what else is in the image and on `PATH`.
+* `images/kubectl-connector/src/kubectl/parser_test.go` and `validation_test.go`: the cases that are already covered.
 
 Build the list of **reachable commands**: the kubectl commands and subcommands that validation can accept with some configuration.
 Only these commands matter for fail-open drift.
@@ -149,7 +149,7 @@ Diff and check for:
 A source diff is only a hypothesis.
 For every potential fail-open drift, try to confirm or refute it with a concrete argument list:
 
-* Write a temporary `_test.go` file in `images/agent0-connector/src/kubectl` (both functions are unexported, so a test outside the package cannot call them) that calls `parseKubectlArguments` and `validateCommandAndParseArguments` with the argument list, and prints what the connector resolved.
+* Write a temporary `_test.go` file in `images/kubectl-connector/src/kubectl` (both functions are unexported, so a test outside the package cannot call them) that calls `parseKubectlArguments` and `validateCommandAndParseArguments` with the argument list, and prints what the connector resolved.
   This is the only change to the repository this skill makes; delete the file afterwards.
 * Run the real kubectl binary of the new version with the same argument list and observe what it does.
   Download the binary from `https://dl.k8s.io/release/v1.X.Y/bin/<os>/<arch>/kubectl` into the scratchpad.

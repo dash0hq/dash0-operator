@@ -178,10 +178,10 @@ determine_container_images() {
   target_allocator_image_tag="$image_tag"
   target_allocator_image_digest=""
   target_allocator_image_pull_policy="$pull_policy"
-  agent0_connector_image_repository="${image_repository_prefix}agent0-connector"
-  agent0_connector_image_tag="$image_tag"
-  agent0_connector_image_digest=""
-  agent0_connector_image_pull_policy="$pull_policy"
+  kubectl_connector_image_repository="${image_repository_prefix}kubectl-connector"
+  kubectl_connector_image_tag="$image_tag"
+  kubectl_connector_image_digest=""
+  kubectl_connector_image_pull_policy="$pull_policy"
   debuginfo_proxy_image_repository="${image_repository_prefix}debuginfo-proxy"
   debuginfo_proxy_image_tag="$image_tag"
   debuginfo_proxy_image_digest=""
@@ -228,9 +228,9 @@ determine_container_images() {
     target_allocator_image_repository=""
     target_allocator_image_tag=""
     target_allocator_image_pull_policy=""
-    agent0_connector_image_repository=""
-    agent0_connector_image_tag=""
-    agent0_connector_image_pull_policy=""
+    kubectl_connector_image_repository=""
+    kubectl_connector_image_tag=""
+    kubectl_connector_image_pull_policy=""
     debuginfo_proxy_image_repository=""
     debuginfo_proxy_image_tag=""
     debuginfo_proxy_image_pull_policy=""
@@ -327,17 +327,17 @@ determine_container_images() {
     target_allocator_image_pull_policy="$TARGET_ALLOCATOR_IMAGE_PULL_POLICY"
   fi
 
-  if [[ -n "${AGENT0_CONNECTOR_IMAGE_REPOSITORY:-}" ]]; then
-    agent0_connector_image_repository="$AGENT0_CONNECTOR_IMAGE_REPOSITORY"
+  if [[ -n "${KUBECTL_CONNECTOR_IMAGE_REPOSITORY:-}" ]]; then
+    kubectl_connector_image_repository="$KUBECTL_CONNECTOR_IMAGE_REPOSITORY"
   fi
-  if [[ -n "${AGENT0_CONNECTOR_IMAGE_TAG:-}" ]]; then
-    agent0_connector_image_tag="$AGENT0_CONNECTOR_IMAGE_TAG"
+  if [[ -n "${KUBECTL_CONNECTOR_IMAGE_TAG:-}" ]]; then
+    kubectl_connector_image_tag="$KUBECTL_CONNECTOR_IMAGE_TAG"
   fi
-  if [[ -n "${AGENT0_CONNECTOR_IMAGE_DIGEST:-}" ]]; then
-    agent0_connector_image_digest="$AGENT0_CONNECTOR_IMAGE_DIGEST"
+  if [[ -n "${KUBECTL_CONNECTOR_IMAGE_DIGEST:-}" ]]; then
+    kubectl_connector_image_digest="$KUBECTL_CONNECTOR_IMAGE_DIGEST"
   fi
-  if [[ -n "${AGENT0_CONNECTOR_IMAGE_PULL_POLICY:-}" ]]; then
-    agent0_connector_image_pull_policy="$AGENT0_CONNECTOR_IMAGE_PULL_POLICY"
+  if [[ -n "${KUBECTL_CONNECTOR_IMAGE_PULL_POLICY:-}" ]]; then
+    kubectl_connector_image_pull_policy="$KUBECTL_CONNECTOR_IMAGE_PULL_POLICY"
   fi
 
   if [[ -n "${DEBUGINFO_PROXY_IMAGE_REPOSITORY:-}" ]]; then
@@ -388,7 +388,7 @@ determine_container_images() {
     filelog_offset_sync_image_pull_policy=$(determine_pull_policy "$filelog_offset_sync_image_repository" "$filelog_offset_sync_image_pull_policy")
     filelog_offset_volume_ownership_image_pull_policy=$(determine_pull_policy "$filelog_offset_volume_ownership_image_repository" "$filelog_offset_volume_ownership_image_pull_policy")
     target_allocator_image_pull_policy=$(determine_pull_policy "$target_allocator_image_repository" "$target_allocator_image_pull_policy")
-    agent0_connector_image_pull_policy=$(determine_pull_policy "$agent0_connector_image_repository" "$agent0_connector_image_pull_policy")
+    kubectl_connector_image_pull_policy=$(determine_pull_policy "$kubectl_connector_image_repository" "$kubectl_connector_image_pull_policy")
     debuginfo_proxy_image_pull_policy=$(determine_pull_policy "$debuginfo_proxy_image_repository" "$debuginfo_proxy_image_pull_policy")
     signal_control_collector_image_pull_policy=$(determine_pull_policy "$signal_control_collector_image_repository" "$signal_control_collector_image_pull_policy")
     edge_proxy_image_pull_policy=$(determine_pull_policy "$edge_proxy_image_repository" "$edge_proxy_image_pull_policy")
@@ -509,8 +509,8 @@ build_all_images() {
     FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG="$filelog_offset_volume_ownership_image_tag" \
     TARGET_ALLOCATOR_IMAGE_REPOSITORY="$target_allocator_image_repository" \
     TARGET_ALLOCATOR_IMAGE_TAG="$target_allocator_image_tag" \
-    AGENT0_CONNECTOR_IMAGE_REPOSITORY="$agent0_connector_image_repository" \
-    AGENT0_CONNECTOR_IMAGE_TAG="$agent0_connector_image_tag" \
+    KUBECTL_CONNECTOR_IMAGE_REPOSITORY="$kubectl_connector_image_repository" \
+    KUBECTL_CONNECTOR_IMAGE_TAG="$kubectl_connector_image_tag" \
     DEBUGINFO_PROXY_IMAGE_REPOSITORY="$debuginfo_proxy_image_repository" \
     DEBUGINFO_PROXY_IMAGE_TAG="$debuginfo_proxy_image_tag" \
     make images
@@ -534,8 +534,8 @@ push_all_images() {
     FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_TAG="$filelog_offset_volume_ownership_image_tag" \
     TARGET_ALLOCATOR_IMAGE_REPOSITORY="$target_allocator_image_repository" \
     TARGET_ALLOCATOR_IMAGE_TAG="$target_allocator_image_tag" \
-    AGENT0_CONNECTOR_IMAGE_REPOSITORY="$agent0_connector_image_repository" \
-    AGENT0_CONNECTOR_IMAGE_TAG="$agent0_connector_image_tag" \
+    KUBECTL_CONNECTOR_IMAGE_REPOSITORY="$kubectl_connector_image_repository" \
+    KUBECTL_CONNECTOR_IMAGE_TAG="$kubectl_connector_image_tag" \
     DEBUGINFO_PROXY_IMAGE_REPOSITORY="$debuginfo_proxy_image_repository" \
     DEBUGINFO_PROXY_IMAGE_TAG="$debuginfo_proxy_image_tag" \
     make push-images
@@ -659,14 +659,14 @@ run_helm() {
   if [[ "${COMPONENT_SETTINGS_VIA_HELM:-}" = "true" ]]; then
     helm_install_command+=" --values test-resources/component-settings/helm-values.yaml"
   fi
-  if [[ "${AGENT0_CONNECTOR_ENABLED:-}" = "true" ]]; then
-    # Without a reachable server address, the agent0-connector keeps reconnecting, but its Deployment can be inspected.
+  if [[ "${KUBECTL_CONNECTOR_ENABLED:-}" = "true" ]]; then
+    # Without a reachable server address, the kubectl connector keeps reconnecting, but its Deployment can be inspected.
     helm_install_command+=" --set operator.kubectlConnector.enabled=true"
-    local agent0_connector_server_address="${AGENT0_CONNECTOR_SERVER_ADDRESS:-agent0-connector.invalid:443}"
-    helm_install_command+=" --set operator.kubectlConnector.serverAddress=$agent0_connector_server_address"
+    local kubectl_connector_server_address="${KUBECTL_CONNECTOR_SERVER_ADDRESS:-kubectl-connector.invalid:443}"
+    helm_install_command+=" --set operator.kubectlConnector.serverAddress=$kubectl_connector_server_address"
     helm_install_command+=" --set operator.kubectlConnector.secretRef.name=dash0-authorization-secret"
     helm_install_command+=" --set operator.kubectlConnector.secretRef.key=token"
-    if [[ "${AGENT0_CONNECTOR_INSECURE:-}" = "true" ]]; then
+    if [[ "${KUBECTL_CONNECTOR_INSECURE:-}" = "true" ]]; then
       helm_install_command+=" --set operator.kubectlConnector.insecure=true"
     fi
   fi
@@ -691,7 +691,7 @@ run_helm() {
   if [[ "${EDGE_PROXY_ENABLE_PPROF:-}" = "true" ]]; then
     helm_install_command+=" --set operator.signalControl.edgeProxy.enablePprof=true"
   fi
-  if [[ "${AGENT0_CONNECTOR_ENABLE_PPROF:-}" = "true" ]]; then
+  if [[ "${KUBECTL_CONNECTOR_ENABLE_PPROF:-}" = "true" ]]; then
     helm_install_command+=" --set operator.kubectlConnector.enablePprof=true"
   fi
   if [[ -n "${OTEL_COLLECTOR_SEND_BATCH_SIZE:-}" ]]; then
@@ -804,17 +804,17 @@ run_helm() {
     helm_install_command+=" --set operator.targetAllocatorImage.pullPolicy=$target_allocator_image_pull_policy"
   fi
 
-  if [[ -n "$agent0_connector_image_repository" ]]; then
-    helm_install_command+=" --set operator.kubectlConnectorImage.repository=$agent0_connector_image_repository"
+  if [[ -n "$kubectl_connector_image_repository" ]]; then
+    helm_install_command+=" --set operator.kubectlConnectorImage.repository=$kubectl_connector_image_repository"
   fi
-  if [[ -n "$agent0_connector_image_tag" ]]; then
-    helm_install_command+=" --set operator.kubectlConnectorImage.tag=$agent0_connector_image_tag"
+  if [[ -n "$kubectl_connector_image_tag" ]]; then
+    helm_install_command+=" --set operator.kubectlConnectorImage.tag=$kubectl_connector_image_tag"
   fi
-  if [[ -n "$agent0_connector_image_digest" ]]; then
-    helm_install_command+=" --set operator.kubectlConnectorImage.digest=$agent0_connector_image_digest"
+  if [[ -n "$kubectl_connector_image_digest" ]]; then
+    helm_install_command+=" --set operator.kubectlConnectorImage.digest=$kubectl_connector_image_digest"
   fi
-  if [[ -n "$agent0_connector_image_pull_policy" ]]; then
-    helm_install_command+=" --set operator.kubectlConnectorImage.pullPolicy=$agent0_connector_image_pull_policy"
+  if [[ -n "$kubectl_connector_image_pull_policy" ]]; then
+    helm_install_command+=" --set operator.kubectlConnectorImage.pullPolicy=$kubectl_connector_image_pull_policy"
   fi
 
   if [[ -n "$debuginfo_proxy_image_repository" ]]; then

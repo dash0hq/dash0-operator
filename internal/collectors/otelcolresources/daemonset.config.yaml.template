@@ -582,7 +582,7 @@ receivers:
   Deliberately not collecting the Signal Control collector's pod logs: like this collector, it emits its own logs via
   service.telemetry.logs, so scraping them would duplicate every line (and route them back through the collector that
   produced them).
-  Deliberately not collecting the agent0-connector's pod logs either: it exports its logs via OTLP when self-monitoring
+  Deliberately not collecting the kubectl connector's pod logs either: it exports its logs via OTLP when self-monitoring
   is enabled, so scraping them would duplicate every line.
   */}}
   {{- if and .SelfMonitoringEnabled (or .PrometheusCrdSupportEnabled (and .SignalControl.Enabled .SignalControl.EdgeProxyEnabled)) }}

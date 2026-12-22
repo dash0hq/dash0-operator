@@ -1,6 +1,6 @@
 name: Tidy Go Modules (Dependabot)
 
-# Runs "go mod tidy" for images/agent0-connector/src on Dependabot pull requests and commits the result to the pull
+# Runs "go mod tidy" for images/kubectl-connector/src on Dependabot pull requests and commits the result to the pull
 # request branch, see .github/workflows/scripts/dependabot-go-mod-tidy.sh.
 #
 # The job only runs "go mod tidy", which downloads modules but does not execute their code. Do not add steps that build
@@ -39,7 +39,7 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
           cache-dependency-path: |
-            images/agent0-connector/src/go.sum
+            images/kubectl-connector/src/go.sum
             images/pkg/common/go.sum
 
       # Commits created with GITHUB_TOKEN do not trigger workflow runs, hence the GitHub app token. Workflow runs

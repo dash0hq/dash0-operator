@@ -405,12 +405,12 @@ tests:
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         not: true
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         not: true
 
   - it: should grant kubectl connector permissions if kubectl connector is enabled
@@ -422,10 +422,10 @@ tests:
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -450,7 +450,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -467,7 +467,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -481,7 +481,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -494,7 +494,7 @@ tests:
               - create
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -511,7 +511,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -524,7 +524,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -539,7 +539,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -562,7 +562,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules
           content:
@@ -575,31 +575,31 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules[*].resources
           content: secrets
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules[*].resources
           content: configmaps
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules[*].resources
           content: pods/log
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules[*].resources
           content: events
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -619,7 +619,7 @@ tests:
               - get
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - notContains:
           path: rules
           content:
@@ -629,14 +629,14 @@ tests:
               - get
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector
+          value: dash0-operator-manager-kubectl-connector
       - contains:
           path: rules
           content:
@@ -654,7 +654,7 @@ tests:
               - watch
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector
+          value: dash0-operator-manager-kubectl-connector
       - contains:
           path: rules
           content:
@@ -673,7 +673,7 @@ tests:
               - watch
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector
+          value: dash0-operator-manager-kubectl-connector
       - contains:
           path: rules
           content:
@@ -691,7 +691,7 @@ tests:
               - watch
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector
+          value: dash0-operator-manager-kubectl-connector
 
   - it: should grant kubectl connector management permissions independently of telemetry collection
     set:
@@ -710,12 +710,12 @@ tests:
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         documentIndex: 2
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         documentIndex: 3
 
   - it: should render custom cluster role rules instead of the default rules for the kubectl connector
@@ -739,7 +739,7 @@ tests:
           count: 3
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -753,7 +753,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -763,7 +763,7 @@ tests:
               - get
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       # The default rules must be gone entirely, they are replaced and not extended.
       - notContains:
           path: rules
@@ -781,7 +781,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
 
   - it: should reject custom cluster role rules with a write verb
     set:
@@ -915,7 +915,7 @@ tests:
                 - get
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
 
   - it: should reject a malformed custom cluster role rule
     set:
@@ -972,7 +972,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       - contains:
           path: rules
           content:
@@ -985,7 +985,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
       # The default rules are kept, the additional rules extend them.
       - contains:
           path: rules
@@ -1003,7 +1003,7 @@ tests:
               - list
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
 
   - it: should reject setting both custom cluster role rules and additional cluster role rules
     set:

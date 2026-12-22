@@ -302,16 +302,19 @@ jobs:
           imageUrl: https://github.com/dash0hq/dash0-operator/tree/main/images/target-allocator
           context: images/target-allocator
 
-      - name: build agent0-connector image
+      - name: build kubectl-connector image
         uses: ./.github/actions/build-image
         with:
           githubToken: ${{ secrets.GITHUB_TOKEN }}
-          imageName: agent0-connector
-          imageTitle: Dash0 Agent0 Connector
-          imageDescription: the agent0-connector component for the Dash0 operator for Kubernetes
-          imageUrl: https://github.com/dash0hq/dash0-operator/tree/main/images/agent0-connector
+          imageName: kubectl-connector
+          # Operator versions 0.159.0 up to the release that renamed the image use ghcr.io/dash0hq/agent0-connector.
+          # Pushing the image under the old name as well keeps registry mirrors working that copy that repository.
+          legacyImageName: agent0-connector
+          imageTitle: Dash0 Kubectl Connector
+          imageDescription: the kubectl connector component for the Dash0 operator for Kubernetes
+          imageUrl: https://github.com/dash0hq/dash0-operator/tree/main/images/kubectl-connector
           context: images
-          file: images/agent0-connector/Dockerfile
+          file: images/kubectl-connector/Dockerfile
 
       - name: build debuginfo-proxy image
         uses: ./.github/actions/build-image

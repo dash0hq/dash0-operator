@@ -386,7 +386,7 @@ func DeploymentName(namePrefix string, locationID string) string {
 
 func addCommonMetadata(object client.Object) clientObject {
 	// For clusters managed by ArgoCD, we need to prevent ArgoCD to sync or prune resources that have no owner
-	// reference. See the identical comment in a0cresources.addCommonMetadata for the full rationale.
+	// reference. See the identical comment in kcresources.addCommonMetadata for the full rationale.
 	if object.GetAnnotations() == nil {
 		object.SetAnnotations(map[string]string{})
 	}

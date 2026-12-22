@@ -40,7 +40,7 @@ const (
 	targetAllocatorImageName              = "target-allocator"
 	signalControlCollectorImageName       = "signal-control-collector"
 	edgeProxyImageName                    = "edge-proxy"
-	agent0ConnectorImageName              = "agent0-connector"
+	agent0ConnectorImageName              = "kubectl-connector"
 	debuginfoProxyImageName               = "debuginfo-proxy"
 
 	tagLatest = "latest"
@@ -133,7 +133,7 @@ func createContainerImages(repositoryPrefix string, imageTag string, pullPolicy 
 		signalControlCollector: determineExternalContainerImage("SIGNAL_CONTROL_COLLECTOR"),
 		edgeProxy:              determineExternalContainerImage("EDGE_PROXY"),
 		agent0Connector: determineContainerImage(
-			"AGENT0_CONNECTOR",
+			"KUBECTL_CONNECTOR",
 			repositoryPrefix,
 			agent0ConnectorImageName,
 			imageTag,

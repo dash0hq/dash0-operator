@@ -3,23 +3,23 @@
 # SPDX-FileCopyrightText: Copyright 2026 Dash0 Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Updates the kubectl image in images/agent0-connector/Dockerfile and the kubectl Go modules in
-# images/agent0-connector/src/go.mod and opens a pull request for it.
+# Updates the kubectl image in images/kubectl-connector/Dockerfile and the kubectl Go modules in
+# images/kubectl-connector/src/go.mod and opens a pull request for it.
 #
-# The agent0-connector parses kubectl command lines with the kubectl Go modules and executes them with the kubectl
+# The kubectl connector parses kubectl command lines with the kubectl Go modules and executes them with the kubectl
 # binary from the image. Both need to have the same version, so they are updated in a single commit (kubectl v1.x.y
 # belongs to the Go modules v0.x.y).
 #
 # The update is only applied when all of the following hold:
-#   * the latest stable kubectl release is newer than the version the agent0-connector currently uses,
+#   * the latest stable kubectl release is newer than the version the kubectl connector currently uses,
 #   * that release is at least COOLDOWN_DAYS days old,
 #   * the kubectl image and the Go modules for that release have been published.
 #
-# Note: The pull request is created even if the new Go modules require changes to the agent0-connector code or a newer
+# Note: The pull request is created even if the new Go modules require changes to the kubectl connector code or a newer
 # `go` directive than the rest of the repository uses. Failing checks on the pull request signal that it needs manual
 # work.
 #
-# This is invoked from the update-agent0-connector-kubectl.yaml workflow.
+# This is invoked from the update-kubectl-connector-kubectl.yaml workflow.
 
 set -euo pipefail
 
@@ -41,10 +41,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 # quick follow-up.
 COOLDOWN_DAYS=4
 
-dockerfile=images/agent0-connector/Dockerfile
-module_dir=images/agent0-connector/src
+dockerfile=images/kubectl-connector/Dockerfile
+module_dir=images/kubectl-connector/src
 
-# The Go modules the agent0-connector requires directly that are released in lockstep with kubectl. Their indirect
+# The Go modules the kubectl connector requires directly that are released in lockstep with kubectl. Their indirect
 # lockstep dependencies (k8s.io/api, k8s.io/client-go, ...) are updated along with them by "go get".
 kubectl_go_modules=(
   k8s.io/kubectl
@@ -79,7 +79,7 @@ fi
 # kubectl v1.x.y belongs to the Go modules v0.x.y.
 go_module_version="v0.${latest_version#v1.}"
 
-branch_name="update-agent0-connector-kubectl-${latest_version}"
+branch_name="update-kubectl-connector-kubectl-${latest_version}"
 
 # A branch for this kubectl version means that a pull request for it has already been created, and that it has neither
 # been merged nor had its branch deleted. Exit with a non-zero status so that the run is not silently green while the
@@ -150,7 +150,7 @@ echo
 echo git diff:
 git --no-pager diff -- "${changed_files[@]}"
 
-commit_message="chore(deps): update kubectl in the agent0-connector to ${latest_version}"
+commit_message="chore(deps): update kubectl in the kubectl connector to ${latest_version}"
 pr_body=$(cat <<EOF
 This PR updates the kubectl image in \`${dockerfile}\` to ${latest_version} and the kubectl Go modules in \`${module_dir}/go.mod\` to ${go_module_version}.
 EOF

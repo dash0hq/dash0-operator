@@ -182,10 +182,19 @@ type Agent0ConnectorConfig struct {
 	// from the Helm value operator.kubectlConnector.token) or as a reference to a Kubernetes secret (set from the Helm
 	// value operator.kubectlConnector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
 	// environment variable.
-	Authorization   dash0common.Authorization
-	IsGkeAutopilot  bool
-	IsOpenShift     bool
-	DevelopmentMode bool
+	Authorization dash0common.Authorization
+	// OwnerClusterRoleName is the name of the cluster role that the Helm chart renders for the operator manager to manage
+	// the kubectl connector resources (<chart name>-manager-kubectl-connector), set from the environment variable
+	// DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE. When it is set, this cluster role is the only owner of all kubectl
+	// connector resources, so Kubernetes' garbage collection deletes them as soon as the cluster role is gone: after a
+	// Helm rollback to an operator version that uses the former name agent0-connector, after switching off the kubectl
+	// connector via Helm, and after uninstalling the chart. It is empty when the operator has not been installed via the
+	// Helm chart (OLM), the resources are then owned by the operator manager deployment or the operator configuration
+	// resource, like all other resources the operator manages.
+	OwnerClusterRoleName string
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
+	DevelopmentMode      bool
 }
 
 // SyntheticsWorkerConfig holds the settings of the synthetics-worker workload that are fixed for the lifetime of the

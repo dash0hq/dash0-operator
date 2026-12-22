@@ -37,7 +37,7 @@ updates:
       # images/collector/src/telemetry, images/collector/src/fileprovider and images/collector/src/watchstalltest are
       # deliberately absent here, they are updated via
       # .github/workflows/scripts/update-collector-components-check-and-bump-versions.sh
-      # images/agent0-connector/src also has its own update gomod block below.
+      # images/kubectl-connector/src also has its own update gomod block below.
     schedule:
       interval: "weekly"
       day: "tuesday"
@@ -58,7 +58,7 @@ updates:
       prefix: "chore(deps)"
 
   - package-ecosystem: "gomod"
-    directory: "/images/agent0-connector/src"
+    directory: "/images/kubectl-connector/src"
     schedule:
       interval: "weekly"
       day: "wednesday"
@@ -74,8 +74,8 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     ignore:
-      # The kubectl Go modules and the kubectl image in images/agent0-connector/Dockerfile need to have the same
-      # version. They are updated together in one pull request by .github/workflows/update-agent0-connector-kubectl.yaml.
+      # The kubectl Go modules and the kubectl image in images/kubectl-connector/Dockerfile need to have the same
+      # version. They are updated together in one pull request by .github/workflows/update-kubectl-connector-kubectl.yaml.
       # The Kubernetes modules below are released in lockstep with kubectl.
       - dependency-name: "k8s.io/api"
       - dependency-name: "k8s.io/apimachinery"
@@ -166,7 +166,7 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/"
-      - "/images/agent0-connector"
+      - "/images/kubectl-connector"
       - "/images/collector"
       - "/images/configreloader"
       - "/images/debuginfo-proxy"
@@ -195,8 +195,8 @@ updates:
       # and the `go` directive of all go.mod files together. Dependabot would update them in separate pull requests,
       # which breaks `make go-version-check`.
       - dependency-name: "golang"
-      # The kubectl image in images/agent0-connector/Dockerfile is updated together with the kubectl Go modules by
-      # .github/workflows/update-agent0-connector-kubectl.yaml, see above. Dependabot names Docker images without
+      # The kubectl image in images/kubectl-connector/Dockerfile is updated together with the kubectl Go modules by
+      # .github/workflows/update-kubectl-connector-kubectl.yaml, see above. Dependabot names Docker images without
       # their registry, so the name is "kubectl", not "registry.k8s.io/kubectl".
       - dependency-name: "kubectl"
       # enable the following `ignore` to prevent upgrades to python pre-releases

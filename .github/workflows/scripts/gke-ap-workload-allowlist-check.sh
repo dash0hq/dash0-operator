@@ -304,8 +304,9 @@ helm_command+=" --set operator.signalControl.edgeProxy.replicas=1"
 helm_command+=" --set operator.collectors.signalControlCollectorReplicas=1"
 helm_command+=" --set operator.signalControlCollectorImage.pullPolicy=IfNotPresent"
 helm_command+=" --set operator.edgeProxyImage.pullPolicy=IfNotPresent"
-# agent0-connector: insecure adds the optional env var DASH0_AGENT0_CONNECTOR_INSECURE to the operator manager and the
-# agent0-connector, enablePprof adds the optional env var DASH0_PPROF_PORT to the agent0-connector.
+# kubectl connector: insecure adds the optional env var DASH0_KUBECTL_CONNECTOR_INSECURE (DASH0_AGENT0_CONNECTOR_INSECURE
+# in charts before the rename) to the operator manager and DASH0_AGENT0_CONNECTOR_INSECURE to the kubectl connector,
+# enablePprof adds the optional env var DASH0_PPROF_PORT to the kubectl connector.
 helm_command+=" --set operator.kubectlConnector.enabled=true"
 helm_command+=" --set operator.kubectlConnector.enablePprof=true"
 helm_command+=" --set operator.kubectlConnector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"
@@ -346,7 +347,7 @@ if [[ "$use_local_chart" = "true" ]]; then
   helm_command+=" --set operator.targetAllocatorImage.repository=${image_repository_prefix}target-allocator"
   helm_command+=" --set operator.targetAllocatorImage.tag=$image_tag"
   helm_command+=" --set operator.targetAllocatorImage.pullPolicy=Always"
-  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}agent0-connector"
+  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}kubectl-connector"
   helm_command+=" --set operator.kubectlConnectorImage.tag=$image_tag"
   helm_command+=" --set operator.kubectlConnectorImage.pullPolicy=Always"
   helm_command+=" --set operator.debuginfoProxyImage.repository=${image_repository_prefix}debuginfo-proxy"
@@ -490,26 +491,35 @@ if [[ -z "$instrumentation_volume" ]]; then
 fi
 log "the operator has instrumented the podinfo pod, and GKE Autopilot has admitted it"
 
-log "waiting for the agent0-connector to be created"
-set -x
-kubectl wait \
-  --for=create \
-  deployment "${helm_release_name}-agent0-connector" \
-  --namespace "$operator_namespace" \
-  --timeout=60s
-set +x
-# The agent0-connector cannot connect to the dummy server address, but it keeps reconnecting instead of exiting, and it
+# Charts before the rename of the agent0-connector to kubectl connector (which the published chart might still be) create
+# the deployment <release>-agent0-connector with the label app.kubernetes.io/name=dash0-agent0-connector.
+log "waiting for the kubectl connector to be created"
+kubectl_connector_name=""
+for _ in $(seq 1 60); do
+  for name in kubectl-connector agent0-connector; do
+    if kubectl get deployment "${helm_release_name}-${name}" --namespace "$operator_namespace" > /dev/null 2>&1; then
+      kubectl_connector_name="$name"
+      break 2
+    fi
+  done
+  sleep 1
+done
+if [[ -z "$kubectl_connector_name" ]]; then
+  log "ERROR: the kubectl connector deployment has not been created."
+  exit 1
+fi
+# The kubectl connector cannot connect to the dummy server address, but it keeps reconnecting instead of exiting, and it
 # has no readiness probe.
-log "waiting for the agent0-connector rollout to finish"
+log "waiting for the kubectl connector rollout to finish"
 set -x
 kubectl \
   rollout status \
-  deployment "${helm_release_name}-agent0-connector" \
+  deployment "${helm_release_name}-${kubectl_connector_name}" \
   --namespace "$operator_namespace" \
   --timeout 120s
 set +x
-log "the agent0-connector is ready now"
-verify_matching_allowlist app.kubernetes.io/name=dash0-agent0-connector "agent0-connector"
+log "the kubectl connector is ready now"
+verify_matching_allowlist "app.kubernetes.io/name=dash0-${kubectl_connector_name}" "kubectl connector"
 
 log "waiting for the synthetics-worker to be created"
 set -x

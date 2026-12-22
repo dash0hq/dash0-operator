@@ -3,10 +3,10 @@
 # SPDX-FileCopyrightText: Copyright 2026 Dash0 Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Runs "go mod tidy" for images/agent0-connector/src and commits the result to the branch of a Dependabot pull request.
+# Runs "go mod tidy" for images/kubectl-connector/src and commits the result to the branch of a Dependabot pull request.
 #
 # Dependabot updates the directories of the gomod update blocks in .github/dependabot.yml independently of each other.
-# images/agent0-connector/src replaces images/pkg/common with a local path. It becomes untidy when Dependabot raises the
+# images/kubectl-connector/src replaces images/pkg/common with a local path. It becomes untidy when Dependabot raises the
 # requirements of images/pkg/common but not its own, and then fails to build with "go: updates to go.mod needed".
 #
 # This is invoked from the dependabot-go-mod-tidy.yaml workflow.
@@ -34,7 +34,7 @@ if [[ "$(git rev-parse HEAD)" != "$PR_HEAD_SHA" ]]; then
   exit 1
 fi
 
-module_dir=images/agent0-connector/src
+module_dir=images/kubectl-connector/src
 
 echo "running go mod tidy in ${module_dir}"
 (cd "$module_dir" && go mod tidy)

@@ -25,7 +25,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector/a0cresources"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector/kcresources"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
@@ -793,7 +793,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 					ExpectedDaemonSetCollectorConfigMapName,
 					&corev1.ConfigMap{},
 				).(*corev1.ConfigMap)
-				deploymentName := a0cresources.DeploymentName(ManagedResourceNamePrefixTest)
+				deploymentName := kcresources.DeploymentName(ManagedResourceNamePrefixTest)
 				exclusion := fmt.Sprintf(
 					"(resource.attributes[\"k8s.deployment.name\"] != \"%s\" or resource.attributes[\"k8s.namespace.name\"] != \"%s\")",
 					deploymentName,

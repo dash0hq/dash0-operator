@@ -1402,13 +1402,13 @@ cluster roles should match snapshot with kubectl connector enabled:
     metadata:
       labels:
         app.kubernetes.io/component: controller
-        app.kubernetes.io/instance: cluster-role-agent0-connector
+        app.kubernetes.io/instance: cluster-role-kubectl-connector
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: dash0-operator
         app.kubernetes.io/part-of: dash0-operator
         app.kubernetes.io/version: 0.0.0
         helm.sh/chart: dash0-operator-0.0.0
-      name: dash0-operator-manager-agent0-connector-ro
+      name: dash0-operator-manager-kubectl-connector-ro
     rules:
       - apiGroups:
           - ""
@@ -1660,13 +1660,13 @@ cluster roles should match snapshot with kubectl connector enabled:
     metadata:
       labels:
         app.kubernetes.io/component: controller
-        app.kubernetes.io/instance: cluster-role-agent0-connector
+        app.kubernetes.io/instance: cluster-role-kubectl-connector
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: dash0-operator
         app.kubernetes.io/part-of: dash0-operator
         app.kubernetes.io/version: 0.0.0
         helm.sh/chart: dash0-operator-0.0.0
-      name: dash0-operator-manager-agent0-connector
+      name: dash0-operator-manager-kubectl-connector
     rules:
       - apiGroups:
           - ""

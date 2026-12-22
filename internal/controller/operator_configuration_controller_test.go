@@ -21,10 +21,10 @@ import (
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/images/pkg/common"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector/a0cresources"
 	"github.com/dash0hq/dash0-operator/internal/collectors"
 	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector/kcresources"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
@@ -1445,7 +1445,7 @@ func createReconciler(apiClient1 *DummyApiClient, apiClient2 *DummyApiClient) (*
 func createReconcilerWithAgent0ConnectorManager(
 	apiClient1 *DummyApiClient,
 	apiClient2 *DummyApiClient,
-	agent0ConnectorManager *agent0connector.Agent0ConnectorManager,
+	agent0ConnectorManager *kubectlconnector.KubectlConnectorManager,
 ) (*OperatorConfigurationReconciler, *zaputil.DelegatingZapCoreWrapper) {
 	return createReconcilerWithManagers(apiClient1, apiClient2, agent0ConnectorManager, nil)
 }
@@ -1461,7 +1461,7 @@ func createReconcilerWithSyntheticsWorkerManager(
 func createReconcilerWithManagers(
 	apiClient1 *DummyApiClient,
 	apiClient2 *DummyApiClient,
-	agent0ConnectorManager *agent0connector.Agent0ConnectorManager,
+	agent0ConnectorManager *kubectlconnector.KubectlConnectorManager,
 	syntheticsWorkerManager *syntheticsworker.SyntheticsWorkerManager,
 ) (*OperatorConfigurationReconciler, *zaputil.DelegatingZapCoreWrapper) {
 	oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
@@ -1550,9 +1550,9 @@ func newSyntheticsWorkerManager() *syntheticsworker.SyntheticsWorkerManager {
 
 // newAgent0ConnectorManagerWithInvalidClusterRoleRules creates an agent0-connector manager with custom cluster role
 // rules that grant a write verb. The resource manager rejects these rules as a misconfiguration.
-func newAgent0ConnectorManagerWithInvalidClusterRoleRules() *agent0connector.Agent0ConnectorManager {
+func newAgent0ConnectorManagerWithInvalidClusterRoleRules() *kubectlconnector.KubectlConnectorManager {
 	authToken := AuthorizationTokenTest
-	agent0ConnectorResourceManager := a0cresources.NewAgent0ConnectorResourceManager(
+	agent0ConnectorResourceManager := kcresources.NewKubectlConnectorResourceManager(
 		k8sClient,
 		k8sClient.Scheme(),
 		OperatorManagerDeployment,
@@ -1572,13 +1572,14 @@ func newAgent0ConnectorManagerWithInvalidClusterRoleRules() *agent0connector.Age
 			Verbs:     []string{"get", "list", "delete"},
 		},
 	}
-	return agent0connector.NewAgent0ConnectorManager(
+	return kubectlconnector.NewKubectlConnectorManager(
 		k8sClient,
 		extraConfig,
 		util.ExtraConfigDefaults,
 		false,
 		agent0ConnectorResourceManager,
 		recorder,
+		NewLeaderElectionAwareMock(true),
 	)
 }
 
