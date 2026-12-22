@@ -392,8 +392,8 @@ Moving beyond the quickstart instructions, here are more details on the test scr
     * `OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB`: Set the capacity (in MiB of protobuf-encoded telemetry) of the
       `sending_queue` of the exporters of the collectors managed by the operator. By default, the operator derives it
       from the memory limit of the respective collector container.
-    * `OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE`: Set the maximum size of a log record (in bytes, at most 1048576) of the
-      `file_log` receivers of the daemonset collector. By default, the operator derives it from the capacity of the
+    * `OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE`: Set the maximum size of a log record (for example 512KiB, at most 1MiB) of
+      the `file_log` receivers of the daemonset collector. By default, the operator derives it from the capacity of the
       `sending_queue`.
     * `PROFILING_ENABLED`: Set this to "true" to enable profiling data pipelines in the operator's OpenTelemetry
       collectors. When enabled, the daemonset collector will accept, process, and export OTLP profiles data.

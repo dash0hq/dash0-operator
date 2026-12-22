@@ -577,9 +577,9 @@ func exporterQueueSizeBytes(config *oTelColConfig, collectorMemoryLimit resource
 // the container parser joins again up to max_log_size; longer lines arrive as several log records. The limit is chosen
 // so that a request of the file_log receiver with records of that size always fits into the sending queue, see
 // fileLogMaxLogSizeQueueDivisor, and it is bounded by fileLogMaxLogSizeLowerBound and fileLogMaxLogSizeUpperBound.
-func fileLogMaxLogSizeBytes(configuredMaxLogSizeBytes *uint32, queueSizeBytes uint64) uint64 {
+func fileLogMaxLogSizeBytes(configuredMaxLogSizeBytes *uint64, queueSizeBytes uint64) uint64 {
 	if configuredMaxLogSizeBytes != nil && *configuredMaxLogSizeBytes > 0 {
-		return min(uint64(*configuredMaxLogSizeBytes), fileLogMaxLogSizeUpperBound)
+		return min(*configuredMaxLogSizeBytes, fileLogMaxLogSizeUpperBound)
 	}
 	return min(max(queueSizeBytes/fileLogMaxLogSizeQueueDivisor, fileLogMaxLogSizeLowerBound), fileLogMaxLogSizeUpperBound)
 }

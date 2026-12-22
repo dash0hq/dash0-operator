@@ -129,7 +129,7 @@ type environmentVariables struct {
 	sendBatchSize                               *uint32
 	sendBatchMaxSize                            *uint32
 	sendingQueueSizeMiB                         *uint32
-	fileLogMaxLogSizeBytes                      *uint32
+	fileLogMaxLogSizeBytes                      *uint64
 	k8sAttributesDisableReplicasetInformer      bool
 	k8sAttributesDisableJobInformer             bool
 	k8sAttributesWaitForMetadata                bool
@@ -1181,17 +1181,17 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		}
 	}
 
-	var fileLogMaxLogSizeBytes *uint32
+	var fileLogMaxLogSizeBytes *uint64
 	fileLogMaxLogSizeRaw, isSet := os.LookupEnv(fileLogMaxLogSizeEnvVarName)
 	if isSet {
-		converted, err := strconv.ParseUint(fileLogMaxLogSizeRaw, 10, 32)
+		converted, err := parseByteSize(fileLogMaxLogSizeRaw)
 		if err != nil {
 			logger.ErrorAsWarn(
 				err,
 				fmt.Sprintf("Ignoring invalid value for %s: %s", fileLogMaxLogSizeEnvVarName, fileLogMaxLogSizeRaw),
 			)
 		} else {
-			fileLogMaxLogSizeBytes = ptr.To(uint32(converted))
+			fileLogMaxLogSizeBytes = ptr.To(converted)
 		}
 	}
 

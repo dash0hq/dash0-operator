@@ -1441,9 +1441,10 @@ operator:
     # Settings for the file_log receiver in the DaemonSet collector, which collects the pod logs:
     file_log:
 
-      # The maximum size of a log record in bytes (at most 1048576, that is, 1 MiB, the maximum size of a log record
-      # body that Dash0 accepts without truncating it). Longer log lines are split into several log records, which for
-      # example prevents them from being parsed as JSON.
+      # The maximum size of a log record, as a number of bytes or with a unit, with the same syntax as the max_log_size
+      # setting of the receiver, for example 1048576, 512KiB or 1MiB (but not 1Mi or 1M). Values above 1MiB are reduced
+      # to 1MiB, the maximum size of a log record body that Dash0 accepts without truncating it. Longer log lines are
+      # split into several log records, which for example prevents them from being parsed as JSON.
       #
       # By default (0), the operator derives the value from the capacity of the sending queue (1/256 of the capacity, at
       # least 100 KiB and at most 1 MiB), and thereby from the memory limit of the collector container: about 296 KiB

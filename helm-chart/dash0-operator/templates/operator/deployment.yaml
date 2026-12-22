@@ -397,14 +397,15 @@ spec:
           value: {{ .Values.operator.collectors.sendingQueueSizeMiB | quote }}
         {{- end }}
         {{- $fileLogMaxLogSizeRaw := .Values.operator.collectors.file_log.max_log_size | default 0 }}
-        {{- $fileLogMaxLogSize := int $fileLogMaxLogSizeRaw }}
-        {{- if and (kindIs "string" $fileLogMaxLogSizeRaw) (not (regexMatch "^[0-9]+$" $fileLogMaxLogSizeRaw)) }}
-        {{- fail (printf "Error: operator.collectors.file_log.max_log_size must be a number of bytes without a unit, but was \"%s\"." $fileLogMaxLogSizeRaw) -}}
+        {{- $fileLogMaxLogSize := toString $fileLogMaxLogSizeRaw }}
+        {{- if or (kindIs "float64" $fileLogMaxLogSizeRaw) (kindIs "int64" $fileLogMaxLogSizeRaw) (kindIs "int" $fileLogMaxLogSizeRaw) }}
+        {{- /* Helm parses numbers as floats, which toString renders in scientific notation from 1000000. */}}
+        {{- $fileLogMaxLogSize = $fileLogMaxLogSizeRaw | int64 | toString }}
         {{- end }}
-        {{- if or (lt $fileLogMaxLogSize 0) (gt $fileLogMaxLogSize 1048576) }}
-        {{- fail "Error: operator.collectors.file_log.max_log_size must be between 0 and 1048576 (1 MiB)." -}}
+        {{- if not (regexMatch "^(\\d+\\.?\\d*)\\s*([kKmMgGtTpP]i?[bB])?$" $fileLogMaxLogSize) }}
+        {{- fail (printf "Error: operator.collectors.file_log.max_log_size must be a number of bytes, optionally with a unit (for example 512KiB or 1MiB), but was \"%s\"." $fileLogMaxLogSize) -}}
         {{- end }}
-        {{- if gt $fileLogMaxLogSize 0 }}
+        {{- if ne $fileLogMaxLogSize "0" }}
         - name: OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE
           value: {{ $fileLogMaxLogSize | quote }}
         {{- end }}

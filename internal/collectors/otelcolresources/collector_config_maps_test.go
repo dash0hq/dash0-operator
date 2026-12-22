@@ -4384,7 +4384,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 	DescribeTable("should set the max_log_size of the file_log receivers", func(
 		daemonSetMemoryLimit string,
 		sendingQueueSizeMiB *uint32,
-		configuredMaxLogSizeBytes *uint32,
+		configuredMaxLogSizeBytes *uint64,
 		expectedMaxLogSize int,
 	) {
 		config := &oTelColConfig{
@@ -4419,10 +4419,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		Entry("with at most 1 MiB for large memory limits (queue capacity 348 MiB)", "2Gi", nil, nil, 1024*1024),
 		Entry("with the configured queue capacity", "500Mi", ptr.To(uint32(100)), nil, 100*1024*1024/256),
 		Entry("with at least 100 KiB for small queue capacities", "500Mi", ptr.To(uint32(20)), nil, 100*1024),
-		Entry("with the configured value above the derived limit", "500Mi", nil, ptr.To(uint32(1000000)), 1000000),
-		Entry("with the configured value below the derived limit", "500Mi", nil, ptr.To(uint32(50000)), 50000),
-		Entry("with at most 1 MiB for the configured value", "500Mi", nil, ptr.To(uint32(2*1024*1024)), 1024*1024),
-		Entry("with the derived limit if the configured value is 0", "500Mi", nil, ptr.To(uint32(0)), 74*1024*1024/256),
+		Entry("with the configured value above the derived limit", "500Mi", nil, ptr.To(uint64(1000000)), 1000000),
+		Entry("with the configured value below the derived limit", "500Mi", nil, ptr.To(uint64(50000)), 50000),
+		Entry("with at most 1 MiB for the configured value", "500Mi", nil, ptr.To(uint64(2*1024*1024)), 1024*1024),
+		Entry("with the derived limit if the configured value is 0", "500Mi", nil, ptr.To(uint64(0)), 74*1024*1024/256),
 	)
 
 	DescribeTable("should bound max_log_size of the file_log receivers", func(queueSizeBytes uint64, expected uint64) {

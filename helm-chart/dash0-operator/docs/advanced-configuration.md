@@ -386,14 +386,17 @@ The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and
 With the default memory limit of `500Mi`, log lines of up to about 296 KiB are collected as one log record; from a memory limit of `1.5Gi` (or with `operator.collectors.sendingQueueSizeMiB` set to 256 or more), log lines of up to 1 MiB are collected as one log record, which is also the maximum size of a log record body that Dash0 accepts without truncating it.
 
 This limit is a very conservative estimate: even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the queue.
-If some log lines are longer than the derived limit, but such lines only occur occasionally, set `operator.collectors.file_log.max_log_size` (in bytes, at most `1048576`) instead of raising the memory limit:
+If some log lines are longer than the derived limit, but such lines only occur occasionally, set `operator.collectors.file_log.max_log_size` instead of raising the memory limit:
 
 ```yaml
 operator:
   collectors:
     file_log:
-      max_log_size: 1048576
+      max_log_size: 1MiB
 ```
+
+The value is a number of bytes, optionally with a unit such as `KiB` or `MiB` (but not `Mi` or `M`).
+Values above `1MiB` are reduced to `1MiB`.
 
 > **Warning:** With a value above the derived limit, a burst of very long log lines can produce a request that is larger than the queue capacity.
 > The filelog receiver retries such a request for up to five minutes and then drops it; in the meantime, it does not read any other pod logs on that node.
