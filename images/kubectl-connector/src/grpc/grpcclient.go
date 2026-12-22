@@ -34,13 +34,13 @@ import (
 const (
 	// serverAddressEnvVarName is the environment variable through which the operator passes the address of the Dash0
 	// backend service this client connects to (set from the Helm value operator.kubectlConnector.serverAddress).
-	serverAddressEnvVarName = "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS"
+	serverAddressEnvVarName = "DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS"
 
 	// insecureEnvVarName is the environment variable through which the operator can disable TLS for the connection to
 	// the Dash0 backend (set from the Helm value operator.kubectlConnector.insecure). When it is "true" the client
 	// connects via plaintext; otherwise it connects via TLS, verifying the server certificate against the host's system
 	// root CA pool. Disabling TLS is only intended for local development.
-	insecureEnvVarName = "DASH0_AGENT0_CONNECTOR_INSECURE"
+	insecureEnvVarName = "DASH0_KUBECTL_CONNECTOR_INSECURE"
 
 	// metadataClientID is the gRPC metadata key via which the client announces its unique client ID to the Dash0 backend.
 	metadataClientID = "dash0-client-id"
@@ -52,7 +52,7 @@ const (
 	// authTokenEnvVarName is the environment variable through which the operator passes the Dash0 authorization token
 	// (set from the Helm value operator.kubectlConnector.token, or resolved from operator.kubectlConnector.secretRef via a
 	// Kubernetes secret reference). The token is mandatory; if it is not set the process logs an error and exits.
-	authTokenEnvVarName = "DASH0_AGENT0_CONNECTOR_AUTH_TOKEN"
+	authTokenEnvVarName = "DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN"
 
 	// clusterUidEnvVarName is the environment variable through which the operator passes the pseudo cluster UID
 	// (the UID of the kube-system namespace, equal to the k8s.cluster.uid resource attribute). It is used as the
@@ -62,7 +62,12 @@ const (
 	// maxConcurrentCommandsEnvVarName is the environment variable through which the operator passes how many command
 	// requests may be executed at the same time (set from the Helm value
 	// operator.kubectlConnector.maxConcurrentCommands, or spec.components.kubectlConnector.maxConcurrentCommands).
-	maxConcurrentCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS"
+	maxConcurrentCommandsEnvVarName = "DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS"
+
+	// envVarNamePrefix is the prefix of the environment variables above, legacyEnvVarNamePrefix the prefix that operator
+	// versions before the rename of the agent0-connector to kubectl connector use for them, see getEnv.
+	envVarNamePrefix       = "DASH0_KUBECTL_CONNECTOR_"
+	legacyEnvVarNamePrefix = "DASH0_AGENT0_CONNECTOR_"
 
 	// defaultMaxConcurrentCommands is the number of command requests executed at the same time when the environment
 	// variable is absent or does not hold a positive integer. It mirrors defaultMaxConcurrentCommands in
@@ -206,13 +211,24 @@ func jitter(d time.Duration) time.Duration {
 	return d - time.Duration(rand.Int64N(int64(delta)))
 }
 
+// getEnv returns the value of the given DASH0_KUBECTL_CONNECTOR_* environment variable. If it is not set, it returns
+// the value of the same variable with the prefix DASH0_AGENT0_CONNECTOR_, under which operator versions before the
+// rename of the agent0-connector to kubectl connector pass the settings, so this image also works when such an operator
+// deploys it.
+func getEnv(name string) string {
+	if value, isSet := os.LookupEnv(name); isSet {
+		return value
+	}
+	return os.Getenv(legacyEnvVarNamePrefix + strings.TrimPrefix(name, envVarNamePrefix))
+}
+
 // resolveServerAddress returns the address of the Dash0 backend service, read from the
-// DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable. The address is mandatory; if it is not set the process
+// DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS environment variable. The address is mandatory; if it is not set the process
 // logs an error and exits, since the client has nothing to connect to. (When the operator deploys this workload, the
 // address is always provided via the Helm value operator.kubectlConnector.serverAddress.) An address that is configured
 // as a URL is reduced to its host and port, see normalizeServerAddress.
 func resolveServerAddress(logger *slog.Logger) string {
-	serverAddress := os.Getenv(serverAddressEnvVarName)
+	serverAddress := getEnv(serverAddressEnvVarName)
 	if serverAddress == "" {
 		logger.Error(
 			"the server address environment variable is not set, cannot connect to the Dash0 backend",
@@ -226,7 +242,7 @@ func resolveServerAddress(logger *slog.Logger) string {
 		logger.Error(
 			"the server address environment variable has no host, cannot connect to the Dash0 backend",
 			"envVar", serverAddressEnvVarName,
-			"value", os.Getenv(serverAddressEnvVarName),
+			"value", getEnv(serverAddressEnvVarName),
 		)
 		exit(1)
 		return ""
@@ -236,7 +252,7 @@ func resolveServerAddress(logger *slog.Logger) string {
 
 // normalizeServerAddress turns a server address that is configured as a URL into a gRPC target, by removing a leading
 // http:// or https:// prefix together with everything that follows the host and port. Note that the scheme has no say
-// in whether the connection uses TLS, only the DASH0_AGENT0_CONNECTOR_INSECURE environment variable does. An address
+// in whether the connection uses TLS, only the DASH0_KUBECTL_CONNECTOR_INSECURE environment variable does. An address
 // without one of the two prefixes is returned unchanged.
 func normalizeServerAddress(logger *slog.Logger, serverAddress string) string {
 	prefixLength := 0
@@ -273,10 +289,10 @@ func normalizeServerAddress(logger *slog.Logger, serverAddress string) string {
 
 // resolveTransportCredentials returns the gRPC transport credentials used to connect to the Dash0 backend. By default
 // it returns TLS credentials that verify the server certificate against the host's system root CA pool, using the host
-// part of the server address for hostname verification (SNI). If the DASH0_AGENT0_CONNECTOR_INSECURE environment
+// part of the server address for hostname verification (SNI). If the DASH0_KUBECTL_CONNECTOR_INSECURE environment
 // variable is "true", it returns plaintext credentials instead; this is only intended for local development.
 func resolveTransportCredentials(logger *slog.Logger) credentials.TransportCredentials {
-	if strings.EqualFold(os.Getenv(insecureEnvVarName), "true") {
+	if strings.EqualFold(getEnv(insecureEnvVarName), "true") {
 		logger.Warn(
 			"connecting to the Dash0 backend without TLS (insecure transport); this should only be used for local " +
 				"development",
@@ -302,13 +318,13 @@ func resolveClientID(logger *slog.Logger) string {
 	return clientID
 }
 
-// resolveAuthToken returns the Dash0 authorization token, read from the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN environment
+// resolveAuthToken returns the Dash0 authorization token, read from the DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN environment
 // variable. The token is mandatory; if it is not set the process logs an error and exits, since the Dash0 backend
 // rejects unauthenticated connections. (When the operator deploys this workload, the token is always provided, either
 // from the Helm value operator.kubectlConnector.token or resolved from operator.kubectlConnector.secretRef via a
 // Kubernetes secret reference.)
 func resolveAuthToken(logger *slog.Logger) string {
-	authToken := os.Getenv(authTokenEnvVarName)
+	authToken := getEnv(authTokenEnvVarName)
 	if authToken == "" {
 		logger.Error(
 			"the authorization token environment variable is not set, cannot connect to the Dash0 backend",
@@ -340,10 +356,10 @@ func resolveKubectlTmpDir(logger *slog.Logger) string {
 }
 
 // resolveMaxConcurrentCommands returns how many command requests are executed at the same time, read from the
-// DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS environment variable. An absent variable, or a value that is not a
+// DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS environment variable. An absent variable, or a value that is not a
 // positive integer, falls back to defaultMaxConcurrentCommands.
 func resolveMaxConcurrentCommands(logger *slog.Logger) int {
-	value := os.Getenv(maxConcurrentCommandsEnvVarName)
+	value := getEnv(maxConcurrentCommandsEnvVarName)
 	if value == "" {
 		return defaultMaxConcurrentCommands
 	}
@@ -361,13 +377,13 @@ func resolveMaxConcurrentCommands(logger *slog.Logger) int {
 }
 
 // resolveAllowedKubectlCommands returns the kubectl commands the connector executes, read from the
-// DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS environment variable. The variable is mandatory; if it is not set,
+// DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS environment variable. The variable is mandatory; if it is not set,
 // cannot be parsed, contains a kubectl command the connector does not support or rejects unconditionally, or does not
 // allow any kubectl command, the process logs an error and exits. (When the operator deploys this workload, the
 // variable is always provided, from the Helm value operator.kubectlConnector.allowedKubectlCommands, or
 // spec.components.kubectlConnector.allowedKubectlCommands.)
 func resolveAllowedKubectlCommands(logger *slog.Logger) kubectl.AllowedKubectlCommands {
-	allowedKubectlCommands, err := kubectl.ParseAllowedKubectlCommands(os.Getenv(kubectl.AllowedKubectlCommandsEnvVarName))
+	allowedKubectlCommands, err := kubectl.ParseAllowedKubectlCommands(getEnv(kubectl.AllowedKubectlCommandsEnvVarName))
 	if err != nil {
 		logger.Error(
 			"invalid list of allowed kubectl commands",

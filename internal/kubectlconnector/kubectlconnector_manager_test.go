@@ -350,10 +350,10 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		Expect(deployment.Spec.Template.Spec.Tolerations).To(HaveLen(1))
 		Expect(deployment.Spec.Template.Spec.Tolerations[0].Key).To(Equal("resource-key"))
 		Expect(deployment.Spec.Template.Spec.Containers[0].Env).To(ContainElements(
-			corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "5"},
+			corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "5"},
 			corev1.EnvVar{Name: "DASH0_PPROF_PORT", Value: "1777"},
 			corev1.EnvVar{
-				Name:  "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS",
+				Name:  "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS",
 				Value: "api-resources,api-versions,auth,cluster-info,explain,get,logs,top,version",
 			},
 		))

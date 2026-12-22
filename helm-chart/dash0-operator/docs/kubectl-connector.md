@@ -476,7 +476,7 @@ The first step renamed the Helm values and the fields of the `Dash0OperatorConfi
 
 The prefix `dash0-operator` stands for the Helm release name or `operator.managedResourceNamePrefix`.
 The cluster roles the Helm chart renders for the operator manager follow the same pattern: `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro` before the second step, `dash0-operator-manager-kubectl-connector` and `dash0-operator-manager-kubectl-connector-ro` from the second step on.
-The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, the container name from `agent0-connector` to `kubectl-connector`.
+The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, the container name from `agent0-connector` to `kubectl-connector`, and the environment variables of the container from `DASH0_AGENT0_CONNECTOR_*` to `DASH0_KUBECTL_CONNECTOR_*`.
 
 Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
 The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
@@ -492,8 +492,8 @@ Only resources with the old names that carry the labels the operator has set on 
 
 If you mirror the operator's images into a private registry, mirror `ghcr.io/dash0hq/kubectl-connector` before you upgrade.
 With `global.image.registry`, the chart pulls `<registry>/dash0hq/kubectl-connector`; a pull-through cache needs no change.
-If you set `operator.kubectlConnectorImage.repository` (or the deprecated `operator.agent0ConnectorImage.repository`) to a repository in your registry, the chart keeps using that repository, so make sure it holds the image of the new version.
-Images are also still published to `ghcr.io/dash0hq/agent0-connector` for the time being, so a mirror that copies that repository keeps working, but it should be switched to `ghcr.io/dash0hq/kubectl-connector`.
+If you set `operator.kubectlConnectorImage.repository` (or the deprecated `operator.agent0ConnectorImage.repository`) to a repository in your registry, the chart keeps using that repository, so make sure it holds the image of the new version, copied from `ghcr.io/dash0hq/kubectl-connector`.
+New versions are no longer published to `ghcr.io/dash0hq/agent0-connector`.
 
 ### Rolling Back to an Operator Version With the Old Resource Names
 

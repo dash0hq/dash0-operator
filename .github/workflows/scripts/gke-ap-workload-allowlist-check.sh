@@ -305,8 +305,8 @@ helm_command+=" --set operator.collectors.signalControlCollectorReplicas=1"
 helm_command+=" --set operator.signalControlCollectorImage.pullPolicy=IfNotPresent"
 helm_command+=" --set operator.edgeProxyImage.pullPolicy=IfNotPresent"
 # kubectl connector: insecure adds the optional env var DASH0_KUBECTL_CONNECTOR_INSECURE (DASH0_AGENT0_CONNECTOR_INSECURE
-# in charts before the rename) to the operator manager and DASH0_AGENT0_CONNECTOR_INSECURE to the kubectl connector,
-# enablePprof adds the optional env var DASH0_PPROF_PORT to the kubectl connector.
+# in charts before the rename) to the operator manager and the kubectl connector, enablePprof adds the optional env var
+# DASH0_PPROF_PORT to the kubectl connector.
 helm_command+=" --set operator.kubectlConnector.enabled=true"
 helm_command+=" --set operator.kubectlConnector.enablePprof=true"
 helm_command+=" --set operator.kubectlConnector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"

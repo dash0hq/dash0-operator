@@ -307,9 +307,6 @@ jobs:
         with:
           githubToken: ${{ secrets.GITHUB_TOKEN }}
           imageName: kubectl-connector
-          # Operator versions 0.159.0 up to the release that renamed the image use ghcr.io/dash0hq/agent0-connector.
-          # Pushing the image under the old name as well keeps registry mirrors working that copy that repository.
-          legacyImageName: agent0-connector
           imageTitle: Dash0 Kubectl Connector
           imageDescription: the kubectl connector component for the Dash0 operator for Kubernetes
           imageUrl: https://github.com/dash0hq/dash0-operator/tree/main/images/kubectl-connector
