@@ -53,10 +53,11 @@ spec:
             type: object
           spec:
             description: |-
-              Dash0SignalControlSpec describes the cluster-wide configuration for the SignalControl tail-sampling feature.
-              When enabled, the operator modifies the collector pipeline to include tail-sampling components (dash0resource,
-              dash0operation, dash0filter, dash0sampling, dash0redaction, dash0transform processors, dash0redmetrics and
-              dash0signaltometrics connectors) and optionally deploys the Edge Proxy.
+              Dash0SignalControlSpec describes the cluster-wide configuration for SignalControl Edge. When enabled, the operator
+              deploys the SignalControl collector and, unless disabled, the Edge Proxy. The per-node collectors forward the
+              telemetry destined for Dash0 to the SignalControl collector, which runs the SignalControl components (spam
+              filters, transformation rules, signal to metrics, RED metrics and tail sampling, among others) before it exports
+              to Dash0.
             properties:
               components:
                 description: |-
@@ -989,9 +990,10 @@ spec:
                   settingsRefreshInterval:
                     description: |-
                       How often the Edge Proxy refreshes the organization settings feed (spam filters, signal-to-metrics and
-                      sampling rules) from the Dash0 API. Go duration syntax (e.g. "60s", "5m"). Must be between 10s and 1h; a
-                      value outside this range is rejected by the Edge Proxy. This setting is optional; the Edge Proxy default
-                      (60s) applies when unset.
+                      transformation rules, among others) from the Dash0 API. Tail sampling rules are not part of this feed, the
+                      sampling processor receives them from the Decision Maker. Go duration syntax (e.g. "60s", "5m"). Must be
+                      between 10s and 1h; a value outside this range is rejected by the Edge Proxy. This setting is optional; the
+                      Edge Proxy default (60s) applies when unset.
                     type: string
                 required:
                 - enabled
@@ -1317,8 +1319,8 @@ spec:
                   enabled:
                     default: true
                     description: |-
-                      Whether to wire the dash0signaltometrics connector into the daemonset and deployment collector
-                      pipelines. When disabled, Dash0SignalToMetrics rules synced to the Dash0 control plane are not
+                      Whether to wire the dash0signaltometrics connector into the trace and log pipelines of the SignalControl
+                      collector. When disabled, Dash0SignalToMetrics rules synced to the Dash0 control plane are not
                       evaluated at the edge. This setting is optional, it defaults to true.
                     type: boolean
                   flushInterval:

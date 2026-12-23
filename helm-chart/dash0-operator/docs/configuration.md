@@ -153,7 +153,7 @@ Here is a list of configuration options for this resource:
   This setting is optional, by default, no filters are applied.
   It is a validation error to set `telemetryCollection.enabled=false` and set filters at the same time.
 
-  If your goal is to reduce the volume of data sent to Dash0, consider using [spam filters](managing-dash0-resources.md#managing-spam-filters) instead, which are authored in Dash0 rather than in the cluster.
+  If your goal is to reduce the volume of data sent to Dash0, consider using spam filters instead, which you can create in Dash0 or as [`Dash0SpamFilter` resources](managing-dash0-resources.md#managing-spam-filters) that the operator syncs to Dash0.
 
   The filters of monitoring resources and the filters configured here are evaluated by the same filter processor; telemetry is dropped if at least one condition of either matches.
   The error mode is aggregated across all monitoring resources and this setting, the "most severe" error mode is used (`propagate` > `ignore` > `silent`).
