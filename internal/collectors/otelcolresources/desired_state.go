@@ -124,6 +124,7 @@ type oTelColConfig struct {
 	SendBatchSize                                    *uint32
 	SendBatchMaxSize                                 *uint32
 	SendingQueueSizeMiB                              *uint32
+	FileLogMaxLogSizeBytes                           *uint64
 	SelfMonitoringConfiguration                      selfmonitoringapiaccess.SelfMonitoringConfiguration
 	KubernetesInfrastructureMetricsCollectionEnabled bool
 	CollectPodLabelsAndAnnotationsEnabled            bool

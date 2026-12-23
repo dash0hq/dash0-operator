@@ -382,6 +382,31 @@ The queue capacity also limits the size of a single request to the OTLP gRPC rec
 The receiver checks the request as it arrives, before processors drop parts of it (for example, telemetry from namespaces that are not monitored), so a request that would only fit after filtering is rejected as well.
 The OTLP HTTP receivers (port 4318) accept requests of up to 20 MiB.
 
+The queue capacity of the daemonset collector also limits the length of the log lines that the filelog receiver collects as one log record.
+The container runtime writes long log lines to the log file in chunks of 16 KiB, which the filelog receiver joins again up to the maximum log record size; a longer log line is split into several log records.
+The maximum log record size is 1/256 of the queue capacity, at least 100 KiB and at most 1 MiB, so that the requests of the filelog receiver fit into the queue.
+With the default memory limit of `500Mi`, log lines of up to about 296 KiB are collected as one log record; from a memory limit of `1.5Gi` (or with `operator.collectors.sendingQueueSizeMiB` set to 256 or more), log lines of up to 1 MiB are collected as one log record, which is also the maximum size of a log record body that Dash0 accepts without truncating it.
+
+This limit is a very conservative estimate: even a request with the maximum number of log records (about 200), all of them of the maximum size, fits into the queue.
+There are two exceptions: queue capacities below about 25 MiB, for which the minimum of 100 KiB applies, and [custom transforms](configuration.md#monitoringresource.spec.transform) that enlarge log records considerably, for example by copying the parsed log body into attributes.
+If such transforms process bursts of very long log lines, raise the memory limit of the daemonset collector, or set `operator.collectors.file_log.max_log_size` to a value below the derived limit.
+
+If some log lines are longer than the derived limit, but such lines only occur occasionally, set `operator.collectors.file_log.max_log_size` instead of raising the memory limit:
+
+```yaml
+operator:
+  collectors:
+    file_log:
+      max_log_size: 1MiB
+```
+
+The value is a number of bytes, optionally with a unit such as `KiB` or `MiB` (but not `Mi` or `M`).
+Values above `1MiB` are reduced to `1MiB`.
+
+> **Warning:** With a value above the derived limit, a burst of very long log lines can produce a request that is larger than the queue capacity.
+> The filelog receiver retries such a request for up to five minutes and then drops it; in the meantime, it does not read any other pod logs on that node.
+> If long log lines occur frequently or in bursts, raise the memory limit of the daemonset collector instead.
+
 Exporters to backends other than Dash0 (`grpc` and `http` exports) do not retry failed exports, and drop exports that take longer than five seconds, see [Exporting to Multiple Backends](#exporting-to-multiple-backends).
 
 The collectors report the state of their queues in their self-monitoring metrics: `otelcol_exporter_queue_size` and `otelcol_exporter_queue_capacity` (the fill level of the queue), `otelcol_exporter_enqueue_failed_*` (data rejected because the queue was full), `otelcol_exporter_send_failed_*` (data dropped after the retries were exhausted) and `otelcol_receiver_refused_*` (data that receivers could not hand over to the pipeline).
