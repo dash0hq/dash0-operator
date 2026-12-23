@@ -10,46 +10,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
-	otelmetric "go.opentelemetry.io/otel/metric"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0dashv1alpha1 "github.com/dash0hq/dash0-operator/api/dash0/v1alpha1"
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
 type DatasetReconciler struct {
 	client.Client
-	pseudoClusterUid      types.UID
-	leaderElectionAware   util.LeaderElectionAware
-	apiClientPool         *ApiClientPool
-	apiReader             client.Reader
-	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
-	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
-	initialSyncMutex      sync.Mutex
-	initialSyncInProgress atomic.Bool
-	initialSyncHasHappend atomic.Bool
-	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
+	apiSyncController[*dash0dashv1alpha1.Dash0Dataset]
+	pseudoClusterUid types.UID
+	apiClientPool    *ApiClientPool
 }
-
-var (
-	datasetReconcileRequestMetric otelmetric.Int64Counter
-)
 
 // NewDatasetReconciler creates the reconciler for Dash0Dataset resources. The pool's transport should retry 409
 // responses, which the Dash0 API returns when concurrent writes to one dataset race.
@@ -60,40 +37,22 @@ func NewDatasetReconciler(
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *DatasetReconciler {
-	return &DatasetReconciler{
-		Client:               k8sClient,
-		pseudoClusterUid:     pseudoClusterUid,
-		leaderElectionAware:  leaderElectionAware,
-		apiClientPool:        apiClientPool,
-		apiReader:            apiReader,
-		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
-		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
-		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
+	r := &DatasetReconciler{
+		Client:           k8sClient,
+		pseudoClusterUid: pseudoClusterUid,
+		apiClientPool:    apiClientPool,
 	}
-}
-
-func (r *DatasetReconciler) SetupWithManager(mgr manager.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&dash0dashv1alpha1.Dash0Dataset{}).
-		// ignore changes in the status subresource, but react on changes to spec, labels and dash0.com/ annotations
-		WithEventFilter(generationLabelOrDash0AnnotationChangePredicate).
-		Complete(r)
-}
-
-func (r *DatasetReconciler) InitializeSelfMonitoringMetrics(
-	meter otelmetric.Meter,
-	metricNamePrefix string,
-	logger logd.Logger,
-) {
-	reconcileRequestMetricName := fmt.Sprintf("%s%s", metricNamePrefix, "dataset.reconcile_requests")
-	var err error
-	if datasetReconcileRequestMetric, err = meter.Int64Counter(
-		reconcileRequestMetricName,
-		otelmetric.WithUnit("1"),
-		otelmetric.WithDescription("Counter for dataset reconcile requests"),
-	); err != nil {
-		logger.Error(err, fmt.Sprintf("Cannot initialize the metric %s.", reconcileRequestMetricName))
-	}
+	r.initApiSyncController(
+		r,
+		k8sClient,
+		apiReader,
+		leaderElectionAware,
+		apiSyncControllerConfig[*dash0dashv1alpha1.Dash0Dataset]{
+			newObject: func() *dash0dashv1alpha1.Dash0Dataset { return &dash0dashv1alpha1.Dash0Dataset{} },
+			newList:   func() client.ObjectList { return &dash0dashv1alpha1.Dash0DatasetList{} },
+		},
+	)
+	return r
 }
 
 func (r *DatasetReconciler) KindDisplayName() string {
@@ -104,263 +63,12 @@ func (r *DatasetReconciler) ShortName() string {
 	return "dataset"
 }
 
-func (r *DatasetReconciler) GetDefaultApiConfigs() []ApiConfig {
-	return r.defaultApiConfigs.Get()
-}
-
-func (r *DatasetReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConfig, bool) {
-	return r.namespacedApiConfigs.Get(namespace)
-}
-
 func (r *DatasetReconciler) ControllerName() string {
 	return "dash0_dataset_controller"
 }
 
 func (r *DatasetReconciler) Kind() string {
 	return "Dash0Dataset"
-}
-
-func (r *DatasetReconciler) ApiReader() client.Reader {
-	return r.apiReader
-}
-
-func (r *DatasetReconciler) K8sClient() client.Client {
-	return r.Client
-}
-
-func (r *DatasetReconciler) SetDefaultApiConfigs(
-	ctx context.Context,
-	apiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	r.defaultApiConfigs.Set(apiConfigs)
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *DatasetReconciler) RemoveDefaultApiConfigs(_ context.Context, _ logd.Logger) {
-	r.defaultApiConfigs.Clear()
-}
-
-func (r *DatasetReconciler) SetNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	updatedApiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	if updatedApiConfigs != nil {
-		previousApiConfigs, _ := r.namespacedApiConfigs.Get(namespace)
-
-		r.namespacedApiConfigs.Set(namespace, updatedApiConfigs)
-
-		if !slices.Equal(previousApiConfigs, updatedApiConfigs) {
-			r.synchronizeNamespacedResources(ctx, namespace, logger)
-		}
-	}
-}
-
-func (r *DatasetReconciler) RemoveNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if _, exists := r.namespacedApiConfigs.Get(namespace); exists {
-		r.namespacedApiConfigs.Delete(namespace)
-		r.synchronizeNamespacedResources(ctx, namespace, logger)
-	}
-}
-
-func (r *DatasetReconciler) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
-	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
-) {
-	// no-op: datasets do not have a per-namespace sync toggle
-}
-
-func (r *DatasetReconciler) RemoveSynchronizationEnabled(_ string) {
-	// no-op: datasets do not have a per-namespace sync toggle
-}
-
-func (r *DatasetReconciler) NotifyOperatorManagerJustBecameLeader(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *DatasetReconciler) maybeDoInitialSynchronizationOfAllResources(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	r.initialSyncMutex.Lock()
-	defer r.initialSyncMutex.Unlock()
-
-	if r.initialSyncHasHappend.Load() || r.initialSyncInProgress.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running initial " +
-				"synchronization of datasets.",
-		)
-		return
-	}
-	if len(filterValidApiConfigs(r.defaultApiConfigs.Get(), logger, "default operator configuration")) == 0 {
-		logger.Info(
-			"Waiting for the Dash0 API config before running initial synchronization of datasets. Either " +
-				"no Dash0 API config has been provided via the operator configuration resource, or the operator " +
-				"configuration resource has not been reconciled yet. If there is an operator configuration resource " +
-				"with an API endpoint and a Dash0 auth token or a secret ref present in the cluster, it will be " +
-				"reconciled in a few seconds and this message can be safely ignored.",
-		)
-		return
-	}
-
-	logger.Info("Running initial synchronization of datasets now.")
-	r.initialSyncInProgress.Store(true)
-
-	go func() {
-		defer r.initialSyncInProgress.Store(false)
-
-		allResources := dash0dashv1alpha1.Dash0DatasetList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{},
-		); err != nil {
-			logger.Error(err, "Failed to list all Dash0 dataset resources.")
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info("Initial synchronization of datasets has finished.")
-		r.initialSyncHasHappend.Store(true)
-	}()
-}
-
-func (r *DatasetReconciler) synchronizeNamespacedResources(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running " +
-				"synchronization of datasets.",
-		)
-		return
-	}
-
-	// The namespacedSyncMutex is used so we don't trigger multiple syncs in parallel in a single namespace.
-	// That happens for example when the export from a monitoring resource is removed, since that updates both the API
-	// config and auth token at almost the same time, triggering two resyncs.
-	r.namespacedSyncMutex.Lock(namespace)
-
-	logger.Info(fmt.Sprintf("Running synchronization of datasets in namespace %s now.", namespace))
-
-	go func() {
-		defer r.namespacedSyncMutex.Unlock(namespace)
-
-		allResources := dash0dashv1alpha1.Dash0DatasetList{}
-		if err := r.List(
-			ctx,
-			&allResources,
-			&client.ListOptions{
-				Namespace: namespace,
-			},
-		); err != nil {
-			logger.Error(err, fmt.Sprintf("Failed to list Dash0 dataset resources in namespace %s.", namespace))
-			return
-		}
-
-		for _, resource := range allResources.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info(fmt.Sprintf("Synchronization of datasets in namespace %s has finished.", namespace))
-	}()
-}
-
-func (r *DatasetReconciler) Reconcile(
-	ctx context.Context,
-	req reconcile.Request,
-) (reconcile.Result, error) {
-	if datasetReconcileRequestMetric != nil {
-		datasetReconcileRequestMetric.Add(ctx, 1)
-	}
-
-	qualifiedName := req.NamespacedName.String() //nolint:staticcheck
-	logger := logd.FromContext(ctx)
-	logger.Info("processing reconcile request for a dataset resource", "name", qualifiedName)
-
-	action := upsertAction
-	datasetResource := &dash0dashv1alpha1.Dash0Dataset{}
-	if err := r.Get(ctx, req.NamespacedName, datasetResource); err != nil {
-		if apierrors.IsNotFound(err) {
-			action = deleteAction
-			logger.Info("reconciling the deletion of the dataset resource", "name", qualifiedName)
-			datasetResource = &dash0dashv1alpha1.Dash0Dataset{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: req.Namespace,
-					Name:      req.Name,
-				},
-			}
-		} else {
-			logger.Error(
-				err,
-				fmt.Sprintf(
-					"Failed to get the dataset \"%s\", requeuing reconcile request.",
-					qualifiedName,
-				),
-			)
-			return ctrl.Result{}, err
-		}
-	}
-
-	unstructuredResource, err := structToMap(datasetResource)
-	if err != nil {
-		logger.Error(err, "cannot serialize the dataset resource")
-		if action != deleteAction {
-			writeOwnedResourceStatus(
-				ctx,
-				r,
-				datasetResource,
-				synchronizationResults{},
-				logger,
-			)
-		}
-		return reconcile.Result{}, nil
-	}
-
-	synchronizeViaApiAndUpdateStatus(
-		ctx,
-		r,
-		unstructuredResource,
-		datasetResource,
-		action,
-		logger,
-	)
-
-	return reconcile.Result{}, nil
 }
 
 func (r *DatasetReconciler) MapResourceToApiCalls(
@@ -588,26 +296,4 @@ func (r *DatasetReconciler) ApplySynchronizationResultToStatus(
 		datasetSyncResults = append(datasetSyncResults, syncResultPerEndpoint)
 	}
 	dataset.Status.SynchronizationResults = datasetSyncResults
-}
-
-func (r *DatasetReconciler) CreateReconcileRequestsForRetryableSyncErrors(
-	ctx context.Context,
-) ([]reconcile.Request, error) {
-	allResources := &dash0dashv1alpha1.Dash0DatasetList{}
-	if err := r.List(ctx, allResources); err != nil {
-		return nil, err
-	}
-	var requests []reconcile.Request
-	for i := range allResources.Items {
-		resource := &allResources.Items[i]
-		for _, syncResult := range resource.Status.SynchronizationResults {
-			if isRetryableSynchronizationError(syncResult.SynchronizationError, syncResult.HttpStatusCode) {
-				requests = append(requests, reconcile.Request{
-					NamespacedName: client.ObjectKey{Namespace: resource.Namespace, Name: resource.Name},
-				})
-				break
-			}
-		}
-	}
-	return requests, nil
 }

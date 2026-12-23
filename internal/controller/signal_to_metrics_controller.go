@@ -10,46 +10,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
-	otelmetric "go.opentelemetry.io/otel/metric"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
 type SignalToMetricsReconciler struct {
 	client.Client
-	apiReader             client.Reader
-	pseudoClusterUid      types.UID
-	leaderElectionAware   util.LeaderElectionAware
-	apiClientPool         *ApiClientPool
-	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
-	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
-	initialSyncMutex      sync.Mutex
-	initialSyncInProgress atomic.Bool
-	initialSyncHasHappend atomic.Bool
-	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
+	apiSyncController[*dash0v1alpha1.Dash0SignalToMetrics]
+	pseudoClusterUid types.UID
+	apiClientPool    *ApiClientPool
 }
-
-var (
-	signalToMetricsReconcileRequestMetric otelmetric.Int64Counter
-)
 
 func NewSignalToMetricsReconciler(
 	k8sClient client.Client,
@@ -58,39 +35,22 @@ func NewSignalToMetricsReconciler(
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SignalToMetricsReconciler {
-	return &SignalToMetricsReconciler{
-		Client:               k8sClient,
-		apiReader:            apiReader,
-		pseudoClusterUid:     pseudoClusterUid,
-		leaderElectionAware:  leaderElectionAware,
-		apiClientPool:        apiClientPool,
-		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
-		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
-		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
+	r := &SignalToMetricsReconciler{
+		Client:           k8sClient,
+		pseudoClusterUid: pseudoClusterUid,
+		apiClientPool:    apiClientPool,
 	}
-}
-
-func (r *SignalToMetricsReconciler) SetupWithManager(mgr manager.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&dash0v1alpha1.Dash0SignalToMetrics{}).
-		WithEventFilter(generationLabelOrDash0AnnotationChangePredicate).
-		Complete(r)
-}
-
-func (r *SignalToMetricsReconciler) InitializeSelfMonitoringMetrics(
-	meter otelmetric.Meter,
-	metricNamePrefix string,
-	logger logd.Logger,
-) {
-	reconcileRequestMetricName := fmt.Sprintf("%s%s", metricNamePrefix, "signaltometrics.reconcile_requests")
-	var err error
-	if signalToMetricsReconcileRequestMetric, err = meter.Int64Counter(
-		reconcileRequestMetricName,
-		otelmetric.WithUnit("1"),
-		otelmetric.WithDescription("Counter for signal-to-metrics reconcile requests"),
-	); err != nil {
-		logger.Error(err, fmt.Sprintf("Cannot initialize the metric %s.", reconcileRequestMetricName))
-	}
+	r.initApiSyncController(
+		r,
+		k8sClient,
+		apiReader,
+		leaderElectionAware,
+		apiSyncControllerConfig[*dash0v1alpha1.Dash0SignalToMetrics]{
+			newObject: func() *dash0v1alpha1.Dash0SignalToMetrics { return &dash0v1alpha1.Dash0SignalToMetrics{} },
+			newList:   func() client.ObjectList { return &dash0v1alpha1.Dash0SignalToMetricsList{} },
+		},
+	)
+	return r
 }
 
 func (r *SignalToMetricsReconciler) KindDisplayName() string {
@@ -105,253 +65,8 @@ func (r *SignalToMetricsReconciler) Kind() string {
 	return "Dash0SignalToMetrics"
 }
 
-func (r *SignalToMetricsReconciler) GetDefaultApiConfigs() []ApiConfig {
-	return r.defaultApiConfigs.Get()
-}
-
-func (r *SignalToMetricsReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConfig, bool) {
-	return r.namespacedApiConfigs.Get(namespace)
-}
-
 func (r *SignalToMetricsReconciler) ControllerName() string {
 	return "dash0_signal_to_metrics_controller"
-}
-
-func (r *SignalToMetricsReconciler) K8sClient() client.Client {
-	return r.Client
-}
-
-func (r *SignalToMetricsReconciler) ApiReader() client.Reader {
-	return r.apiReader
-}
-
-func (r *SignalToMetricsReconciler) SetDefaultApiConfigs(
-	ctx context.Context,
-	apiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	r.defaultApiConfigs.Set(apiConfigs)
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SignalToMetricsReconciler) RemoveDefaultApiConfigs(_ context.Context, _ logd.Logger) {
-	r.defaultApiConfigs.Clear()
-}
-
-func (r *SignalToMetricsReconciler) SetNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	updatedApiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	if updatedApiConfigs != nil {
-		previousApiConfigs, _ := r.namespacedApiConfigs.Get(namespace)
-
-		r.namespacedApiConfigs.Set(namespace, updatedApiConfigs)
-
-		if !slices.Equal(previousApiConfigs, updatedApiConfigs) {
-			r.synchronizeNamespacedResources(ctx, namespace, logger)
-		}
-	}
-}
-
-func (r *SignalToMetricsReconciler) RemoveNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if _, exists := r.namespacedApiConfigs.Get(namespace); exists {
-		r.namespacedApiConfigs.Delete(namespace)
-		r.synchronizeNamespacedResources(ctx, namespace, logger)
-	}
-}
-
-func (r *SignalToMetricsReconciler) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
-	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
-) {
-	// no-op: signal-to-metrics rules do not have a per-namespace sync toggle
-}
-
-func (r *SignalToMetricsReconciler) RemoveSynchronizationEnabled(_ string) {
-	// no-op: signal-to-metrics rules do not have a per-namespace sync toggle
-}
-
-func (r *SignalToMetricsReconciler) NotifyOperatorManagerJustBecameLeader(ctx context.Context, logger logd.Logger) {
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SignalToMetricsReconciler) maybeDoInitialSynchronizationOfAllResources(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	r.initialSyncMutex.Lock()
-	defer r.initialSyncMutex.Unlock()
-
-	if r.initialSyncHasHappend.Load() || r.initialSyncInProgress.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running initial " +
-				"synchronization of signal-to-metrics rules.",
-		)
-		return
-	}
-	if len(filterValidApiConfigs(r.defaultApiConfigs.Get(), logger, "default operator configuration")) == 0 {
-		logger.Info(
-			"Waiting for the Dash0 API config before running initial synchronization of signal-to-metrics rules. Either " +
-				"no Dash0 API config has been provided via the operator configuration resource, or the operator " +
-				"configuration resource has not been reconciled yet. If there is an operator configuration resource " +
-				"with an API endpoint and a Dash0 auth token or a secret ref present in the cluster, it will be " +
-				"reconciled in a few seconds and this message can be safely ignored.",
-		)
-		return
-	}
-
-	logger.Info("Running initial synchronization of signal-to-metrics rules now.")
-	r.initialSyncInProgress.Store(true)
-
-	go func() {
-		defer r.initialSyncInProgress.Store(false)
-
-		allResourcesInCluster := dash0v1alpha1.Dash0SignalToMetricsList{}
-		if err := r.List(
-			ctx,
-			&allResourcesInCluster,
-			&client.ListOptions{},
-		); err != nil {
-			logger.Error(err, "Failed to list all Dash0 signal-to-metrics resources.")
-			return
-		}
-
-		for _, resource := range allResourcesInCluster.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info("Initial synchronization of signal-to-metrics rules has finished.")
-		r.initialSyncHasHappend.Store(true)
-	}()
-}
-
-func (r *SignalToMetricsReconciler) synchronizeNamespacedResources(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running " +
-				"synchronization of signal-to-metrics rules.",
-		)
-		return
-	}
-
-	// The namespacedSyncMutex is used so we don't trigger multiple syncs in parallel in a single namespace.
-	// That happens for example when the export from a monitoring resource is removed, since that updates both the API
-	// config and auth token at almost the same time, triggering two resyncs.
-	r.namespacedSyncMutex.Lock(namespace)
-
-	logger.Info(fmt.Sprintf("Running synchronization of signal-to-metrics rules in namespace %s now.", namespace))
-
-	go func() {
-		defer r.namespacedSyncMutex.Unlock(namespace)
-
-		allResourcesInNamespace := dash0v1alpha1.Dash0SignalToMetricsList{}
-		if err := r.List(
-			ctx,
-			&allResourcesInNamespace,
-			&client.ListOptions{
-				Namespace: namespace,
-			},
-		); err != nil {
-			logger.Error(err, fmt.Sprintf("Failed to list Dash0 signal-to-metrics resources in namespace %s.", namespace))
-			return
-		}
-
-		for _, resource := range allResourcesInNamespace.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: resource.Namespace,
-					Name:      resource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info(fmt.Sprintf("Synchronization of signal-to-metrics rules in namespace %s has finished.", namespace))
-	}()
-}
-
-func (r *SignalToMetricsReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	if signalToMetricsReconcileRequestMetric != nil {
-		signalToMetricsReconcileRequestMetric.Add(ctx, 1)
-	}
-
-	qualifiedName := req.NamespacedName.String() //nolint:staticcheck
-	logger := logd.FromContext(ctx)
-	logger.Info("processing reconcile request for a signal-to-metrics resource", "name", qualifiedName)
-
-	action := upsertAction
-	resource := &dash0v1alpha1.Dash0SignalToMetrics{}
-	if err := r.Get(ctx, req.NamespacedName, resource); err != nil {
-		if apierrors.IsNotFound(err) {
-			action = deleteAction
-			logger.Info("reconciling the deletion of the signal-to-metrics resource", "name", qualifiedName)
-			resource = &dash0v1alpha1.Dash0SignalToMetrics{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: req.Namespace,
-					Name:      req.Name,
-				},
-			}
-		} else {
-			logger.Error(
-				err,
-				fmt.Sprintf(
-					"Failed to get the signal-to-metrics rule \"%s\", requeuing reconcile request.",
-					qualifiedName,
-				),
-			)
-			return ctrl.Result{}, err
-		}
-	}
-
-	unstructuredResource, err := structToMap(resource)
-	if err != nil {
-		msg := "cannot serialize the signal-to-metrics resource"
-		logger.Error(err, msg)
-		if action != deleteAction {
-			writeOwnedResourceStatus(
-				ctx,
-				r,
-				resource,
-				synchronizationResults{},
-				logger,
-			)
-		}
-		return reconcile.Result{}, nil
-	}
-
-	synchronizeViaApiAndUpdateStatus(
-		ctx,
-		r,
-		unstructuredResource,
-		resource,
-		action,
-		logger,
-	)
-
-	return reconcile.Result{}, nil
 }
 
 func (r *SignalToMetricsReconciler) MapResourceToApiCalls(
@@ -510,26 +225,4 @@ func (r *SignalToMetricsReconciler) ApplySynchronizationResultToStatus(
 		syncResultsForStatus = append(syncResultsForStatus, syncResultPerEndpointAndDataset)
 	}
 	signalToMetrics.Status.SynchronizationResults = syncResultsForStatus
-}
-
-func (r *SignalToMetricsReconciler) CreateReconcileRequestsForRetryableSyncErrors(
-	ctx context.Context,
-) ([]reconcile.Request, error) {
-	allResources := &dash0v1alpha1.Dash0SignalToMetricsList{}
-	if err := r.List(ctx, allResources); err != nil {
-		return nil, err
-	}
-	var requests []reconcile.Request
-	for i := range allResources.Items {
-		resource := &allResources.Items[i]
-		for _, syncResult := range resource.Status.SynchronizationResults {
-			if isRetryableSynchronizationError(syncResult.SynchronizationError, syncResult.HttpStatusCode) {
-				requests = append(requests, reconcile.Request{
-					NamespacedName: client.ObjectKey{Namespace: resource.Namespace, Name: resource.Name},
-				})
-				break
-			}
-		}
-	}
-	return requests, nil
 }

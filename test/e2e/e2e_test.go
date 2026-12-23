@@ -6266,11 +6266,11 @@ spec:
 			})
 		})
 
-		Context("iac periodic retry", Ordered, Label(e2eShard3Label), func() {
+		Context("iac synchronization retry", Ordered, Label(e2eShard3Label), func() {
 			BeforeAll(func() {
 				installDash0ApiMock()
 
-				By("deploying the Dash0 operator with a short iac periodic retry interval")
+				By("deploying the Dash0 operator with a short maximum iac retry delay")
 				deployOperatorWithDefaultAutoOperationConfiguration(
 					operatorNamespace,
 					operatorHelmChart,
@@ -6305,9 +6305,9 @@ spec:
 			// Note on the magic numbers below: the operator's API client transport retries a failed request up to
 			// WithTransportMaxRetries(2) times, i.e. one synchronization attempt issues up to 3 HTTP requests before it
 			// is considered failed. By failing exactly apiMockFailTimesForOneSyncAttempt (= 3) requests we make the first
-			// synchronization attempt fail entirely; the next request (the first request of the periodic retry attempt)
+			// synchronization attempt fail entirely; the next request (the first request of the retry attempt)
 			// then succeeds. A failing item therefore receives 3 (failed) + at least 1 (successful retry) = at least 4
-			// PUT requests. Without the periodic retry it would receive only 3.
+			// PUT requests. Without the retry it would receive only 3.
 
 			It("retries a Prometheus rule synchronization after a transient server error (HTTP 503)", func() {
 				By("configuring the API mock to fail one alerting rule with HTTP 503 for the first sync attempt")
@@ -6328,7 +6328,7 @@ spec:
 				By("verifying the operator performs a second synchronization attempt and the rule is synchronized")
 				Eventually(func(g Gomega) {
 					// A second full sync attempt re-issues the GET against the check-rules list endpoint; transport-level
-					// retries do not, so >= 2 list GETs proves a periodic retry happened.
+					// retries do not, so >= 2 list GETs proves a retry happened.
 					g.Expect(countCapturedApiRequests(g, "GET", checkRuleListGetRegex)).To(
 						BeNumerically(">=", 2),
 						"expected at least two synchronization attempts (GET check-rules list)",
@@ -6336,7 +6336,7 @@ spec:
 					// The previously failing rule must have been PUT again after the first attempt failed.
 					g.Expect(countCapturedApiRequests(g, "PUT", crashRulePutRegex)).To(
 						BeNumerically(">=", apiMockFailTimesForOneSyncAttempt+1),
-						"expected the failing rule to be re-synchronized by the periodic retry",
+						"expected the failing rule to be re-synchronized by the retry",
 					)
 				}, 90*time.Second, 2*time.Second).Should(Succeed())
 			})
@@ -6361,7 +6361,7 @@ spec:
 				Eventually(func(g Gomega) {
 					g.Expect(countCapturedApiRequests(g, "PUT", dashboardPutRegex)).To(
 						BeNumerically(">=", apiMockFailTimesForOneSyncAttempt+1),
-						"expected the dashboard to be re-synchronized by the periodic retry",
+						"expected the dashboard to be re-synchronized by the retry",
 					)
 				}, 90*time.Second, 2*time.Second).Should(Succeed())
 			})
@@ -6384,7 +6384,7 @@ spec:
 				Eventually(func(g Gomega) {
 					g.Expect(countCapturedApiRequests(g, "PUT", spamFilterPutRegex)).To(
 						BeNumerically(">=", apiMockFailTimesForOneSyncAttempt+1),
-						"expected the spam filter to be re-synchronized by the periodic retry",
+						"expected the spam filter to be re-synchronized by the retry",
 					)
 				}, 90*time.Second, 2*time.Second).Should(Succeed())
 			})
@@ -6408,7 +6408,7 @@ spec:
 				Eventually(func(g Gomega) {
 					g.Expect(countCapturedApiRequests(g, "PUT", timeSeriesAggregationPutRegex)).To(
 						BeNumerically(">=", apiMockFailTimesForOneSyncAttempt+1),
-						"expected the time series aggregation to be re-synchronized by the periodic retry",
+						"expected the time series aggregation to be re-synchronized by the retry",
 					)
 				}, 90*time.Second, 2*time.Second).Should(Succeed())
 			})
@@ -6432,7 +6432,7 @@ spec:
 				Eventually(func(g Gomega) {
 					g.Expect(countCapturedApiRequests(g, "PUT", generativeAiEvaluationPutRegex)).To(
 						BeNumerically(">=", apiMockFailTimesForOneSyncAttempt+1),
-						"expected the generative AI evaluation to be re-synchronized by the periodic retry",
+						"expected the generative AI evaluation to be re-synchronized by the retry",
 					)
 				}, 90*time.Second, 2*time.Second).Should(Succeed())
 			})

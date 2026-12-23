@@ -30,6 +30,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/metadata"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -326,9 +327,6 @@ var (
 	// webhookCertificates is only set if the webhook certificates are managed by the operator (self-signed mode of the
 	// Helm chart). It is nil if they are provided via a mounted Secret, for example by cert-manager.
 	webhookCertificates *webhookcerts.Manager
-
-	persesDashboardSynchronizationQueue *controller.ThirdPartyResourceSyncQueue
-	prometheusRuleSynchronizationQueue  *controller.ThirdPartyResourceSyncQueue
 )
 
 var (
@@ -1418,238 +1416,152 @@ func readOptionalDurationFromEnvironmentVariable(envVarName string, defaultValue
 	return parsed
 }
 
-// setupSpamFilterReconciler constructs and wires the spam-filter reconciler with the manager and the
-// leader-election-aware runnable. Extracting this into its own helper (matched by setupTeamReconciler) keeps
-// startDash0Controllers under the golangci-lint cyclomatic-complexity threshold without conflating unrelated
-// reconcilers under one grouping helper.
-func setupSpamFilterReconciler(
-	mgr manager.Manager,
+// newApiSyncControllers creates the controllers for all resource types that the operator synchronizes to the Dash0 API.
+// Every type is listed here exactly once; setupApiSyncControllers and the API client, namespaced API client and
+// self-monitoring lists in startDash0Controllers take their entries from the returned slice. The Perses dashboard
+// controller is created by the caller, which also needs it to react to changes of the webhook CA bundle.
+func newApiSyncControllers(
 	k8sClient client.Client,
+	apiReader client.Reader,
 	clusterUid types.UID,
 	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
+	viewEventRecorder events.EventRecorder,
 	apiClientPool *controller.ApiClientPool,
-) (*controller.SpamFilterReconciler, error) {
-	spamFilterReconciler := controller.NewSpamFilterReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := spamFilterReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the spam filter reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(spamFilterReconciler)
-	return spamFilterReconciler, nil
-}
-
-// setupTeamReconciler constructs and wires the team reconciler with the manager and the leader-election-aware
-// runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
-func setupTeamReconciler(
-	mgr manager.Manager,
-	k8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-) (*controller.TeamReconciler, error) {
-	teamReconciler := controller.NewTeamReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := teamReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the team reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(teamReconciler)
-	return teamReconciler, nil
-}
-
-// setupDatasetReconciler constructs and wires the dataset reconciler with the manager and the leader-election-aware
-// runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
-func setupDatasetReconciler(
-	mgr manager.Manager,
-	k8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-) (*controller.DatasetReconciler, error) {
-	datasetReconciler := controller.NewDatasetReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := datasetReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the dataset reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(datasetReconciler)
-	return datasetReconciler, nil
-}
-
-// setupGenerativeAiEvaluationReconciler constructs and wires the generative AI evaluation reconciler with the manager
-// and the leader-election-aware runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
-func setupGenerativeAiEvaluationReconciler(
-	mgr manager.Manager,
-	k8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-) (*controller.GenerativeAiEvaluationReconciler, error) {
-	generativeAiEvaluationReconciler := controller.NewGenerativeAiEvaluationReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := generativeAiEvaluationReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the generative AI evaluation reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(generativeAiEvaluationReconciler)
-	return generativeAiEvaluationReconciler, nil
-}
-
-// setupTimeSeriesAggregationReconciler constructs and wires the time-series-aggregation reconciler with the manager and
-// the leader-election-aware runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
-func setupTimeSeriesAggregationReconciler(
-	mgr manager.Manager,
-	k8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-) (*controller.TimeSeriesAggregationReconciler, error) {
-	timeSeriesAggregationReconciler := controller.NewTimeSeriesAggregationReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := timeSeriesAggregationReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the time series aggregation reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(timeSeriesAggregationReconciler)
-	return timeSeriesAggregationReconciler, nil
-}
-
-// allOwnedIacResourceSynchronizationControllers gathers the reconcilers of the operator-owned resource types into a
-// slice of OwnedIacResourceSynchronizationController for the periodic synchronization retry runnable. The sampling rule
-// reconciler is optional (it is only created when the corresponding feature is enabled), so it is only included when
-// non-nil.
-func allOwnedIacResourceSynchronizationControllers(
-	notificationChannelReconciler *controller.NotificationChannelReconciler,
-	signalToMetricsReconciler *controller.SignalToMetricsReconciler,
-	sloReconciler *controller.SLOReconciler,
-	spamFilterReconciler *controller.SpamFilterReconciler,
-	syntheticCheckReconciler *controller.SyntheticCheckReconciler,
-	teamReconciler *controller.TeamReconciler,
-	datasetReconciler *controller.DatasetReconciler,
-	timeSeriesAggregationReconciler *controller.TimeSeriesAggregationReconciler,
-	generativeAiEvaluationReconciler *controller.GenerativeAiEvaluationReconciler,
-	viewReconciler *controller.ViewReconciler,
-	telemetryTransformationRuleReconciler *controller.TelemetryTransformationRuleReconciler,
-	samplingRuleReconciler *controller.SamplingRuleReconciler,
-) []controller.OwnedIacResourceSynchronizationController {
-	controllers := []controller.OwnedIacResourceSynchronizationController{
-		generativeAiEvaluationReconciler,
-		notificationChannelReconciler,
-		signalToMetricsReconciler,
-		sloReconciler,
-		spamFilterReconciler,
-		syntheticCheckReconciler,
-		teamReconciler,
-		datasetReconciler,
-		timeSeriesAggregationReconciler,
-		viewReconciler,
-		telemetryTransformationRuleReconciler,
-	}
-	if samplingRuleReconciler != nil {
-		controllers = append(controllers, samplingRuleReconciler)
-	}
-	return controllers
-}
-
-// setupSyntheticCheckReconciler constructs and wires the synthetic check reconciler with the manager and the
-// leader-election-aware runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
-func setupSyntheticCheckReconciler(
-	mgr manager.Manager,
-	k8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-) (*controller.SyntheticCheckReconciler, error) {
-	syntheticCheckReconciler := controller.NewSyntheticCheckReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := syntheticCheckReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the synthetic check reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(syntheticCheckReconciler)
-	return syntheticCheckReconciler, nil
-}
-
-// setupSLOReconciler constructs and wires the SLO reconciler with the manager and the leader-election-aware runnable.
-// Companion to setupSpamFilterReconciler; see its godoc for the rationale. It also takes the uncached startup client,
-// see SLOReconciler.SetupWithManager.
-func setupSLOReconciler(
-	ctx context.Context,
-	mgr manager.Manager,
-	k8sClient client.Client,
-	startupK8sClient client.Client,
-	clusterUid types.UID,
-	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
-	apiClientPool *controller.ApiClientPool,
-	logger logd.Logger,
-) (*controller.SLOReconciler, error) {
-	sloReconciler := controller.NewSLOReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := sloReconciler.SetupWithManager(ctx, mgr, startupK8sClient, logger); err != nil {
-		return nil, fmt.Errorf("unable to set up the SLO reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(sloReconciler)
-	return sloReconciler, nil
-}
-
-// setupSynchronizationRetryRunnable adds the periodic synchronization retry runnable to the manager, unless it has been
-// disabled via operator.iac.periodicRetry.enabled=false in the Helm values.
-func setupSynchronizationRetryRunnable(
-	mgr ctrl.Manager,
-	k8sClient client.Client,
+	datasetApiClientPool *controller.ApiClientPool,
+	signalControlEnabled bool,
 	persesDashboardCrdReconciler *controller.PersesDashboardCrdReconciler,
-	prometheusRuleCrdReconciler *controller.PrometheusRuleCrdReconciler,
-	ownedIacResourceSynchronizationControllers []controller.OwnedIacResourceSynchronizationController,
-) error {
-	if !envVars.iacPeriodicRetryEnabled {
-		setupLog.Info("The periodic synchronization retry job is disabled (operator.iac.periodicRetry.enabled=false).")
-		return nil
-	}
-	setupLog.Info(
-		fmt.Sprintf(
-			"The periodic synchronization retry job is enabled and will run every %s.",
-			envVars.iacPeriodicRetryInterval,
+) []controller.ApiSyncController {
+	apiSyncControllers := []controller.ApiSyncController{
+		controller.NewSyntheticCheckReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
 		),
-	)
-	if err := mgr.Add(controller.NewSynchronizationRetryRunnable(
-		k8sClient,
+		controller.NewSLOReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewNotificationChannelReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewSpamFilterReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewTeamReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewDatasetReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			datasetApiClientPool,
+		),
+		controller.NewTimeSeriesAggregationReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewGenerativeAiEvaluationReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewSignalToMetricsReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewViewReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			viewEventRecorder,
+			apiClientPool,
+		),
 		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-		ownedIacResourceSynchronizationControllers,
-		envVars.iacPeriodicRetryInterval,
-		setupLog,
-	)); err != nil {
-		return fmt.Errorf("unable to add the synchronization retry runnable to the manager: %w", err)
+		controller.NewPrometheusRuleCrdReconciler(
+			k8sClient,
+			apiReader,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+		controller.NewTelemetryTransformationRuleReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		),
+	}
+	if signalControlEnabled {
+		apiSyncControllers = append(apiSyncControllers, controller.NewSamplingRuleReconciler(
+			k8sClient,
+			apiReader,
+			clusterUid,
+			leaderElectionAwareRunnable,
+			apiClientPool,
+		))
+	}
+	return apiSyncControllers
+}
+
+// setupApiSyncControllers registers every controller that synchronizes Kubernetes resources to the Dash0 API with the
+// manager and the leader election aware runnable. Together with the loops that add the same controllers to the API
+// clients, the namespaced API clients and the self-monitoring clients, this is the only place where they are wired.
+func setupApiSyncControllers(
+	ctx context.Context,
+	mgr ctrl.Manager,
+	apiSyncControllers []controller.ApiSyncController,
+	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
+	startupK8sClient client.Client,
+) error {
+	setup := controller.ApiSyncControllerSetup{
+		StartupK8sClient: startupK8sClient,
+		Retries: controller.SynchronizationRetrySettings{
+			Enabled:  envVars.iacPeriodicRetryEnabled,
+			MaxDelay: envVars.iacPeriodicRetryInterval,
+		},
+		Logger: setupLog,
+	}
+	if setup.Retries.Enabled {
+		setupLog.Info(fmt.Sprintf(
+			"Synchronizations to the Dash0 API that fail with a retryable error are retried with a growing delay of "+
+				"at most %s.",
+			setup.Retries.MaxDelay,
+		))
+	} else {
+		setupLog.Info("Retrying failed synchronizations to the Dash0 API is disabled (operator.iac.periodicRetry.enabled=false).")
+	}
+	for _, apiSyncController := range apiSyncControllers {
+		if err := apiSyncController.SetupApiSyncController(ctx, mgr, setup); err != nil {
+			return fmt.Errorf("unable to set up the %s reconciler: %w", apiSyncController.Kind(), err)
+		}
+		leaderElectionAwareRunnable.AddLeaderElectionClient(apiSyncController)
 	}
 	return nil
 }
@@ -1985,15 +1897,6 @@ func startOperatorManager(
 		return err
 	}
 
-	defer func() {
-		if persesDashboardSynchronizationQueue != nil {
-			controller.StopProcessingThirdPartySynchronizationQueue(persesDashboardSynchronizationQueue, setupLog)
-		}
-		if prometheusRuleSynchronizationQueue != nil {
-			controller.StopProcessingThirdPartySynchronizationQueue(prometheusRuleSynchronizationQueue, setupLog)
-		}
-	}()
-
 	if err = mgr.Add(leaderElectionAwareRunnable); err != nil {
 		return fmt.Errorf("unable to add the leader election aware runnable: %w", err)
 	}
@@ -2011,18 +1914,6 @@ func startOperatorManager(
 	}
 
 	return nil
-}
-
-// appendSamplingRuleNamespacedApiClient appends the sampling rule reconciler to the given list of namespaced API
-// clients if it is present (it is only instantiated when the Signal Control feature is enabled).
-func appendSamplingRuleNamespacedApiClient(
-	clients []controller.NamespacedApiClient,
-	samplingRuleReconciler *controller.SamplingRuleReconciler,
-) []controller.NamespacedApiClient {
-	if samplingRuleReconciler != nil {
-		return append(clients, samplingRuleReconciler)
-	}
-	return clients
 }
 
 // startDash0Controllers wires every reconciler the operator manager owns. It has grown one branch beyond the
@@ -2353,155 +2244,6 @@ func startDash0Controllers(
 		setupLog.Info("The Signal Control reconciler has been started.")
 	} // closes else (Signal Control enabled)
 
-	syntheticCheckReconciler, err := setupSyntheticCheckReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	sloReconciler, err := setupSLOReconciler(
-		ctx,
-		mgr,
-		k8sClient,
-		startupTasksK8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-		setupLog,
-	)
-	if err != nil {
-		return err
-	}
-
-	viewReconciler := controller.NewViewReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		mgr.GetEventRecorder("dash0-view-controller"),
-		apiClientPool,
-	)
-	if err := viewReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the view reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(viewReconciler)
-
-	notificationChannelReconciler := controller.NewNotificationChannelReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := notificationChannelReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the notification channel reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(notificationChannelReconciler)
-
-	spamFilterReconciler, err := setupSpamFilterReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	teamReconciler, err := setupTeamReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	datasetReconciler, err := setupDatasetReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		datasetApiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	timeSeriesAggregationReconciler, err := setupTimeSeriesAggregationReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	generativeAiEvaluationReconciler, err := setupGenerativeAiEvaluationReconciler(
-		mgr,
-		k8sClient,
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err != nil {
-		return err
-	}
-
-	var samplingRuleReconciler *controller.SamplingRuleReconciler
-	if cliArgs.featureSignalControlEnabled {
-		samplingRuleReconciler = controller.NewSamplingRuleReconciler(
-			k8sClient,
-			mgr.GetAPIReader(),
-			clusterUid,
-			leaderElectionAwareRunnable,
-			apiClientPool,
-		)
-		if err := samplingRuleReconciler.SetupWithManager(mgr); err != nil {
-			return fmt.Errorf("unable to set up the sampling rule reconciler: %w", err)
-		}
-		leaderElectionAwareRunnable.AddLeaderElectionClient(samplingRuleReconciler)
-	}
-
-	signalToMetricsReconciler := controller.NewSignalToMetricsReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := signalToMetricsReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the signal-to-metrics reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(signalToMetricsReconciler)
-
-	telemetryTransformationRuleReconciler := controller.NewTelemetryTransformationRuleReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		clusterUid,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := telemetryTransformationRuleReconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("unable to set up the telemetry transformation rule reconciler: %w", err)
-	}
-	leaderElectionAwareRunnable.AddLeaderElectionClient(telemetryTransformationRuleReconciler)
-
-	persesDashboardSynchronizationQueue =
-		controller.NewThirdPartyResourceSyncQueue("dash0-perses-dashboard-synchronization-queue")
-	prometheusRuleSynchronizationQueue =
-		controller.NewThirdPartyResourceSyncQueue("dash0-prometheus-rule-synchronization-queue")
-
 	persesConversionWebhookSettings := controller.PersesDashboardConversionWebhookSettings{
 		AutoPatchConversionWebhook: envVars.autoPatchPersesDashboardConversionWebhook,
 		OperatorNamespace:          envVars.operatorNamespace,
@@ -2514,13 +2256,29 @@ func startDash0Controllers(
 	persesDashboardCrdReconciler := controller.NewPersesDashboardCrdReconciler(
 		k8sClient,
 		mgr.GetAPIReader(),
-		persesDashboardSynchronizationQueue,
 		leaderElectionAwareRunnable,
 		apiClientPool,
 		persesConversionWebhookSettings,
 	)
-	if err := persesDashboardCrdReconciler.SetupWithManager(ctx, mgr, startupTasksK8sClient, setupLog); err != nil {
-		return fmt.Errorf("unable to set up the Perses dashboard reconciler: %w", err)
+	apiSyncControllers := newApiSyncControllers(
+		k8sClient,
+		mgr.GetAPIReader(),
+		clusterUid,
+		leaderElectionAwareRunnable,
+		mgr.GetEventRecorder("dash0-view-controller"),
+		apiClientPool,
+		datasetApiClientPool,
+		cliArgs.featureSignalControlEnabled,
+		persesDashboardCrdReconciler,
+	)
+	if err := setupApiSyncControllers(
+		ctx,
+		mgr,
+		apiSyncControllers,
+		leaderElectionAwareRunnable,
+		startupTasksK8sClient,
+	); err != nil {
+		return err
 	}
 	if webhookCertificates != nil {
 		webhookCertificates.Store().OnCaBundleChange(func([]byte) {
@@ -2528,68 +2286,13 @@ func startDash0Controllers(
 		})
 	}
 
-	prometheusRuleCrdReconciler := controller.NewPrometheusRuleCrdReconciler(
-		k8sClient,
-		mgr.GetAPIReader(),
-		prometheusRuleSynchronizationQueue,
-		leaderElectionAwareRunnable,
-		apiClientPool,
-	)
-	if err := prometheusRuleCrdReconciler.SetupWithManager(ctx, mgr, startupTasksK8sClient, setupLog); err != nil {
-		return fmt.Errorf("unable to set up the Prometheus rule reconciler: %w", err)
-	}
-
-	controller.StartProcessingThirdPartySynchronizationQueue(persesDashboardSynchronizationQueue, setupLog)
-	controller.StartProcessingThirdPartySynchronizationQueue(prometheusRuleSynchronizationQueue, setupLog)
-
-	// Periodically retry synchronizing iac resources (Prometheus rules, Perses dashboards, notification channels,
-	// sampling rules, etc.) for which the previous synchronization attempt failed due to a transient error (server error
-	// or rate limiting). This can be disabled or have its interval adjusted via operator.iac.periodicRetry in the Helm
-	// values.
-	if err = setupSynchronizationRetryRunnable(
-		mgr,
-		k8sClient,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-		allOwnedIacResourceSynchronizationControllers(
-			notificationChannelReconciler,
-			signalToMetricsReconciler,
-			sloReconciler,
-			spamFilterReconciler,
-			syntheticCheckReconciler,
-			teamReconciler,
-			datasetReconciler,
-			timeSeriesAggregationReconciler,
-			generativeAiEvaluationReconciler,
-			viewReconciler,
-			telemetryTransformationRuleReconciler,
-			samplingRuleReconciler,
-		),
-	); err != nil {
-		return err
-	}
-
 	setupLog.Info("Creating the self-monitoring OTel SDK starter.")
 	oTelSdkStarter = selfmonitoringapiaccess.NewOTelSdkStarter(delegatingZapCoreWrapper, common.NewDefaultExporterFactory())
 
 	setupLog.Info("Creating the operator configuration resource reconciler.")
-	apiClients := []controller.ApiClient{
-		syntheticCheckReconciler,
-		sloReconciler,
-		viewReconciler,
-		notificationChannelReconciler,
-		spamFilterReconciler,
-		teamReconciler,
-		datasetReconciler,
-		timeSeriesAggregationReconciler,
-		generativeAiEvaluationReconciler,
-		signalToMetricsReconciler,
-		telemetryTransformationRuleReconciler,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
-	}
-	if samplingRuleReconciler != nil {
-		apiClients = append(apiClients, samplingRuleReconciler)
+	apiClients := make([]controller.ApiClient, 0, len(apiSyncControllers))
+	for _, apiSyncController := range apiSyncControllers {
+		apiClients = append(apiClients, apiSyncController)
 	}
 	operatorConfigurationReconciler := controller.NewOperatorConfigurationReconciler(
 		k8sClient,
@@ -2617,24 +2320,10 @@ func startDash0Controllers(
 	setupLog.Info("The operator configuration resource reconciler has been started.")
 
 	setupLog.Info("Creating the monitoring resource reconciler.")
-	namespacedApiClients := appendSamplingRuleNamespacedApiClient(
-		[]controller.NamespacedApiClient{
-			syntheticCheckReconciler,
-			sloReconciler,
-			viewReconciler,
-			notificationChannelReconciler,
-			spamFilterReconciler,
-			teamReconciler,
-			datasetReconciler,
-			timeSeriesAggregationReconciler,
-			generativeAiEvaluationReconciler,
-			signalToMetricsReconciler,
-			telemetryTransformationRuleReconciler,
-			persesDashboardCrdReconciler,
-			prometheusRuleCrdReconciler,
-		},
-		samplingRuleReconciler,
-	)
+	namespacedApiClients := make([]controller.NamespacedApiClient, 0, len(apiSyncControllers))
+	for _, apiSyncController := range apiSyncControllers {
+		namespacedApiClients = append(namespacedApiClients, apiSyncController)
+	}
 	monitoringReconciler := controller.NewMonitoringReconciler(
 		k8sClient,
 		clientset,
@@ -2697,24 +2386,11 @@ func startDash0Controllers(
 	selfMonitoringClients := []selfmonitoringapiaccess.SelfMonitoringMetricsClient{
 		operatorConfigurationReconciler,
 		monitoringReconciler,
-		notificationChannelReconciler,
-		syntheticCheckReconciler,
-		teamReconciler,
-		datasetReconciler,
-		sloReconciler,
-		viewReconciler,
-		spamFilterReconciler,
-		timeSeriesAggregationReconciler,
-		generativeAiEvaluationReconciler,
-		signalToMetricsReconciler,
-		telemetryTransformationRuleReconciler,
-		persesDashboardCrdReconciler,
-		prometheusRuleCrdReconciler,
 		&controller.ApiSyncMetrics{},
 		autoNamespaceMonitoringReconciler,
 	}
-	if samplingRuleReconciler != nil {
-		selfMonitoringClients = append(selfMonitoringClients, samplingRuleReconciler)
+	for _, apiSyncController := range apiSyncControllers {
+		selfMonitoringClients = append(selfMonitoringClients, apiSyncController)
 	}
 	oTelSdkStarter.WaitForOTelConfig(selfMonitoringClients)
 

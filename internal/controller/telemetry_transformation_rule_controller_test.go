@@ -58,6 +58,7 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 			NewApiClientPool(dash0apiclient.NewTransport(dash0apiclient.WithTransportMaxRetries(0)), "test"))
 		r.defaultApiConfigs.Set([]ApiConfig{config})
 		request = reconcile.Request{NamespacedName: client.ObjectKeyFromObject(resource)}
+		startApiSyncTestController(ctx, r)
 	})
 	reconcileRule := func() *dash0v1alpha1.Dash0TelemetryTransformationRule {
 		GinkgoHelper()
@@ -109,11 +110,12 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 
 	It("recovers a lost create response without creating a second rule", func() {
 		backend.loseNextResponse = true
-		actual := reconcileRule()
-		Expect(actual.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
-		requests, err := r.CreateReconcileRequestsForRetryableSyncErrors(ctx)
+		result, err := r.Reconcile(ctx, request)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(requests).To(ConsistOf(request))
+		Expect(result.RequeueAfter).To(BeNumerically(">", 0))
+		actual := &dash0v1alpha1.Dash0TelemetryTransformationRule{}
+		Expect(kube.Get(ctx, request.NamespacedName, actual)).To(Succeed())
+		Expect(actual.Status.SynchronizationStatus).To(Equal(dash0common.Dash0ApiResourceSynchronizationStatusFailed))
 		actual = reconcileRule()
 		Expect(actual.Status.SynchronizationResults[0].Dash0Id).To(Equal("ttr-1"))
 		backend.mu.Lock()
@@ -220,20 +222,21 @@ var _ = Describe("The telemetry transformation rule controller", func() {
 		Expect(kube.Get(ctx, request.NamespacedName, actual)).To(MatchError(ContainSubstring("not found")))
 	})
 
-	DescribeTable("records API error details and selects only transient failures for periodic retries",
+	DescribeTable("records API error details and retries only transient failures",
 		func(status int, retry bool) {
 			backend.fail[http.MethodPut] = status
-			actual := reconcileRule()
+			reconcileResult, err := r.Reconcile(ctx, request)
+			Expect(err).ToNot(HaveOccurred())
+			actual := &dash0v1alpha1.Dash0TelemetryTransformationRule{}
+			Expect(kube.Get(ctx, request.NamespacedName, actual)).To(Succeed())
 			result := actual.Status.SynchronizationResults[0]
 			Expect(result.HttpStatusCode).To(Equal(status))
 			Expect(result.SynchronizationError).To(ContainSubstring("trace-transformation"))
 			Expect(result.SynchronizationError).To(ContainSubstring("invalid_rule"))
-			requests, err := r.CreateReconcileRequestsForRetryableSyncErrors(ctx)
-			Expect(err).ToNot(HaveOccurred())
 			if retry {
-				Expect(requests).To(ConsistOf(request))
+				Expect(reconcileResult.RequeueAfter).To(BeNumerically(">", 0))
 			} else {
-				Expect(requests).To(BeEmpty())
+				Expect(reconcileResult.RequeueAfter).To(BeZero())
 			}
 		},
 		Entry("validation", http.StatusBadRequest, false),

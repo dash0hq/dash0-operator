@@ -177,7 +177,7 @@ spec:
 				synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(resourceToRequestsResult)
 				Expect(synchronizationError).To(ContainSubstring("unable to convert the generative AI evaluation"))
 				Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-				Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+				Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 			},
 		)
 

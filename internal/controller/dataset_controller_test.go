@@ -51,7 +51,7 @@ var _ = Describe(
 		ctx := context.Background()
 		logger := logd.FromContext(ctx)
 
-		reconcileDataset := func() {
+		reconcileDatasetExpecting := func(expectedResult reconcile.Result) {
 			GinkgoHelper()
 			result, err := datasetReconciler.Reconcile(
 				ctx, reconcile.Request{
@@ -59,7 +59,12 @@ var _ = Describe(
 				},
 			)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(result).To(Equal(reconcile.Result{}))
+			Expect(result).To(Equal(expectedResult))
+		}
+
+		reconcileDataset := func() {
+			GinkgoHelper()
+			reconcileDatasetExpecting(reconcile.Result{})
 		}
 
 		deleteDatasetDeleteEndpoint := func() *gock.Request {
@@ -232,7 +237,7 @@ var _ = Describe(
 				gock.New(ApiEndpointTest).Get(datasetSlugPath).Times(3).Reply(500)
 
 				Expect(k8sClient.Create(ctx, createDatasetResource())).To(Succeed())
-				reconcileDataset()
+				reconcileDatasetExpecting(reconcile.Result{RequeueAfter: synchronizationRetryBaseDelay})
 
 				verifyDatasetSynchronizationStatus(
 					ctx,

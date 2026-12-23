@@ -106,6 +106,7 @@ var _ = Describe(
 							sloLeaderElectionAware,
 							testApiClientPool(),
 						)
+						startApiSyncTestController(ctx, sloReconciler)
 						sloReconciler.defaultApiConfigs.Set(
 							[]ApiConfig{
 								{
@@ -539,7 +540,7 @@ var _ = Describe(
 							},
 						)
 						Expect(err).NotTo(HaveOccurred())
-						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(result).To(Equal(reconcile.Result{RequeueAfter: synchronizationRetryBaseDelay}))
 
 						verifySLOSynchronizationStatus(
 							ctx,
@@ -830,7 +831,7 @@ spec:
 						synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(resourceToRequestsResult)
 						Expect(synchronizationError).To(ContainSubstring("unable to convert the SLO"))
 						Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-						Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+						Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 					},
 				)
 			},
@@ -914,11 +915,13 @@ spec:
 							testApiClientPool(),
 						)
 						lookupError := fmt.Errorf("the cache is not started, can not read objects")
-						err := reconciler.SetupWithManager(
+						err := reconciler.SetupApiSyncController(
 							ctx,
 							mgr,
-							erroringCrdClient{Client: k8sClient, err: lookupError},
-							logger,
+							ApiSyncControllerSetup{
+								StartupK8sClient: erroringCrdClient{Client: k8sClient, err: lookupError},
+								Logger:           logger,
+							},
 						)
 						Expect(err).To(MatchError(ContainSubstring("the cache is not started")))
 						Expect(reconciler.conflictingCrdDetected.Load()).To(BeFalse())
@@ -936,7 +939,11 @@ spec:
 							sloLeaderElectionAware,
 							testApiClientPool(),
 						)
-						Expect(reconciler.SetupWithManager(ctx, mgr, k8sClient, logger)).To(Succeed())
+						Expect(reconciler.SetupApiSyncController(
+							ctx,
+							mgr,
+							ApiSyncControllerSetup{StartupK8sClient: k8sClient, Logger: logger},
+						)).To(Succeed())
 						Expect(reconciler.conflictingCrdDetected.Load()).To(BeTrue())
 					},
 				)

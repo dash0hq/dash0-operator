@@ -44,7 +44,6 @@ import (
 type PrometheusRuleCrdReconciler struct {
 	client.Client
 	apiReader                client.Reader
-	queue                    *ThirdPartyResourceSyncQueue
 	leaderElectionAware      util.LeaderElectionAware
 	mgr                      ctrl.Manager
 	apiClientPool            *ApiClientPool
@@ -55,9 +54,9 @@ type PrometheusRuleCrdReconciler struct {
 
 type PrometheusRuleReconciler struct {
 	client.Client
+	thirdPartyApiSync
 	apiReader                  client.Reader
 	pseudoClusterUid           types.UID
-	queue                      *ThirdPartyResourceSyncQueue
 	apiClientPool              *ApiClientPool
 	defaultApiConfigs          selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
 	namespacedApiConfigs       selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
@@ -104,14 +103,12 @@ var (
 func NewPrometheusRuleCrdReconciler(
 	k8sClient client.Client,
 	apiReader client.Reader,
-	queue *ThirdPartyResourceSyncQueue,
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *PrometheusRuleCrdReconciler {
 	return &PrometheusRuleCrdReconciler{
 		Client:              k8sClient,
 		apiReader:           apiReader,
-		queue:               queue,
 		leaderElectionAware: leaderElectionAware,
 		apiClientPool:       apiClientPool,
 	}
@@ -176,12 +173,12 @@ func (r *PrometheusRuleCrdReconciler) CreateThirdPartyResourceReconciler(pseudoC
 	r.prometheusRuleReconciler = &PrometheusRuleReconciler{
 		Client:               r.Client,
 		apiReader:            r.apiReader,
-		queue:                r.queue,
 		pseudoClusterUid:     pseudoClusterUid,
 		apiClientPool:        r.apiClientPool,
 		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
 		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
 	}
+	r.prometheusRuleReconciler.initThirdPartyApiSync(r.prometheusRuleReconciler)
 }
 
 func (r *PrometheusRuleCrdReconciler) ThirdPartyResourceReconciler() ThirdPartyResourceReconciler {
@@ -201,6 +198,29 @@ func (r *PrometheusRuleCrdReconciler) SetupWithManager(
 		r,
 		logger,
 	)
+}
+
+// SetupApiSyncController registers the controller that watches the PrometheusRule CRD and the controller that
+// synchronizes PrometheusRule resources with the manager.
+func (r *PrometheusRuleCrdReconciler) SetupApiSyncController(
+	ctx context.Context,
+	mgr ctrl.Manager,
+	setup ApiSyncControllerSetup,
+) error {
+	if err := r.SetupWithManager(ctx, mgr, setup.StartupK8sClient, setup.Logger); err != nil {
+		return err
+	}
+	return r.prometheusRuleReconciler.setupThirdPartyApiSyncController(
+		mgr,
+		"dash0_prometheus_rule_synchronization",
+		r.skipNameValidation,
+		setup.Retries,
+	)
+}
+
+// NotifyOperatorManagerJustBecameLeader is a no-op: the watch for PrometheusRule resources is started once the API
+// configs are set, which only happens on the leader.
+func (r *PrometheusRuleCrdReconciler) NotifyOperatorManagerJustBecameLeader(context.Context, logd.Logger) {
 }
 
 func (r *PrometheusRuleCrdReconciler) Create(
@@ -412,10 +432,6 @@ func (r *PrometheusRuleReconciler) K8sClient() client.Client {
 	return r.Client
 }
 
-func (r *PrometheusRuleReconciler) Queue() *ThirdPartyResourceSyncQueue {
-	return r.queue
-}
-
 func (r *PrometheusRuleReconciler) ApiReader() client.Reader {
 	return r.apiReader
 }
@@ -449,7 +465,7 @@ func (r *PrometheusRuleReconciler) Create(
 		e.Object.GetName(),
 	)
 
-	upsertViaApi(r, e.Object)
+	r.enqueue(e.Object, upsertAction, nil, 0)
 }
 
 func (r *PrometheusRuleReconciler) Update(
@@ -483,7 +499,7 @@ func (r *PrometheusRuleReconciler) Update(
 		e.ObjectNew.GetName(),
 	)
 
-	upsertViaApi(r, e.ObjectNew)
+	r.enqueue(e.ObjectNew, upsertAction, nil, 0)
 }
 
 func (r *PrometheusRuleReconciler) Delete(
@@ -504,7 +520,7 @@ func (r *PrometheusRuleReconciler) Delete(
 		e.Object.GetName(),
 	)
 
-	deleteViaApi(r, e.Object)
+	r.enqueue(e.Object, deleteAction, nil, 0)
 }
 
 func (r *PrometheusRuleReconciler) Generic(
@@ -519,6 +535,7 @@ func (r *PrometheusRuleReconciler) resyncViaApi(
 	ctx context.Context,
 	ruleResource *unstructured.Unstructured,
 	originsInNamespace *existingOriginsInNamespace,
+	delay time.Duration,
 ) {
 	if prometheusRuleReconcileRequestMetric != nil {
 		prometheusRuleReconcileRequestMetric.Add(ctx, 1)
@@ -533,17 +550,7 @@ func (r *PrometheusRuleReconciler) resyncViaApi(
 		ruleResource.GetName(),
 	)
 
-	upsertViaApiWithOriginsInNamespace(r, ruleResource, originsInNamespace)
-}
-
-func (r *PrometheusRuleReconciler) Reconcile(
-	context.Context,
-	reconcile.Request,
-) (reconcile.Result, error) {
-	// Reconcile should not be called on the PrometheusRuleReconciler, as we are using the TypedEventHandler interface
-	// directly when setting up the watch. We still need to implement the method, as the controller builder's Complete
-	// method requires implementing the Reconciler interface.
-	return reconcile.Result{}, nil
+	r.enqueue(ruleResource, upsertAction, originsInNamespace, delay)
 }
 
 func (r *PrometheusRuleReconciler) MapsToMultipleApiObjects() bool {
@@ -1481,11 +1488,10 @@ func (r *PrometheusRuleReconciler) synchronizeNamespacedResources(
 		}
 
 		originsInNamespace := newExistingOriginsInNamespace(namespace)
+		var delay time.Duration
 		for i := range allRulesResourcesInNamespace.Items {
-			r.resyncViaApi(ctx, &allRulesResourcesInNamespace.Items[i], originsInNamespace)
-
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
+			r.resyncViaApi(ctx, &allRulesResourcesInNamespace.Items[i], originsInNamespace, delay)
+			delay += apiSyncTriggerStagger
 		}
 		logger.Info(fmt.Sprintf("Triggering synchronization of check rules in namespace %s has finished.", namespace))
 	}()

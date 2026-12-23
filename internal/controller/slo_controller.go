@@ -11,16 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"slices"
-	"sync"
 	"sync/atomic"
-	"time"
 
 	dash0apiclient "github.com/dash0hq/dash0-api-client-go"
-	otelmetric "go.opentelemetry.io/otel/metric"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -32,8 +27,6 @@ import (
 
 	openslov1 "github.com/dash0hq/dash0-operator/api/openslo/v1"
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
-	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
@@ -50,25 +43,14 @@ const (
 
 type SLOReconciler struct {
 	client.Client
-	apiReader             client.Reader
-	pseudoClusterUid      types.UID
-	leaderElectionAware   util.LeaderElectionAware
-	apiClientPool         *ApiClientPool
-	defaultApiConfigs     selfmonitoringapiaccess.SynchronizedSlice[ApiConfig]
-	namespacedApiConfigs  selfmonitoringapiaccess.SynchronizedMapSlice[ApiConfig]
-	initialSyncMutex      sync.Mutex
-	initialSyncInProgress atomic.Bool
-	initialSyncHasHappend atomic.Bool
-	namespacedSyncMutex   selfmonitoringapiaccess.NamespaceMutex
+	apiSyncController[*openslov1.SLO]
+	pseudoClusterUid types.UID
+	apiClientPool    *ApiClientPool
 
 	// conflictingCrdDetected reports that the slos.openslo.com CRD in the cluster is not the one the Dash0 operator
 	// ships. While set, the reconciler synchronizes nothing, so it cannot clobber a CRD Dash0 does not own.
 	conflictingCrdDetected atomic.Bool
 }
-
-var (
-	sloReconcileRequestMetric otelmetric.Int64Counter
-)
 
 func NewSLOReconciler(
 	k8sClient client.Client,
@@ -77,29 +59,37 @@ func NewSLOReconciler(
 	leaderElectionAware util.LeaderElectionAware,
 	apiClientPool *ApiClientPool,
 ) *SLOReconciler {
-	return &SLOReconciler{
-		Client:               k8sClient,
-		apiReader:            apiReader,
-		pseudoClusterUid:     pseudoClusterUid,
-		leaderElectionAware:  leaderElectionAware,
-		apiClientPool:        apiClientPool,
-		defaultApiConfigs:    *selfmonitoringapiaccess.NewSynchronizedSlice[ApiConfig](),
-		namespacedApiConfigs: *selfmonitoringapiaccess.NewSynchronizedMapSlice[ApiConfig](),
-		namespacedSyncMutex:  *selfmonitoringapiaccess.NewNamespaceMutex(),
+	r := &SLOReconciler{
+		Client:           k8sClient,
+		pseudoClusterUid: pseudoClusterUid,
+		apiClientPool:    apiClientPool,
 	}
+	r.initApiSyncController(
+		r,
+		k8sClient,
+		apiReader,
+		leaderElectionAware,
+		apiSyncControllerConfig[*openslov1.SLO]{
+			newObject:                func() *openslov1.SLO { return &openslov1.SLO{} },
+			newList:                  func() client.ObjectList { return &openslov1.SLOList{} },
+			synchronizationSuspended: r.conflictingCrdDetected.Load,
+		},
+	)
+	return r
 }
 
-// SetupWithManager registers the SLO reconciler with the manager. startupK8sClient has to be uncached: conflict
-// detection runs before the manager starts, where a cache-backed read fails with "the cache is not started".
-func (r *SLOReconciler) SetupWithManager(
+// SetupApiSyncController registers the SLO reconciler with the manager. setup.StartupK8sClient has to be uncached:
+// conflict detection runs before the manager starts, where a cache-backed read fails with "the cache is not started".
+func (r *SLOReconciler) SetupApiSyncController(
 	ctx context.Context,
 	mgr manager.Manager,
-	startupK8sClient client.Client,
-	logger logd.Logger,
+	setup ApiSyncControllerSetup,
 ) error {
+	logger := setup.Logger
+	r.retries.configure(setup.Retries)
 	// TODO(phase3): confirm the conflict policy with Michele. Provisionally: the Helm chart ships the CRD
 	// unconditionally, and a conflict only logs and stops synchronizing, instead of surfacing as a status condition.
-	conflict, err := r.detectConflictingCrd(ctx, startupK8sClient)
+	conflict, err := r.detectConflictingCrd(ctx, setup.StartupK8sClient)
 	if err != nil {
 		return fmt.Errorf(
 			"unable to look up the %s custom resource definition for conflict detection: %w",
@@ -111,11 +101,9 @@ func (r *SLOReconciler) SetupWithManager(
 
 	// Watch unconditionally and let the conflict guards decide per event, so the CRD watch below can change the
 	// verdict without a restart.
-	if err := ctrl.NewControllerManagedBy(mgr).
-		For(&openslov1.SLO{}).
-		// ignore changes in the status subresource, but react on changes to spec, label and annotations
-		WithEventFilter(sloPredicate{}).
-		Complete(r); err != nil {
+	// The event filter ignores changes in the status subresource, but reacts on changes to spec, labels and
+	// annotations.
+	if err := r.setupController(mgr, sloPredicate{}); err != nil {
 		return err
 	}
 
@@ -135,8 +123,7 @@ func (r *SLOReconciler) SetupWithManager(
 					// The initial synchronization is skipped while a conflict is active and nothing else triggers it
 					// afterwards, so the SLO resources that existed during the conflict would stay unsynchronized
 					// until they change. Run it again from scratch.
-					r.initialSyncHasHappend.Store(false)
-					r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
+					r.restartInitialSynchronization(ctx, logger)
 				}
 				return reconcile.Result{}, nil
 			},
@@ -222,22 +209,6 @@ func crdIsManagedByDash0Operator(crd *apiextensionsv1.CustomResourceDefinition) 
 	return crd.Labels[sloCrdManagedByOperatorLabelKey] == sloCrdManagedByOperatorLabelValue
 }
 
-func (r *SLOReconciler) InitializeSelfMonitoringMetrics(
-	meter otelmetric.Meter,
-	metricNamePrefix string,
-	logger logd.Logger,
-) {
-	reconcileRequestMetricName := fmt.Sprintf("%s%s", metricNamePrefix, "slo.reconcile_requests")
-	var err error
-	if sloReconcileRequestMetric, err = meter.Int64Counter(
-		reconcileRequestMetricName,
-		otelmetric.WithUnit("1"),
-		otelmetric.WithDescription("Counter for SLO reconcile requests"),
-	); err != nil {
-		logger.Error(err, fmt.Sprintf("Cannot initialize the metric %s.", reconcileRequestMetricName))
-	}
-}
-
 func (r *SLOReconciler) KindDisplayName() string {
 	return "SLO"
 }
@@ -250,265 +221,8 @@ func (r *SLOReconciler) Kind() string {
 	return sloKind
 }
 
-func (r *SLOReconciler) GetDefaultApiConfigs() []ApiConfig {
-	return r.defaultApiConfigs.Get()
-}
-
-func (r *SLOReconciler) GetNamespacedApiConfigs(namespace string) ([]ApiConfig, bool) {
-	return r.namespacedApiConfigs.Get(namespace)
-}
-
 func (r *SLOReconciler) ControllerName() string {
 	return "dash0_slo_controller"
-}
-
-func (r *SLOReconciler) K8sClient() client.Client {
-	return r.Client
-}
-
-func (r *SLOReconciler) ApiReader() client.Reader {
-	return r.apiReader
-}
-
-func (r *SLOReconciler) SetDefaultApiConfigs(
-	ctx context.Context,
-	apiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	r.defaultApiConfigs.Set(apiConfigs)
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SLOReconciler) RemoveDefaultApiConfigs(_ context.Context, _ logd.Logger) {
-	r.defaultApiConfigs.Clear()
-}
-
-func (r *SLOReconciler) SetNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	updatedApiConfigs []ApiConfig,
-	logger logd.Logger,
-) {
-	if updatedApiConfigs != nil {
-		previousApiConfigs, _ := r.namespacedApiConfigs.Get(namespace)
-
-		r.namespacedApiConfigs.Set(namespace, updatedApiConfigs)
-
-		if !slices.Equal(previousApiConfigs, updatedApiConfigs) {
-			r.synchronizeNamespacedResources(ctx, namespace, logger)
-		}
-	}
-}
-
-func (r *SLOReconciler) RemoveNamespacedApiConfigs(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if _, exists := r.namespacedApiConfigs.Get(namespace); exists {
-		r.namespacedApiConfigs.Delete(namespace)
-		r.synchronizeNamespacedResources(ctx, namespace, logger)
-	}
-}
-
-func (r *SLOReconciler) SetSynchronizationEnabled(
-	_ context.Context,
-	_ string,
-	_ *dash0v1beta1.Dash0Monitoring,
-	_ logd.Logger,
-) {
-	// no-op: SLOs do not have a per-namespace sync toggle
-}
-
-func (r *SLOReconciler) RemoveSynchronizationEnabled(_ string) {
-	// no-op: SLOs do not have a per-namespace sync toggle
-}
-
-func (r *SLOReconciler) NotifyOperatorManagerJustBecameLeader(ctx context.Context, logger logd.Logger) {
-	r.maybeDoInitialSynchronizationOfAllResources(ctx, logger)
-}
-
-func (r *SLOReconciler) maybeDoInitialSynchronizationOfAllResources(
-	ctx context.Context,
-	logger logd.Logger,
-) {
-	if r.conflictingCrdDetected.Load() {
-		return
-	}
-
-	r.initialSyncMutex.Lock()
-	defer r.initialSyncMutex.Unlock()
-
-	if r.initialSyncHasHappend.Load() || r.initialSyncInProgress.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running initial " +
-				"synchronization of SLOs.",
-		)
-		return
-	}
-	if len(filterValidApiConfigs(r.defaultApiConfigs.Get(), logger, "default operator configuration")) == 0 {
-		logger.Info(
-			"Waiting for the Dash0 API config before running initial synchronization of SLOs. Either " +
-				"no Dash0 API config has been provided via the operator configuration resource, or the operator " +
-				"configuration resource has not been reconciled yet. If there is an operator configuration resource " +
-				"with an API endpoint and a Dash0 auth token or a secret ref present in the cluster, it will be " +
-				"reconciled in a few seconds and this message can be safely ignored.",
-		)
-		return
-	}
-
-	logger.Info("Running initial synchronization of SLOs now.")
-	r.initialSyncInProgress.Store(true)
-
-	go func() {
-		defer r.initialSyncInProgress.Store(false)
-
-		allSLOResourcesInCluster := openslov1.SLOList{}
-		if err := r.List(
-			ctx,
-			&allSLOResourcesInCluster,
-			&client.ListOptions{},
-		); err != nil {
-			logger.Error(err, "Failed to list all SLO resources.")
-			return
-		}
-
-		for _, sloResource := range allSLOResourcesInCluster.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: sloResource.Namespace,
-					Name:      sloResource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info("Initial synchronization of SLOs has finished.")
-		r.initialSyncHasHappend.Store(true)
-	}()
-}
-
-func (r *SLOReconciler) synchronizeNamespacedResources(
-	ctx context.Context,
-	namespace string,
-	logger logd.Logger,
-) {
-	if r.conflictingCrdDetected.Load() {
-		return
-	}
-
-	if !r.leaderElectionAware.IsLeader() {
-		logger.Info(
-			"Waiting for this operator manager replica to become leader before running " +
-				"synchronization of SLOs.",
-		)
-		return
-	}
-
-	// The namespacedSyncMutex is used so we don't trigger multiple syncs in parallel in a single namespace.
-	r.namespacedSyncMutex.Lock(namespace)
-
-	logger.Info(fmt.Sprintf("Running synchronization of SLOs in namespace %s now.", namespace))
-
-	go func() {
-		defer r.namespacedSyncMutex.Unlock(namespace)
-
-		allSLOResourcesInNamespace := openslov1.SLOList{}
-		if err := r.List(
-			ctx,
-			&allSLOResourcesInNamespace,
-			&client.ListOptions{
-				Namespace: namespace,
-			},
-		); err != nil {
-			logger.Error(err, fmt.Sprintf("Failed to list SLO resources in namespace %s.", namespace))
-			return
-		}
-
-		for _, sloResource := range allSLOResourcesInNamespace.Items {
-			pseudoReconcileRequest := ctrl.Request{
-				NamespacedName: client.ObjectKey{
-					Namespace: sloResource.Namespace,
-					Name:      sloResource.Name,
-				},
-			}
-			_, _ = r.Reconcile(ctx, pseudoReconcileRequest)
-			// stagger API requests a bit
-			time.Sleep(50 * time.Millisecond)
-		}
-		logger.Info(fmt.Sprintf("Synchronization of SLOs in namespace %s has finished.", namespace))
-	}()
-}
-
-func (r *SLOReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	if sloReconcileRequestMetric != nil {
-		sloReconcileRequestMetric.Add(ctx, 1)
-	}
-
-	if r.conflictingCrdDetected.Load() {
-		// A conflicting slos.openslo CRD is present; the operator does not synchronize SLOs in this state.
-		return reconcile.Result{}, nil
-	}
-
-	qualifiedName := req.NamespacedName.String() //nolint:staticcheck
-	logger := logd.FromContext(ctx)
-	logger.Info("processing reconcile request for an SLO resource", "name", qualifiedName)
-
-	action := upsertAction
-	sloResource := &openslov1.SLO{}
-	if err := r.Get(ctx, req.NamespacedName, sloResource); err != nil {
-		if apierrors.IsNotFound(err) {
-			action = deleteAction
-			logger.Info("reconciling the deletion of the SLO resource", "name", qualifiedName)
-			sloResource = &openslov1.SLO{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: req.Namespace,
-					Name:      req.Name,
-				},
-			}
-		} else {
-			logger.Error(
-				err,
-				fmt.Sprintf(
-					"Failed to get the SLO \"%s\", requeuing reconcile request.",
-					qualifiedName,
-				),
-			)
-			return ctrl.Result{}, err
-		}
-	}
-
-	unstructuredResource, err := structToMap(sloResource)
-	if err != nil {
-		msg := "cannot serialize the SLO resource"
-		logger.Error(err, msg)
-		if action != deleteAction {
-			writeOwnedResourceStatus(
-				ctx,
-				r,
-				sloResource,
-				synchronizationResults{},
-				logger,
-			)
-		}
-		return reconcile.Result{}, nil
-	}
-
-	synchronizeViaApiAndUpdateStatus(
-		ctx,
-		r,
-		unstructuredResource,
-		sloResource,
-		action,
-		logger,
-	)
-
-	return reconcile.Result{}, nil
 }
 
 func (r *SLOReconciler) MapResourceToApiCalls(
@@ -667,31 +381,6 @@ func (r *SLOReconciler) ApplySynchronizationResultToStatus(
 		sloSyncResults = append(sloSyncResults, syncResultPerEndpointAndDataset)
 	}
 	slo.Status.SynchronizationResults = sloSyncResults
-}
-
-func (r *SLOReconciler) CreateReconcileRequestsForRetryableSyncErrors(
-	ctx context.Context,
-) ([]reconcile.Request, error) {
-	if r.conflictingCrdDetected.Load() {
-		return nil, nil
-	}
-	allResources := &openslov1.SLOList{}
-	if err := r.List(ctx, allResources); err != nil {
-		return nil, err
-	}
-	var requests []reconcile.Request
-	for i := range allResources.Items {
-		resource := &allResources.Items[i]
-		for _, syncResult := range resource.Status.SynchronizationResults {
-			if isRetryableSynchronizationError(syncResult.SynchronizationError, syncResult.HttpStatusCode) {
-				requests = append(requests, reconcile.Request{
-					NamespacedName: client.ObjectKey{Namespace: resource.Namespace, Name: resource.Name},
-				})
-				break
-			}
-		}
-	}
-	return requests, nil
 }
 
 // An event filter that ignores changes in the status subresource but reacts on changes to spec, label and annotations.

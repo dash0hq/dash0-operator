@@ -83,6 +83,7 @@ var _ = Describe(
 				BeforeEach(
 					func() {
 						signalToMetricsReconciler = createSignalToMetricsReconciler(clusterId)
+						startApiSyncTestController(ctx, signalToMetricsReconciler)
 						signalToMetricsReconciler.defaultApiConfigs.Set(
 							[]ApiConfig{
 								{
@@ -525,7 +526,7 @@ spec:
 							ContainSubstring("unable to convert the signal-to-metrics rule"),
 						)
 						Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-						Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+						Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 					},
 				)
 			},

@@ -44,8 +44,7 @@ const (
 )
 
 var (
-	prometheusRuleCrd        *apiextensionsv1.CustomResourceDefinition
-	testQueuePrometheusRules = NewThirdPartyResourceSyncQueue("dash0-prometheus-rule-synchronization-queue")
+	prometheusRuleCrd *apiextensionsv1.CustomResourceDefinition
 
 	checkRuleApiBasePath     = "/api/alerting/check-rules/"
 	recordingRuleApiBasePath = "/api/recording-rules/"
@@ -397,8 +396,6 @@ var _ = Describe(
 						ensurePrometheusRuleCrdExists(ctx)
 
 						Expect(prometheusRuleCrdReconciler.SetupWithManager(ctx, mgr, k8sClient, logger)).To(Succeed())
-
-						StartProcessingThirdPartySynchronizationQueue(testQueuePrometheusRules, logger)
 					},
 				)
 
@@ -415,6 +412,7 @@ var _ = Describe(
 						)
 						Expect(isWatchingPrometheusRuleResources(prometheusRuleCrdReconciler)).To(BeTrue())
 						prometheusRuleReconciler = prometheusRuleCrdReconciler.prometheusRuleReconciler
+						startApiSyncTestController(ctx, prometheusRuleReconciler)
 					},
 				)
 
@@ -423,7 +421,7 @@ var _ = Describe(
 						prometheusRuleCrdReconciler.RemoveNamespacedApiConfigs(ctx, TestNamespaceName, logger)
 						waitForThirdPartyResourceSynchronizationToFinish(
 							&prometheusRuleReconciler.namespaceResyncsInFlight,
-							testQueuePrometheusRules,
+							&prometheusRuleReconciler.thirdPartyApiSync,
 						)
 						VerifyNoUnmatchedGockRequests()
 						DeleteMonitoringResourceIfItExists(ctx, k8sClient)
@@ -433,7 +431,6 @@ var _ = Describe(
 				AfterAll(
 					func() {
 						deletePrometheusRuleCrdIfItExists(ctx)
-						StopProcessingThirdPartySynchronizationQueue(testQueuePrometheusRules, logger)
 					},
 				)
 
@@ -529,6 +526,92 @@ var _ = Describe(
 							k8sClient,
 							defaultExpectedPrometheusSyncResult(clusterId),
 						)
+						Expect(gock.IsDone()).To(BeTrue())
+					},
+				)
+
+				It(
+					"keeps a rule whose synchronization failed with a retryable error for the next attempt, which "+
+						"synchronizes the current state of the rule and fetches the existing origins again", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+						ruleResource := createDefaultPrometheusRuleResource()
+						Expect(k8sClient.Create(ctx, ruleResource.DeepCopy())).To(Succeed())
+						DeferCleanup(func() {
+							Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, ruleResource.DeepCopy()))).To(Succeed())
+						})
+						request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&ruleResource)}
+						prometheusRuleReconciler.retries.forget(request)
+						prometheusRuleReconciler.addPendingJob(request, &thirdPartySyncJob{
+							resource:           &ruleResource,
+							action:             upsertAction,
+							originsInNamespace: newExistingOriginsInNamespace(TestNamespaceName),
+						})
+						defer gock.Off()
+
+						expectFetchExistingRuleOriginsGetRequests(
+							ApiEndpointTest,
+							AuthorizationHeaderTest,
+							DatasetCustomTest,
+							fmt.Sprintf("dash0-operator_%s_%s_%s_", clusterId, DatasetCustomTest, TestNamespaceName),
+							nil,
+							nil,
+						)
+						expectAllRuleRequestsWithHttpStatus(http.MethodPut, http.StatusServiceUnavailable)
+						result, err := prometheusRuleReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{RequeueAfter: synchronizationRetryBaseDelay}))
+						job := prometheusRuleReconciler.pendingJob(request)
+						Expect(job).NotTo(BeNil())
+						Expect(job.awaitingRetry).To(BeTrue())
+						Expect(job.originsInNamespace).To(BeNil())
+						Expect(gock.IsDone()).To(BeTrue())
+
+						expectFetchOriginsGetRequest(clusterId)
+						expectCheckRulePutRequests(clusterId, defaultCheckRuleRequests())
+						expectRecordingRulePutRequests(clusterId, defaultRecordingRuleRequests())
+						result, err = prometheusRuleReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(prometheusRuleReconciler.pendingJob(request)).To(BeNil())
+						Expect(gock.IsDone()).To(BeTrue())
+					},
+				)
+
+				It(
+					"drops a rule that awaits a retry when it no longer exists", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+						ruleResource := createDefaultPrometheusRuleResource()
+						request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&ruleResource)}
+						prometheusRuleReconciler.addPendingJob(request, &thirdPartySyncJob{
+							resource:      &ruleResource,
+							action:        upsertAction,
+							awaitingRetry: true,
+						})
+
+						result, err := prometheusRuleReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(prometheusRuleReconciler.pendingJob(request)).To(BeNil())
+					},
+				)
+
+				It(
+					"does not retry the deletion of a rule that failed with a retryable error", func() {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+						ruleResource := createDefaultPrometheusRuleResource()
+						request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&ruleResource)}
+						prometheusRuleReconciler.addPendingJob(request, &thirdPartySyncJob{
+							resource: &ruleResource,
+							action:   deleteAction,
+						})
+						defer gock.Off()
+
+						expectFetchExistingOriginsForDefaultRuleResource(clusterId)
+						expectAllRuleRequestsWithHttpStatus(http.MethodDelete, http.StatusServiceUnavailable)
+						result, err := prometheusRuleReconciler.Reconcile(ctx, request)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(prometheusRuleReconciler.pendingJob(request)).To(BeNil())
 						Expect(gock.IsDone()).To(BeTrue())
 					},
 				)
@@ -3299,7 +3382,6 @@ func createPrometheusRuleCrdReconciler() *PrometheusRuleCrdReconciler {
 	crdReconciler := NewPrometheusRuleCrdReconciler(
 		k8sClient,
 		k8sClient,
-		testQueuePrometheusRules,
 		&DummyLeaderElectionAware{Leader: true},
 		testApiClientPool(),
 	)
@@ -3565,6 +3647,25 @@ func defaultRecordingRuleRequests() []checkRuleRequestExpectation {
 			group: "dash0/group-1",
 			alert: "rule-1-3",
 		},
+	}
+}
+
+// expectAllRuleRequestsWithHttpStatus expects every attempt of the requests with the given method for the check rules and
+// recording rules of the default spec, and responds with the given status.
+func expectAllRuleRequestsWithHttpStatus(method string, status int) {
+	const attemptsPerRequest = 3
+	for basePath, rules := range map[string][]checkRuleRequestExpectation{
+		checkRuleApiBasePath:     defaultCheckRuleRequests(),
+		recordingRuleApiBasePath: defaultRecordingRuleRequests(),
+	} {
+		request := gock.New(ApiEndpointTest)
+		request.Method = method
+		request.Path(basePath+".*").
+			MatchHeader("Authorization", AuthorizationHeaderTest).
+			MatchParam("dataset", DatasetCustomTest).
+			Times(len(rules) * attemptsPerRequest).
+			Reply(status).
+			JSON(map[string]string{})
 	}
 }
 

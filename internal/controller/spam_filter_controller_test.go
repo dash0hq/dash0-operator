@@ -104,6 +104,7 @@ var _ = Describe(
 				BeforeEach(
 					func() {
 						spamFilterReconciler = createSpamFilterReconciler(clusterId)
+						startApiSyncTestController(ctx, spamFilterReconciler)
 
 						// Set default API configs directly (not via SetDefaultApiConfigs) to avoid
 						// triggering maybeDoInitialSynchronizationOfAllResources, which would set
@@ -412,7 +413,7 @@ var _ = Describe(
 							},
 						)
 						Expect(err).NotTo(HaveOccurred())
-						Expect(result).To(Equal(reconcile.Result{}))
+						Expect(result).To(Equal(reconcile.Result{RequeueAfter: synchronizationRetryBaseDelay}))
 
 						verifySpamFilterSynchronizationStatus(
 							ctx,
@@ -695,7 +696,7 @@ spec:
 						synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(resourceToRequestsResult)
 						Expect(synchronizationError).To(ContainSubstring("unable to convert the spam filter"))
 						Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-						Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+						Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 					},
 				)
 			},

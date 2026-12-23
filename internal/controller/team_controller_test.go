@@ -90,6 +90,7 @@ var _ = Describe(
 				BeforeEach(
 					func() {
 						teamReconciler = createTeamReconciler(clusterId)
+						startApiSyncTestController(ctx, teamReconciler)
 
 						// Set default API configs directly (not via SetDefaultApiConfigs) to avoid
 						// triggering maybeDoInitialSynchronizationOfAllResources.
@@ -399,7 +400,7 @@ var _ = Describe(
 						synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(result)
 						Expect(synchronizationError).To(ContainSubstring("unable to convert the team"))
 						Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-						Expect(isRetryableSynchronizationError(synchronizationError, httpStatusCode)).To(BeFalse())
+						Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 					},
 				)
 			},

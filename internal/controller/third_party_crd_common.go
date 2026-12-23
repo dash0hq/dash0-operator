@@ -19,7 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
-	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -117,8 +116,6 @@ type ThirdPartyResourceReconciler interface {
 	SetControllerStopFunction(*context.CancelFunc)
 	IsWatching() bool
 
-	Queue() *ThirdPartyResourceSyncQueue
-
 	// ApiReader returns a client that reads directly from the API server, bypassing the cache.
 	ApiReader() client.Reader
 
@@ -164,115 +161,6 @@ type ThirdPartyResourceReconciler interface {
 		status dash0common.ThirdPartySynchronizationStatus,
 		synchronizationResults synchronizationResults,
 	) any
-}
-
-type ThirdPartyResourceSyncJob struct {
-	thirdPartyResourceReconciler ThirdPartyResourceReconciler
-	dash0ApiResource             *unstructured.Unstructured
-	action                       apiAction
-	originsInNamespace           *existingOriginsInNamespace
-	// queueKey is set by ThirdPartyResourceSyncQueue#Add.
-	queueKey thirdPartyResourceSyncKey
-}
-
-type thirdPartyResourceSyncKey struct {
-	controllerName string
-	namespace      string
-	name           string
-}
-
-func (j ThirdPartyResourceSyncJob) key() thirdPartyResourceSyncKey {
-	return thirdPartyResourceSyncKey{
-		controllerName: j.thirdPartyResourceReconciler.ControllerName(),
-		namespace:      j.dash0ApiResource.GetNamespace(),
-		name:           j.dash0ApiResource.GetName(),
-	}
-}
-
-// ThirdPartyResourceSyncQueue is the queue for synchronizing third-party resources via the Dash0 API. It holds at most
-// one pending job per resource: adding a job for a resource that already has a pending job replaces that job, so that
-// only the most recently added job for each resource is processed.
-type ThirdPartyResourceSyncQueue struct {
-	name        string
-	keys        *workqueue.Typed[thirdPartyResourceSyncKey]
-	pendingJobs map[thirdPartyResourceSyncKey]ThirdPartyResourceSyncJob
-	// inFlightJobs is the number of jobs that have been returned by Get and have not been marked as done yet.
-	inFlightJobs int
-	lock         sync.Mutex
-}
-
-// NewThirdPartyResourceSyncQueue creates a new, empty ThirdPartyResourceSyncQueue with the given name.
-func NewThirdPartyResourceSyncQueue(name string) *ThirdPartyResourceSyncQueue {
-	return &ThirdPartyResourceSyncQueue{
-		name: name,
-		keys: workqueue.NewTypedWithConfig(
-			workqueue.TypedQueueConfig[thirdPartyResourceSyncKey]{
-				Name: name,
-			},
-		),
-		pendingJobs: make(map[thirdPartyResourceSyncKey]ThirdPartyResourceSyncJob),
-	}
-}
-
-// Add enqueues the given job, replacing a pending job for the same resource. If a job for the same resource is
-// currently being processed, the new job is processed after that one has been marked as done. Jobs added after the queue
-// has been shut down are discarded.
-func (q *ThirdPartyResourceSyncQueue) Add(job ThirdPartyResourceSyncJob) {
-	if q.keys.ShuttingDown() {
-		return
-	}
-	key := job.key()
-	job.queueKey = key
-	q.lock.Lock()
-	q.pendingJobs[key] = job
-	q.lock.Unlock()
-	q.keys.Add(key)
-}
-
-// Get blocks until a job is available and returns it. The second return value is true if the queue has been shut down
-// and no jobs are left; jobs that have been added before the shutdown are still returned. Every job returned by Get
-// needs to be marked as done via Done after processing it.
-func (q *ThirdPartyResourceSyncQueue) Get() (ThirdPartyResourceSyncJob, bool) {
-	for {
-		key, shutdown := q.keys.Get()
-		if shutdown {
-			return ThirdPartyResourceSyncJob{}, true
-		}
-		q.lock.Lock()
-		job, found := q.pendingJobs[key]
-		delete(q.pendingJobs, key)
-		if found {
-			q.inFlightJobs++
-		}
-		q.lock.Unlock()
-		if found {
-			return job, false
-		}
-		// An earlier Get has already taken the job that Add stored before re-adding this key.
-		q.keys.Done(key)
-	}
-}
-
-// Done marks the given job as processed. It uses the key computed in Add, so that a modification of the job's resource
-// during processing cannot leave the key in the processing state forever.
-func (q *ThirdPartyResourceSyncQueue) Done(job ThirdPartyResourceSyncJob) {
-	q.lock.Lock()
-	q.inFlightJobs--
-	q.lock.Unlock()
-	q.keys.Done(job.queueKey)
-}
-
-// Len returns the number of jobs that have not been marked as done yet: pending jobs (at most one per resource) plus
-// jobs that are currently being processed.
-func (q *ThirdPartyResourceSyncQueue) Len() int {
-	q.lock.Lock()
-	defer q.lock.Unlock()
-	return len(q.pendingJobs) + q.inFlightJobs
-}
-
-// ShutDown stops the queue, see workqueue.Typed#ShutDown.
-func (q *ThirdPartyResourceSyncQueue) ShutDown() {
-	q.keys.ShutDown()
 }
 
 // hasUnchangedResourceVersion reports whether the old and the new object of an update event have the same resource
@@ -629,112 +517,6 @@ func createUnstructuredGvk(crdReconciler ThirdPartyCrdReconciler, crdVersion str
 		},
 	)
 	return unstructuredGvkForThirdPartyResourceType
-}
-
-// upsertViaApi enqueues a synchronization job for the given resource when it has been created or updated. It is
-// triggered when the reconciler receives individual Create or Update events, and it delegates to
-// upsertViaApiWithOriginsInNamespace, passing nil for originsInNamespace.
-func upsertViaApi(
-	thirdPartyResourceReconciler ThirdPartyResourceReconciler,
-	dash0ApiResource *unstructured.Unstructured,
-) {
-	upsertViaApiWithOriginsInNamespace(thirdPartyResourceReconciler, dash0ApiResource, nil)
-}
-
-// upsertViaApiWithOriginsInNamespace enqueues a synchronization job for the given resource. It is used directly by the
-// reconciler (without going through upsertViaApi) when a resync of all resources in a namespace is triggered. The
-// existing origins in originsInNamespace (if not nil) are shared by all resources of one namespace-wide synchronization
-// run.
-func upsertViaApiWithOriginsInNamespace(
-	thirdPartyResourceReconciler ThirdPartyResourceReconciler,
-	dash0ApiResource *unstructured.Unstructured,
-	originsInNamespace *existingOriginsInNamespace,
-) {
-	// Each third-party resource type (Prometheus rules, Perses dashboards) has its own queue, which is processed by a
-	// single worker, see StartProcessingThirdPartySynchronizationQueue.
-	thirdPartyResourceReconciler.Queue().Add(
-		ThirdPartyResourceSyncJob{
-			thirdPartyResourceReconciler: thirdPartyResourceReconciler,
-			dash0ApiResource:             dash0ApiResource,
-			action:                       upsertAction,
-			originsInNamespace:           originsInNamespace,
-		},
-	)
-}
-
-// deleteViaApi enqueues a synchronization job for the given resource when it has been deleted.
-func deleteViaApi(
-	thirdPartyResourceReconciler ThirdPartyResourceReconciler,
-	dash0ApiResource *unstructured.Unstructured,
-) {
-	// See comment in upsertViaApiWithOriginsInNamespace.
-	thirdPartyResourceReconciler.Queue().Add(
-		ThirdPartyResourceSyncJob{
-			thirdPartyResourceReconciler: thirdPartyResourceReconciler,
-			dash0ApiResource:             dash0ApiResource,
-			action:                       deleteAction,
-		},
-	)
-}
-
-func StartProcessingThirdPartySynchronizationQueue(
-	thirdPartyResourceSynchronizationQueue *ThirdPartyResourceSyncQueue,
-	setupLog logd.Logger,
-) {
-	setupLog.Info(
-		fmt.Sprintf("Starting the Dash0 API resource synchronization queue %s.", thirdPartyResourceSynchronizationQueue.name),
-	)
-	go func() {
-		for {
-			ctx := context.Background()
-			logger := logd.FromContext(ctx)
-			item, queueShutdown := thirdPartyResourceSynchronizationQueue.Get()
-			if queueShutdown {
-				logger.Info(
-					fmt.Sprintf(
-						"The Dash0 API resource synchronization queue %s has been shut down.",
-						thirdPartyResourceSynchronizationQueue.name,
-					),
-				)
-				return
-			}
-			logger.Info(
-				fmt.Sprintf(
-					"starting to process Dash0 API resource synchronization for %s %s/%s.",
-					item.thirdPartyResourceReconciler.KindDisplayName(),
-					item.dash0ApiResource.GetNamespace(),
-					item.dash0ApiResource.GetName(),
-				),
-			)
-
-			synchronizeViaApiAndUpdateStatusWithOriginsInNamespace(
-				ctx,
-				item.thirdPartyResourceReconciler,
-				item.dash0ApiResource,
-				nil,
-				item.action,
-				item.originsInNamespace,
-				logger,
-			)
-			logger.Info(
-				fmt.Sprintf(
-					"finished processing Dash0 API resource synchronization for %s %s/%s.",
-					item.thirdPartyResourceReconciler.KindDisplayName(),
-					item.dash0ApiResource.GetNamespace(),
-					item.dash0ApiResource.GetName(),
-				),
-			)
-			thirdPartyResourceSynchronizationQueue.Done(item)
-		}
-	}()
-}
-
-func StopProcessingThirdPartySynchronizationQueue(
-	resourceReconcileQueue *ThirdPartyResourceSyncQueue,
-	logger logd.Logger,
-) {
-	logger.Info(fmt.Sprintf("Shutting down the Dash0 API resource synchronization queue %s.", resourceReconcileQueue.name))
-	resourceReconcileQueue.ShutDown()
 }
 
 func writeSynchronizationResultToDash0MonitoringStatus(

@@ -46,8 +46,7 @@ const (
 )
 
 var (
-	persesDashboardCrd        *apiextensionsv1.CustomResourceDefinition
-	testQueuePersesDashboards = NewThirdPartyResourceSyncQueue("dash0-perses-dashboard-synchronization-queue")
+	persesDashboardCrd *apiextensionsv1.CustomResourceDefinition
 
 	dashboardApiBasePath = "/api/dashboards/"
 
@@ -767,8 +766,6 @@ var _ = Describe("The Perses dashboard controller", Ordered, func() {
 					ensurePersesDashboardCrdExists(ctx)
 
 					Expect(persesDashboardCrdReconciler.SetupWithManager(ctx, mgr, k8sClient, logger)).To(Succeed())
-
-					StartProcessingThirdPartySynchronizationQueue(testQueuePersesDashboards, logger)
 				},
 			)
 
@@ -785,6 +782,7 @@ var _ = Describe("The Perses dashboard controller", Ordered, func() {
 					)
 					Expect(isWatchingPersesDashboardResources(persesDashboardCrdReconciler)).To(BeTrue())
 					persesDashboardReconciler = persesDashboardCrdReconciler.persesDashboardReconciler
+					startApiSyncTestController(ctx, persesDashboardReconciler)
 				},
 			)
 
@@ -793,7 +791,7 @@ var _ = Describe("The Perses dashboard controller", Ordered, func() {
 					persesDashboardCrdReconciler.RemoveNamespacedApiConfigs(ctx, TestNamespaceName, logger)
 					waitForThirdPartyResourceSynchronizationToFinish(
 						&persesDashboardReconciler.namespaceResyncsInFlight,
-						testQueuePersesDashboards,
+						&persesDashboardReconciler.thirdPartyApiSync,
 					)
 					VerifyNoUnmatchedGockRequests()
 					DeleteMonitoringResourceIfItExists(ctx, k8sClient)
@@ -803,7 +801,6 @@ var _ = Describe("The Perses dashboard controller", Ordered, func() {
 			AfterAll(
 				func() {
 					deletePersesDashboardCrdIfItExists(ctx)
-					StopProcessingThirdPartySynchronizationQueue(testQueuePersesDashboards, logger)
 				},
 			)
 
@@ -1616,15 +1613,7 @@ spec:
 					synchronizationError, httpStatusCode := firstSynchronizationErrorAndStatusCode(resourceToRequestsResult)
 					Expect(synchronizationError).To(ContainSubstring("unable to convert the dashboard to the Dash0 API format"))
 					Expect(httpStatusCode).To(Equal(http.StatusBadRequest))
-					Expect(
-						persesDashboardSynchronizationResultHasRetryableError(
-							dash0common.PersesDashboardSynchronizationResults{
-								SynchronizationResults: []dash0common.PersesDashboardSynchronizationResultPerEndpointAndDataset{
-									{SynchronizationError: synchronizationError, HttpStatusCode: httpStatusCode},
-								},
-							},
-						),
-					).To(BeFalse())
+					Expect(isRetryableHttpStatusCode(httpStatusCode)).To(BeFalse())
 				},
 			)
 		},
@@ -1636,7 +1625,6 @@ func createPersesDashboardCrdReconciler(autoPatch bool, caBundlePath string) *Pe
 	crdReconciler := NewPersesDashboardCrdReconciler(
 		k8sClient,
 		k8sClient,
-		testQueuePersesDashboards,
 		&DummyLeaderElectionAware{Leader: true},
 		testApiClientPool(),
 		PersesDashboardConversionWebhookSettings{
