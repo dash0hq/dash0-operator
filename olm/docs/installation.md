@@ -383,6 +383,7 @@ The following Helm values have no equivalent under OLM:
 * `operator.kubernetesObjectCollection.customResources`: The Helm value grants the operator read access to the listed custom resource kinds, which OLM does not allow.
   The operator skips each kind in `spec.kubernetesObjectCollection.customResources` of the `Dash0OperatorConfiguration` resource that it cannot get, list and watch in all namespaces.
   To collect such a kind, bind a `ClusterRole` with these verbs for the kind to the service account `dash0-operator-controller` in the operator namespace.
+  Bind it before you add the kind to the list: the operator checks its access only when it updates the collector configuration, so a role bound afterwards takes effect once the operator configuration resource changes or the operator manager restarts.
 * `operator.managedResourceNamePrefix`: The names of the workloads the operator manages (collectors, target-allocator, Signal Control, eBPF profiler, kubectl connector and synthetics workers) always start with `dash0-operator`, for example `dash0-operator-opentelemetry-collector-agent`.
 * `operator.collectors.filelogOffsetStorageMode` and `operator.collectors.filelogOffsetHostPath`: The operator always uses the storage mode `auto` and the directory `/var/lib/dash0-operator/filelog-offsets` on the nodes.
   Log messages of the operator that suggest setting `operator.collectors.filelogOffsetStorageMode=hostPath` do not apply under OLM.

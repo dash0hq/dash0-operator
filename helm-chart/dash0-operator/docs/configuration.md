@@ -646,6 +646,7 @@ Collecting the manifests of Kubernetes objects is off by default and needs two o
   The more kinds and namespaces, the longer it takes after a collector start until all objects are sent: in a test with 300 monitored namespaces, about 9 minutes.
   At around 450 monitored namespaces, the collector is expected to run out of memory at its default limits.
 * **New custom resource definitions:** A listed custom resource kind whose definition is installed later is only collected once the operator updates the collector configuration again, for example when a Dash0 monitoring or operator configuration resource changes, or when the operator restarts.
+  The same applies to a listed kind that the operator could not read at that time, for example because the permissions for it were granted afterwards.
 * **Connection interruptions:** If the connection to the Kubernetes API server is interrupted for several minutes on a busy cluster, changes made in that time can be missing until the collector restarts.
 
 #### Recommendations
