@@ -11,13 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor"
-	"github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor"
-	"go.opentelemetry.io/collector/component"
-	"go.opentelemetry.io/collector/confmap"
 	"go.uber.org/multierr"
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/labels"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,6 +23,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
@@ -55,6 +53,21 @@ const WarningMonitoringDeprecatedApiEndpoint = "spec.exports[].dash0.apiEndpoint
 const WarningMonitoringExportsWithTelemetryCollectionDisabled = "Telemetry collection is disabled, the exports of " +
 	"this monitoring resource are not used for sending telemetry. Use spec.dash0Api to configure the Dash0 API " +
 	"connection for this namespace."
+
+// WarningMonitoringNonDash0ExportsInSceOnlyMode is the admission warning for a monitoring resource with gRPC or HTTP
+// exports while SCE-only mode is active, in which the SignalControl collector only sends telemetry to Dash0 exports.
+const WarningMonitoringNonDash0ExportsInSceOnlyMode = "SCE-only mode is active, the gRPC and HTTP exports of this " +
+	"monitoring resource are not used for sending telemetry. Only Dash0 exports are used in this mode. Without a Dash0 " +
+	"export in this monitoring resource, the telemetry of this namespace is sent to the Dash0 exports of the operator " +
+	"configuration resource."
+
+// WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode is the admission warning for a monitoring resource
+// with exports while SCE-only mode is active, but the SignalControl collector is not deployed, since there is no
+// operator configuration resource with a Dash0 export or no enabled Dash0SignalControl resource.
+const WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode = "Telemetry collection is disabled. The " +
+	"Dash0 exports of this monitoring resource are only used for sending telemetry once the operator configuration " +
+	"resource has a Dash0 export and an enabled Dash0SignalControl resource exists. gRPC and HTTP exports are not " +
+	"used. Use spec.dash0Api to configure the Dash0 API connection for this namespace."
 
 const ErrorMessageMonitoringGrpcExportInvalidInsecure = "The provided Dash0 monitoring resource has both insecure and insecureSkipVerify " +
 	"explicitly enabled for the GRPC export. This is an invalid combination. " +
@@ -86,23 +99,28 @@ type MonitoringValidationWebhookHandler struct {
 	operatorNamespace                 string
 	telemetryCollectionEnabledViaHelm bool
 	instrumentationEnabledViaHelm     bool
+	signalControlSceOnlyMode          bool
 }
 
 // NewMonitoringValidationWebhookHandler creates the validation webhook handler for monitoring resources. If
 // telemetryCollectionEnabledViaHelm is false, monitoring resources that enable instrumentation or telemetry collection
 // are rejected. If instrumentationEnabledViaHelm is false, monitoring resources with instrumentWorkloads.mode other
-// than none are rejected.
+// than none are rejected. If signalControlSceOnlyMode is true, Dash0 exports of monitoring resources get no warning
+// while an available operator configuration resource with a Dash0 export and an enabled Dash0SignalControl resource
+// exist, since the SignalControl collector uses them, and gRPC and HTTP exports get a warning that they are not used.
 func NewMonitoringValidationWebhookHandler(
 	k8sClient client.Client,
 	operatorNamespace string,
 	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
+	signalControlSceOnlyMode bool,
 ) *MonitoringValidationWebhookHandler {
 	return &MonitoringValidationWebhookHandler{
 		Client:                            k8sClient,
 		operatorNamespace:                 operatorNamespace,
 		telemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
 		instrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
+		signalControlSceOnlyMode:          signalControlSceOnlyMode,
 	}
 }
 
@@ -149,22 +167,24 @@ func (h *MonitoringValidationWebhookHandler) Handle(ctx context.Context, request
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 
+	availableOperatorConfigurations, errorResponse := loadAvailableOperatorConfigurationResources(ctx, h.Client)
+	if errorResponse != nil {
+		return *errorResponse
+	}
+
 	instrumentWorkloadsMode := monitoringResource.Spec.InstrumentWorkloads.Mode
 	if request.Operation == admissionv1.Update &&
 		!slices.Contains(monitoringResource.Finalizers, dash0common.MonitoringFinalizerId) {
-		// Always allow requests that remove the finalizer. Otherwise, we might accidentally block removing a manually
-		// managed monitoring resource from a namespace that is enabled for auto-namespace monitoring. The exception is
-		// a request that changes instrumentWorkloads.mode to a value other than none in a namespace that only allows
-		// mode none, or while workload instrumentation is disabled.
-		changesRestrictedMode, errorResponse := h.changesInstrumentWorkloadsModeWhereOnlyNoneIsAllowed(
-			request,
-			monitoringResource,
-		)
+		// Allow requests without the finalizer that leave the spec unchanged, so that removing the finalizer is never
+		// blocked by a check that the stored spec does not pass (anymore), for example a monitoring resource without
+		// exports after the operator configuration resource has been deleted. All other requests are fully validated.
+		specUnchanged, errorResponse :=
+			h.specUnchangedByUpdate(request, availableOperatorConfigurations, monitoringResource, logger)
 		if errorResponse != nil {
 			logger.Warn("rejecting monitoring resource update", "error", errorResponse.Result.Message)
 			return *errorResponse
 		}
-		if !changesRestrictedMode {
+		if specUnchanged {
 			return admission.Allowed("")
 		}
 	}
@@ -217,10 +237,6 @@ func (h *MonitoringValidationWebhookHandler) Handle(ctx context.Context, request
 		}
 	}
 
-	availableOperatorConfigurations, errorResponse := loadAvailableOperatorConfigurationResources(ctx, h.Client)
-	if errorResponse != nil {
-		return *errorResponse
-	}
 	admissionResponse, done :=
 		h.rejectCustomMonitoringResourceInAutomaticallyMonitoredNamespace(
 			ctx,
@@ -264,26 +280,49 @@ func (h *MonitoringValidationWebhookHandler) Handle(ctx context.Context, request
 	}
 
 	warnings := deprecatedLogRecordsFilterWarnings(monitoringResource.Spec.Filter, "spec.filter")
-	warnings = append(warnings, h.exportWarnings(availableOperatorConfigurations, monitoringResource)...)
+	warnings = append(warnings, h.exportWarnings(ctx, availableOperatorConfigurations, monitoringResource, logger)...)
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
-// changesInstrumentWorkloadsModeWhereOnlyNoneIsAllowed checks whether an update request changes the effective
-// instrumentWorkloads.mode to a value other than none where only mode none is allowed, that is, in a Kubernetes system
-// namespace, in the operator namespace, or in any namespace while workload instrumentation is disabled.
-func (h *MonitoringValidationWebhookHandler) changesInstrumentWorkloadsModeWhereOnlyNoneIsAllowed(
+// specUnchangedByUpdate checks whether an update request leaves the spec of the monitoring resource unchanged. The
+// mutating webhook normalizes the spec of the request (except in the namespaces that it excludes on GKE Autopilot),
+// hence the spec also counts as unchanged if it equals the normalized stored spec, which differs from the stored spec
+// if the resource has been stored before a default existed.
+func (h *MonitoringValidationWebhookHandler) specUnchangedByUpdate(
 	request admission.Request,
+	availableOperatorConfigurations []dash0v1alpha1.Dash0OperatorConfiguration,
 	monitoringResource *dash0v1beta1.Dash0Monitoring,
+	logger logd.Logger,
 ) (bool, *admission.Response) {
-	if h.instrumentationEnabledViaHelm &&
-		!slices.Contains(util.RestrictedNamespaces, request.Namespace) &&
-		request.Namespace != h.operatorNamespace {
+	oldMonitoringResource, errorResponse := decodeOldMonitoringResource(request)
+	if errorResponse != nil {
+		return false, errorResponse
+	}
+	if apiequality.Semantic.DeepEqual(oldMonitoringResource.Spec, monitoringResource.Spec) {
+		return true, nil
+	}
+
+	var operatorConfigurationSpec *dash0v1alpha1.Dash0OperatorConfigurationSpec
+	if len(availableOperatorConfigurations) > 0 {
+		operatorConfigurationSpec = &availableOperatorConfigurations[0].Spec
+	}
+	mutatingWebhookHandler := NewMonitoringMutatingWebhookHandler(
+		h.Client,
+		h.operatorNamespace,
+		h.telemetryCollectionEnabledViaHelm,
+		h.instrumentationEnabledViaHelm,
+	)
+	if _, errorResponse = mutatingWebhookHandler.normalizeMonitoringResourceSpec(
+		request,
+		operatorConfigurationSpec,
+		&oldMonitoringResource.Spec,
+		logger,
+	); errorResponse != nil {
+		// The spec of the request differs from the stored spec, and a stored spec that cannot be normalized cannot be
+		// equal to it after normalization either.
 		return false, nil
 	}
-	if monitoringResource.Spec.InstrumentWorkloads.Mode == dash0common.InstrumentWorkloadsModeNone {
-		return false, nil
-	}
-	return instrumentWorkloadsModeChanged(request, monitoringResource)
+	return apiequality.Semantic.DeepEqual(oldMonitoringResource.Spec, monitoringResource.Spec), nil
 }
 
 // instrumentWorkloadsModeChanged checks whether an update request changes the effective instrumentWorkloads.mode.
@@ -402,7 +441,8 @@ func (h *MonitoringValidationWebhookHandler) validateExport(
 	}
 
 	if h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
-		// Exports are not used for telemetry, a missing default export is not a problem.
+		// Exports are not used for telemetry, except for Dash0 exports in SCE-only mode, which only take effect once the
+		// SignalControl collector is deployed. A missing default export is not rejected.
 		return admission.Response{}, false
 	}
 
@@ -459,15 +499,36 @@ func (h *MonitoringValidationWebhookHandler) isTelemetryCollectionDisabled(
 // exportWarnings returns admission warnings for export and Dash0 API settings which are valid, but either deprecated
 // or without effect.
 func (h *MonitoringValidationWebhookHandler) exportWarnings(
+	ctx context.Context,
 	availableOperatorConfigurations []dash0v1alpha1.Dash0OperatorConfiguration,
 	monitoringResource *dash0v1beta1.Dash0Monitoring,
+	logger logd.Logger,
 ) []string {
 	var warnings []string
 	if dash0common.UsesDeprecatedApiEndpoint(monitoringResource.EffectiveExports()) {
 		warnings = append(warnings, WarningMonitoringDeprecatedApiEndpoint)
 	}
-	if monitoringResource.HasExportsConfigured() && h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
-		warnings = append(warnings, WarningMonitoringExportsWithTelemetryCollectionDisabled)
+	if !monitoringResource.HasExportsConfigured() || !h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
+		return warnings
+	}
+	if !h.signalControlSceOnlyMode {
+		return append(warnings, WarningMonitoringExportsWithTelemetryCollectionDisabled)
+	}
+	// The SignalControl collector, which uses the Dash0 exports in SCE-only mode, is only deployed when the operator
+	// configuration has a Dash0 export and an enabled Dash0SignalControl resource exists.
+	if len(availableOperatorConfigurations) == 0 || !availableOperatorConfigurations[0].HasDash0ExportConfigured() {
+		return append(warnings, WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode)
+	}
+	if signalControlEnabled, _, err := hasEnabledSignalControl(ctx, h.Client); err != nil {
+		logger.Error(err, "Cannot check whether an enabled Dash0SignalControl resource exists to validate the "+
+			"monitoring resource request.")
+	} else if !signalControlEnabled {
+		return append(warnings, WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode)
+	}
+	if slices.ContainsFunc(monitoringResource.EffectiveExports(), func(export dash0common.Export) bool {
+		return export.Grpc != nil || export.Http != nil
+	}) {
+		warnings = append(warnings, WarningMonitoringNonDash0ExportsInSceOnlyMode)
 	}
 	return warnings
 }
@@ -514,64 +575,13 @@ func (h *MonitoringValidationWebhookHandler) validateTelemetryRelatedSettingsIfT
 		)), true
 	}
 
-	telemetryRelatedSettings := []struct {
-		setting    string
-		resolution string
-		isSet      func(*dash0v1beta1.Dash0Monitoring) bool
-	}{
-		{
-			setting:    fmt.Sprintf("instrumentWorkloads.mode=%s", monitoringResource.Spec.InstrumentWorkloads.Mode),
-			resolution: "set instrumentWorkloads.mode=none in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return m.Spec.InstrumentWorkloads.Mode != dash0common.InstrumentWorkloadsModeNone
-			},
-		},
-		{
-			setting:    "logCollection.enabled=true",
-			resolution: "set logCollection.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.LogCollection.Enabled, true)
-			},
-		},
-		{
-			setting:    "eventCollection.enabled=true",
-			resolution: "set eventCollection.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.EventCollection.Enabled, true)
-			},
-		},
-		{
-			setting: "kubernetesObjectCollection.enabled=true",
-			resolution: "set kubernetesObjectCollection.enabled=false in the monitoring resource (or leave it " +
-				"unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				// Kubernetes object collection is opt-in, so unlike the other settings an unspecified value never
-				// conflicts; the mutating webhook does not derive it from telemetryCollection.enabled either.
-				return pointers.ReadBoolPointerWithDefault(m.Spec.KubernetesObjectCollection.Enabled, false)
-			},
-		},
-		{
-			setting:    "prometheusScraping.enabled=true",
-			resolution: "set prometheusScraping.enabled=false in the monitoring resource (or leave it unspecified)",
-			isSet: func(m *dash0v1beta1.Dash0Monitoring) bool {
-				return pointers.ReadBoolPointerWithDefault(m.Spec.PrometheusScraping.Enabled, true)
-			},
-		},
-		{
-			setting:    "filter",
-			resolution: "remove the filter setting in the monitoring resource",
-			isSet:      func(m *dash0v1beta1.Dash0Monitoring) bool { return m.Spec.Filter != nil },
-		},
-		{
-			setting:    "transform",
-			resolution: "remove the transform setting in the monitoring resource",
-			isSet:      func(m *dash0v1beta1.Dash0Monitoring) bool { return m.Spec.Transform != nil },
-		},
-	}
-	for _, telemetryRelatedSetting := range telemetryRelatedSettings {
-		if telemetryRelatedSetting.isSet(monitoringResource) &&
-			(oldMonitoringResource == nil || !telemetryRelatedSetting.isSet(oldMonitoringResource)) {
-			return conflictingSetting(telemetryRelatedSetting.setting, telemetryRelatedSetting.resolution)
+	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(&monitoringResource.Spec) {
+		if telemetryRelatedSetting.IsSet(&monitoringResource.Spec) &&
+			(oldMonitoringResource == nil || !telemetryRelatedSetting.IsSet(&oldMonitoringResource.Spec)) {
+			return conflictingSetting(
+				telemetryRelatedSetting.Setting,
+				fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring resource"),
+			)
 		}
 	}
 	return admission.Response{}, false
@@ -632,27 +642,18 @@ func (h *MonitoringValidationWebhookHandler) validateOttl(monitoringResource *da
 
 	filter := monitoringResource.Spec.Filter
 	if filter != nil {
-		errors = multierr.Append(errors, validateFilter(filter))
+		errors = multierr.Append(errors, otelcolresources.ValidateFilter(filter))
 	}
 
 	normalizedTransformSpec := monitoringResource.Spec.NormalizedTransformSpec
 	if normalizedTransformSpec != nil {
-		errors = multierr.Append(errors, validateTransform(normalizedTransformSpec))
+		errors = multierr.Append(errors, otelcolresources.ValidateTransform(normalizedTransformSpec))
 	}
 
 	if errors != nil {
 		return admission.Denied(errors.Error()), true
 	}
 	return admission.Response{}, false
-}
-
-// validateFilter checks the filter conditions of a monitoring resource by rendering them into the configuration of the
-// collector's filter processor and running that processor's own validation.
-func validateFilter(filter *dash0common.Filter) error {
-	return unmarshalAndValidateProcessorConfig(
-		filterprocessor.NewFactory().CreateDefaultConfig(),
-		renderFilterProcessorConfig(filter),
-	)
 }
 
 // deprecatedLogRecordsFilterWarnings returns an admission warning if the given filter uses the deprecated key
@@ -664,119 +665,4 @@ func deprecatedLogRecordsFilterWarnings(filter *dash0common.Filter, path string)
 		return nil
 	}
 	return []string{fmt.Sprintf("%[1]s.logs.log_records is deprecated, use %[1]s.logs.log_record instead.", path)}
-}
-
-// validateTransform checks the transform statements of a monitoring resource by rendering them into the configuration
-// of the collector's transform processor and running that processor's own validation.
-func validateTransform(transform *dash0common.NormalizedTransformSpec) error {
-	return unmarshalAndValidateProcessorConfig(
-		transformprocessor.NewFactory().CreateDefaultConfig(),
-		renderTransformProcessorConfig(transform),
-	)
-}
-
-// unmarshalAndValidateProcessorConfig populates a processor configuration created by its factory from rawConfig and
-// then validates it. Unmarshalling rejects unknown keys and invalid enum values, validation parses the OTTL
-// expressions, hence both steps need to pass.
-func unmarshalAndValidateProcessorConfig(processorConfig component.Config, rawConfig map[string]any) error {
-	if err := confmap.NewFromStringMap(rawConfig).Unmarshal(processorConfig); err != nil {
-		return err
-	}
-	return confmap.Validate(processorConfig)
-}
-
-// renderFilterProcessorConfig converts the filter settings of a monitoring resource to the configuration of the
-// collector's filter processor. The keys need to match
-// https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/filterprocessor/config.go and
-// the filter processor sections of daemonset.config.yaml.template and deployment.config.yaml.template.
-func renderFilterProcessorConfig(filter *dash0common.Filter) map[string]any {
-	rawConfig := map[string]any{}
-	if filter.ErrorMode != "" {
-		rawConfig["error_mode"] = string(filter.ErrorMode)
-	}
-	if filter.Traces != nil {
-		traces := map[string]any{}
-		addConditions(traces, "span", filter.Traces.SpanFilter)
-		addConditions(traces, "spanevent", filter.Traces.SpanEventFilter)
-		if len(traces) > 0 {
-			rawConfig["traces"] = traces
-		}
-	}
-	if filter.Metrics != nil {
-		metrics := map[string]any{}
-		addConditions(metrics, "metric", filter.Metrics.MetricFilter)
-		addConditions(metrics, "datapoint", filter.Metrics.DataPointFilter)
-		if len(metrics) > 0 {
-			rawConfig["metrics"] = metrics
-		}
-	}
-	if filter.Logs != nil {
-		logs := map[string]any{}
-		addConditions(logs, "log_record", filter.Logs.EffectiveLogRecordFilter())
-		if len(logs) > 0 {
-			rawConfig["logs"] = logs
-		}
-	}
-	if filter.Profiles != nil {
-		profiles := map[string]any{}
-		addConditions(profiles, "profile", filter.Profiles.ProfileFilter)
-		if len(profiles) > 0 {
-			rawConfig["profiles"] = profiles
-		}
-	}
-	return rawConfig
-}
-
-func addConditions(signalConfig map[string]any, key string, conditions []string) {
-	if len(conditions) == 0 {
-		return
-	}
-	signalConfig[key] = toAnySlice(conditions)
-}
-
-// renderTransformProcessorConfig converts the normalized transform settings of a monitoring resource to the
-// configuration of the collector's transform processor. The keys need to match
-// https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/transformprocessor/config.go
-// and the transform processor sections of daemonset.config.yaml.template and deployment.config.yaml.template.
-func renderTransformProcessorConfig(transform *dash0common.NormalizedTransformSpec) map[string]any {
-	rawConfig := map[string]any{}
-	if transform.ErrorMode != nil {
-		rawConfig["error_mode"] = string(*transform.ErrorMode)
-	}
-	addTransformGroups(rawConfig, "trace_statements", transform.Traces)
-	addTransformGroups(rawConfig, "metric_statements", transform.Metrics)
-	addTransformGroups(rawConfig, "log_statements", transform.Logs)
-	addTransformGroups(rawConfig, "profile_statements", transform.Profiles)
-	return rawConfig
-}
-
-func addTransformGroups(rawConfig map[string]any, key string, groups []dash0common.NormalizedTransformGroup) {
-	if len(groups) == 0 {
-		return
-	}
-	renderedGroups := make([]any, 0, len(groups))
-	for _, group := range groups {
-		renderedGroup := map[string]any{
-			"statements": toAnySlice(group.Statements),
-		}
-		if group.Context != nil {
-			renderedGroup["context"] = *group.Context
-		}
-		if group.ErrorMode != nil {
-			renderedGroup["error_mode"] = string(*group.ErrorMode)
-		}
-		if len(group.Conditions) > 0 {
-			renderedGroup["conditions"] = toAnySlice(group.Conditions)
-		}
-		renderedGroups = append(renderedGroups, renderedGroup)
-	}
-	rawConfig[key] = renderedGroups
-}
-
-func toAnySlice(values []string) []any {
-	converted := make([]any, 0, len(values))
-	for _, value := range values {
-		converted = append(converted, value)
-	}
-	return converted
 }

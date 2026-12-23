@@ -1,10 +1,10 @@
 module github.com/dash0hq/dash0-operator/images/pkg/common
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/dash0hq/dash0-operator/images/pkg/nodeuid v0.0.0
-	go.opentelemetry.io/contrib/bridges/otelzap v0.21.0
+	go.opentelemetry.io/contrib/bridges/otelzap v0.21.1
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc v0.24.0
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.24.0
@@ -15,8 +15,8 @@ require (
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/sdk/log v1.48.0
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
-	go.opentelemetry.io/proto/otlp v1.11.1
-	google.golang.org/grpc v1.85.0
+	go.opentelemetry.io/proto/otlp v1.12.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
@@ -31,11 +31,11 @@ require (
 	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
+	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 

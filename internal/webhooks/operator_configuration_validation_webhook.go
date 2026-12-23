@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync/atomic"
 
 	"go.uber.org/multierr"
@@ -20,6 +21,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
+	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
@@ -31,11 +33,11 @@ const ErrorMessageTelemetryCollectionDisabledViaHelm = "Telemetry collection has
 	"when it has been disabled via the Helm chart. Instead, run helm upgrade --install to set " +
 	"operator.telemetryCollectionEnabled: true via the Helm chart."
 
-const ErrorMessageAgent0ConnectorDisabledViaHelm = "The agent0-connector has been disabled via the Helm chart " +
-	"(operator.agent0Connector.enabled: false), but the provided Dash0 operator configuration resource has " +
-	"agent0Connector.enabled=true. The agent0-connector cannot be enabled via the operator configuration resource " +
-	"when it has been disabled via the Helm chart. Instead, run helm upgrade --install to set " +
-	"operator.agent0Connector.enabled: true via the Helm chart."
+const ErrorMessageKubectlConnectorDisabledViaHelm = "The kubectl connector has been disabled via the Helm chart " +
+	"(operator.kubectlConnector.enabled: false), but the provided Dash0 operator configuration resource has " +
+	"kubectlConnector.enabled=true (or the deprecated agent0Connector.enabled=true). The kubectl connector cannot be " +
+	"enabled via the operator configuration resource when it has been disabled via the Helm chart. Instead, run helm " +
+	"upgrade --install to set operator.kubectlConnector.enabled: true via the Helm chart."
 
 const ErrorMessageSyntheticsWorkerDisabledViaHelm = "The synthetics-worker has been disabled via the Helm chart " +
 	"(operator.syntheticsWorker.enabled: false), but the provided Dash0 operator configuration resource has " +
@@ -46,6 +48,11 @@ const ErrorMessageSyntheticsWorkerDisabledViaHelm = "The synthetics-worker has b
 const ErrorMessageSyntheticsWorkerEnabledWithoutInstances = "The synthetics-worker is enabled, but " +
 	"spec.syntheticsWorker.instances is empty. Configure at least one instance (locationId and authorization), or " +
 	"disable the synthetics-worker."
+
+const ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm = "Browser checks for the synthetics-worker have " +
+	"not been enabled via the Helm chart (operator.syntheticsWorker.browserChecks.enabled: false), but the provided " +
+	"Dash0 operator configuration resource enables browserChecks for the instance with locationId %s. Set " +
+	"operator.syntheticsWorker.browserChecks.enabled: true via the Helm chart first."
 
 const ErrorMessageEbpfProfilerDisabledViaHelm = "The eBPF profiler has been disabled via the Helm chart " +
 	"(operator.ebpfProfilerEnabled: false). Set operator.ebpfProfilerEnabled: true via Helm before enabling " +
@@ -109,6 +116,20 @@ const ErrorMessageOperatorConfigurationMonitoringTemplateInstrumentationDisabled
 	"is disabled via the Helm value %s. Please set " +
 	"monitoringTemplate.spec.instrumentWorkloads.mode to none."
 
+// ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled is the message for rejecting a
+// monitoring template with a setting that collects telemetry while telemetry collection is disabled.
+const ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled = "The provided Dash0 operator " +
+	"configuration resource has telemetry collection disabled (telemetryCollection.enabled=false), and yet its " +
+	"monitoring template has the setting %s. This is an invalid combination. Please either set " +
+	"telemetryCollection.enabled=true or %s."
+
+// WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled is the admission warning for a setting of
+// the monitoring template that collects telemetry, which an update carries over from the stored resource while
+// telemetry collection is disabled.
+const WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled = "Telemetry collection is disabled " +
+	"(telemetryCollection.enabled=false), but the monitoring template has the setting %s. Monitoring resources " +
+	"created via automatic namespace monitoring will have this setting turned off. Please %s."
+
 const ErrorMessageOperatorConfigurationMonitoringTemplateWithExport = "The provided Dash0 operator configuration resource has a monitoring template with `export`. Please use the " +
 	"`exports` field in the operator configuration and remove the `export` from the monitoringTemplate.spec."
 
@@ -118,14 +139,15 @@ const ErrorMessageOperatorConfigurationDash0ExportRequiredBySignalControl = "The
 	"resource before removing the Dash0 export."
 
 type OperatorConfigurationValidationWebhookHandler struct {
-	Client                            client.Client
-	EbpfProfilerEnabledViaHelm        bool
-	telemetryCollectionEnabledViaHelm bool
-	instrumentationEnabledViaHelm     bool
-	agent0ConnectorEnabledViaHelm     bool
-	syntheticsWorkerEnabledViaHelm    bool
-	extraConfig                       atomic.Pointer[util.ExtraConfig]
-	extraConfigDefaults               util.ExtraConfig
+	Client                                      client.Client
+	EbpfProfilerEnabledViaHelm                  bool
+	SyntheticsWorkerBrowserChecksEnabledViaHelm bool
+	telemetryCollectionEnabledViaHelm           bool
+	instrumentationEnabledViaHelm               bool
+	agent0ConnectorEnabledViaHelm               bool
+	syntheticsWorkerEnabledViaHelm              bool
+	extraConfig                                 atomic.Pointer[util.ExtraConfig]
+	extraConfigDefaults                         util.ExtraConfig
 }
 
 // NewOperatorConfigurationValidationWebhookHandler creates the validation webhook handler for operator configuration
@@ -196,15 +218,11 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
-	if response, denied := h.validateAgent0ConnectorEnabledConsistency(spec, request, logger); denied {
+	if response, denied := h.validateKubectlConnectorEnabledConsistency(spec, request, logger); denied {
 		return response
 	}
 
-	if response, denied := h.validateSyntheticsWorkerEnabledConsistency(spec, request, logger); denied {
-		return response
-	}
-
-	if response, denied := h.validateSyntheticsWorkerHasInstances(spec, request, logger); denied {
+	if response, denied := h.validateSyntheticsWorker(spec, request, logger); denied {
 		return response
 	}
 
@@ -257,8 +275,14 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return response
 	}
 
+	monitoringTemplateWarnings, response, denied :=
+		validateMonitoringTemplateWithTelemetryCollectionDisabled(spec, request, logger)
+	if denied {
+		return response
+	}
+
 	if !operatorConfigurationResource.HasDash0ExportConfigured() {
-		enabled, name, err := h.hasEnabledSignalControl(ctx)
+		enabled, name, err := hasEnabledSignalControl(ctx, h.Client)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
@@ -291,6 +315,7 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 	}
 
 	warnings := deprecatedLogRecordsFilterWarnings(spec.Filter, "spec.filter")
+	warnings = append(warnings, monitoringTemplateWarnings...)
 	if spec.MonitoringTemplate != nil {
 		warnings = append(
 			warnings,
@@ -302,7 +327,19 @@ func (h *OperatorConfigurationValidationWebhookHandler) Handle(ctx context.Conte
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	warnings = append(warnings, exportWarnings...)
+	warnings = append(warnings, deprecatedKubectlConnectorFieldWarnings(&spec)...)
 	return h.validateComponentSettings(request, spec, logger).WithWarnings(warnings...)
+}
+
+// deprecatedKubectlConnectorFieldWarnings returns one admission warning for each deprecated agent0Connector field that
+// the given spec sets.
+func deprecatedKubectlConnectorFieldWarnings(spec *dash0v1alpha1.Dash0OperatorConfigurationSpec) []string {
+	deprecatedFields := spec.DeprecatedKubectlConnectorFields()
+	warnings := make([]string, 0, len(deprecatedFields))
+	for _, deprecatedField := range deprecatedFields {
+		warnings = append(warnings, dash0v1alpha1.DeprecatedKubectlConnectorFieldMessage(deprecatedField))
+	}
+	return warnings
 }
 
 // exportWarnings returns admission warnings for export and Dash0 API settings which are valid, but either deprecated
@@ -387,6 +424,56 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateMonitoringTempla
 	)
 	logger.Warn(msg)
 	return admission.Denied(msg), true
+}
+
+// validateMonitoringTemplateWithTelemetryCollectionDisabled rejects a monitoring template with a setting that collects
+// telemetry while telemetry collection is disabled, since the monitoring validation webhook would reject every
+// monitoring resource created from it. An update that keeps such a setting from the stored resource is allowed with a
+// warning, so that an operator configuration resource stored while telemetry collection was enabled can still be
+// updated; automatic namespace monitoring turns these settings off when creating monitoring resources from it.
+func validateMonitoringTemplateWithTelemetryCollectionDisabled(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) ([]string, admission.Response, bool) {
+	if spec.MonitoringTemplate == nil || pointers.ReadBoolPointerWithDefault(spec.TelemetryCollection.Enabled, true) {
+		return nil, admission.Response{}, false
+	}
+	templateSpec := &spec.MonitoringTemplate.Spec
+	var warnings []string
+	for _, telemetryRelatedSetting := range util.TelemetryRelatedMonitoringSettings(templateSpec) {
+		if !telemetryRelatedSetting.IsExplicitlySet(templateSpec) {
+			continue
+		}
+		resolution := fmt.Sprintf(telemetryRelatedSetting.ResolutionFormat, "the monitoring template")
+		newlySet, errorResponse := isFeatureNewlyEnabled(
+			request,
+			logger,
+			fmt.Sprintf("monitoring template %s", telemetryRelatedSetting.Setting),
+			func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
+				return r.Spec.MonitoringTemplate != nil &&
+					telemetryRelatedSetting.IsExplicitlySet(&r.Spec.MonitoringTemplate.Spec)
+			},
+		)
+		if errorResponse != nil {
+			return nil, *errorResponse, true
+		}
+		if newlySet {
+			msg := fmt.Sprintf(
+				ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+				telemetryRelatedSetting.Setting,
+				resolution,
+			)
+			logger.Warn(msg)
+			return nil, admission.Denied(msg), true
+		}
+		warnings = append(warnings, fmt.Sprintf(
+			WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+			telemetryRelatedSetting.Setting,
+			resolution,
+		))
+	}
+	return warnings, admission.Response{}, false
 }
 
 // validateComponentSettings checks spec.components, unless an UPDATE leaves it unchanged.
@@ -522,20 +609,21 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateEbpfProfiler(
 	return admission.Response{}, false
 }
 
-// validateAgent0ConnectorEnabledConsistency rejects enabling the agent0-connector via the operator configuration
+// validateKubectlConnectorEnabledConsistency rejects enabling the kubectl connector via the operator configuration
 // resource when it has been disabled via the Helm chart. It returns denied=true together with the denial response
 // when that is the case.
-func (h *OperatorConfigurationValidationWebhookHandler) validateAgent0ConnectorEnabledConsistency(
+func (h *OperatorConfigurationValidationWebhookHandler) validateKubectlConnectorEnabledConsistency(
 	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
 	request admission.Request,
 	logger logd.Logger,
 ) (admission.Response, bool) {
-	if h.agent0ConnectorEnabledViaHelm || !pointers.ReadBoolPointerWithDefault(spec.Agent0Connector.Enabled, false) {
+	if h.agent0ConnectorEnabledViaHelm ||
+		!pointers.ReadBoolPointerWithDefault(spec.EffectiveKubectlConnector().Enabled, false) {
 		return admission.Response{}, false
 	}
-	newlyEnabled, errorResponse := isFeatureNewlyEnabled(request, logger, "agent0-connector",
+	newlyEnabled, errorResponse := isFeatureNewlyEnabled(request, logger, "kubectl connector",
 		func(r *dash0v1alpha1.Dash0OperatorConfiguration) bool {
-			return pointers.ReadBoolPointerWithDefault(r.Spec.Agent0Connector.Enabled, false)
+			return pointers.ReadBoolPointerWithDefault(r.Spec.EffectiveKubectlConnector().Enabled, false)
 		})
 	if errorResponse != nil {
 		return *errorResponse, true
@@ -543,8 +631,8 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateAgent0ConnectorE
 	if !newlyEnabled {
 		return admission.Response{}, false
 	}
-	logger.Warn(ErrorMessageAgent0ConnectorDisabledViaHelm)
-	return admission.Denied(ErrorMessageAgent0ConnectorDisabledViaHelm), true
+	logger.Warn(ErrorMessageKubectlConnectorDisabledViaHelm)
+	return admission.Denied(ErrorMessageKubectlConnectorDisabledViaHelm), true
 }
 
 // validateSyntheticsWorkerEnabledConsistency rejects enabling the synthetics-worker via the operator configuration
@@ -570,6 +658,62 @@ func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker
 	}
 	logger.Warn(ErrorMessageSyntheticsWorkerDisabledViaHelm)
 	return admission.Denied(ErrorMessageSyntheticsWorkerDisabledViaHelm), true
+}
+
+// validateSyntheticsWorker runs the validations of spec.syntheticsWorker and returns the first denial.
+func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorker(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) (admission.Response, bool) {
+	if response, denied := h.validateSyntheticsWorkerEnabledConsistency(spec, request, logger); denied {
+		return response, true
+	}
+	if response, denied := h.validateSyntheticsWorkerHasInstances(spec, request, logger); denied {
+		return response, true
+	}
+	return h.validateSyntheticsWorkerBrowserChecks(spec, request, logger)
+}
+
+// validateSyntheticsWorkerBrowserChecks rejects a request that newly enables browser checks for a synthetics-worker
+// instance while they have not been enabled via the Helm chart. Without the Helm value, the chart does not render the
+// OpenShift SecurityContextConstraints, and the operator deploys such an instance as an HTTP-only worker. An instance
+// that already had browser checks in the old resource is not rejected again, so that unrelated updates of an existing
+// resource keep working.
+func (h *OperatorConfigurationValidationWebhookHandler) validateSyntheticsWorkerBrowserChecks(
+	spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+	request admission.Request,
+	logger logd.Logger,
+) (admission.Response, bool) {
+	if h.SyntheticsWorkerBrowserChecksEnabledViaHelm {
+		return admission.Response{}, false
+	}
+	instances := spec.SyntheticsWorker.Instances
+	if !slices.ContainsFunc(instances, dash0v1alpha1.SyntheticsWorkerInstance.RunsBrowserChecks) {
+		return admission.Response{}, false
+	}
+	var oldInstances []dash0v1alpha1.SyntheticsWorkerInstance
+	if _, errorResponse := isFeatureNewlyEnabled(request, logger, "synthetics-worker browser checks",
+		func(old *dash0v1alpha1.Dash0OperatorConfiguration) bool {
+			oldInstances = old.Spec.SyntheticsWorker.Instances
+			return false
+		}); errorResponse != nil {
+		return *errorResponse, true
+	}
+	for _, instance := range instances {
+		if instance.RunsBrowserChecks() && !hadBrowserChecks(oldInstances, instance.LocationID) {
+			message := fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, instance.LocationID)
+			logger.Warn(message)
+			return admission.Denied(message), true
+		}
+	}
+	return admission.Response{}, false
+}
+
+func hadBrowserChecks(oldInstances []dash0v1alpha1.SyntheticsWorkerInstance, locationID string) bool {
+	return slices.ContainsFunc(oldInstances, func(old dash0v1alpha1.SyntheticsWorkerInstance) bool {
+		return old.LocationID == locationID && old.RunsBrowserChecks()
+	})
 }
 
 // validateSyntheticsWorkerHasInstances rejects a request that newly enables the synthetics-worker, or newly clears
@@ -719,10 +863,10 @@ func validateOttlOfOperatorConfiguration(
 	var errors error
 
 	if spec.Filter != nil {
-		errors = multierr.Append(errors, validateFilter(spec.Filter))
+		errors = multierr.Append(errors, otelcolresources.ValidateFilter(spec.Filter))
 	}
 	if spec.NormalizedTransformSpec != nil {
-		errors = multierr.Append(errors, validateTransform(spec.NormalizedTransformSpec))
+		errors = multierr.Append(errors, otelcolresources.ValidateTransform(spec.NormalizedTransformSpec))
 	}
 
 	if errors != nil {
@@ -732,11 +876,10 @@ func validateOttlOfOperatorConfiguration(
 }
 
 // hasEnabledSignalControl reports whether an enabled Dash0SignalControl resource exists in the cluster. It returns the
-// name of the first such resource for logging. Signal Control requires a Dash0 export, so the operator configuration
-// must not drop its Dash0 export while Signal Control is enabled.
-func (h *OperatorConfigurationValidationWebhookHandler) hasEnabledSignalControl(ctx context.Context) (bool, string, error) {
+// name of the first such resource for logging.
+func hasEnabledSignalControl(ctx context.Context, k8sClient client.Client) (bool, string, error) {
 	allSignalControlResources := &dash0v1alpha1.Dash0SignalControlList{}
-	if err := h.Client.List(ctx, allSignalControlResources); err != nil {
+	if err := k8sClient.List(ctx, allSignalControlResources); err != nil {
 		// The Dash0SignalControl CRD is only installed when operator.signalControl.enabled is true. Without it, listing
 		// fails with a no-match error, which means no Signal Control resource can exist, not that the check failed.
 		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {

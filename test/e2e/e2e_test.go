@@ -82,6 +82,9 @@ var _ = Describe("Dash0 Operator", Ordered, ContinueOnFailure, func() {
 			e2ePrint("%s not found, assuming required environment variables are set via other means\n", dotEnvFile)
 		}
 
+		if logsDir := os.Getenv("E2E_LOGS_DIR"); logsDir != "" {
+			collectedLogsBaseDir = logsDir
+		}
 		createDirAndDeleteOldCollectedLogs()
 
 		e2eKubernetesContext = os.Getenv("E2E_KUBECTX")
@@ -174,8 +177,11 @@ var _ = Describe("Dash0 Operator", Ordered, ContinueOnFailure, func() {
 	// MAINTENANCE NOTE: The test suites (`Describe`) are not necessarily grouped by topics, but they are grouped by the
 	// setup they require. I.e. all tests that work with a pre-existing operator deployment with the same standard
 	// configuration are grouped together etc. This helps with the test execution speed.
+	// Specs without a shard label (e2eShard1Label etc.) on any of their containers run in the third shard in CI (see
+	// test-resources/bin/e2e-shards.sh), so a large new top-level container should get a label that keeps the shards
+	// balanced.
 
-	Context("with an existing operator deployment and operation configuration resource", func() {
+	Context("with an existing operator deployment and operation configuration resource", Label(e2eShard1Label), func() {
 		var operatorStartupTimeLowerBound time.Time
 		BeforeAll(func() {
 			operatorStartupTimeLowerBound = time.Now()
@@ -1305,7 +1311,7 @@ spec:
 				})
 			})
 
-			It("should not deploy the agent0-connector since the default for agent0Connector.enabled is `false`", func() {
+			It("should not deploy the agent0-connector since the default for kubectlConnector.enabled is `false`", func() {
 				agent0ConnectorDeployment := operatorHelmReleaseName + "-agent0-connector"
 				By("verifying that the agent0-connector deployment does not exist")
 				Expect(runAndIgnoreOutput(
@@ -2038,6 +2044,57 @@ trace_statements:
 					}, verifyTelemetryTimeout, pollingInterval).Should(Succeed())
 				})
 
+				It("resolves a file reference in a transform to an empty string", func() {
+					// The file provider of the collector image resolves every file other than the collector configuration
+					// file to an empty string. With a provider that reads any file, the attributes would end with the token.
+					fileReference := "${file:/var/run/secrets/kubernetes.io/serviceaccount/token}"
+					transform := "\ntrace_statements:\n"
+					for _, attribute := range []string{"http.target", "url.query"} {
+						transform += fmt.Sprintf(
+							`- 'set(span.attributes[%[1]q], Concat([span.attributes[%[1]q], "&file=", %[2]q], ""))`+
+								` where span.attributes[%[1]q] != nil'`+"\n",
+							attribute,
+							fileReference,
+						)
+					}
+					minTimestampCollectorConfigReload := time.Now()
+					deployDash0MonitoringResourceWithRetry(
+						applicationUnderTestNamespace,
+						dash0MonitoringValues{
+							InstrumentWorkloadsMode: dash0common.InstrumentWorkloadsModeAll,
+							Endpoint:                defaultEndpoint,
+							Token:                   defaultToken,
+							Transform:               transform,
+						},
+						operatorNamespace,
+					)
+					verifyDaemonSetCollectorConfigMapContainsString(operatorNamespace, fmt.Sprintf("%q", fileReference))
+					verifyCollectorHasReloadedItsConfiguration(collectorDaemonSetNameQualified, minTimestampCollectorConfigReload)
+
+					testId := uuid.New().String()
+					timestampLowerBound := time.Now()
+					By("verifying that the file reference has been resolved to an empty string")
+					Eventually(func(g Gomega) {
+						route := testEndpoint
+						query := fmt.Sprintf("id=%s", testId)
+
+						sendRequest(g, runtimeTypeNodeJs, workloadTypeDeployment, route, query)
+
+						askTelemetryMatcherForMatchingSpans(
+							g,
+							shared.ExpectAtLeastOne,
+							runtimeTypeNodeJs,
+							workloadTypeDeployment,
+							false,
+							false,
+							timestampLowerBound,
+							route,
+							query+"&file=",
+							"",
+						)
+					}, verifyTelemetryTimeout, pollingInterval).Should(Succeed())
+				})
+
 				It("rejects a monitoring resource with an invalid transform in the basic configuration style", func() {
 					transform :=
 						`
@@ -2747,10 +2804,10 @@ log_statements:
 				&images,
 				false,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 				},
 			)
 		})
@@ -3040,16 +3097,16 @@ spec:
 				"",
 				&images,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 
 					// The additional rules are added to the default rules: they grant read access to config maps,
 					// which the default rules deliberately exclude.
-					"operator.agent0Connector.clusterRole.additionalRules[0].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.additionalRules[0].resources":    "{configmaps}",
-					"operator.agent0Connector.clusterRole.additionalRules[0].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].resources":    "{configmaps}",
+					"operator.kubectlConnector.clusterRole.additionalRules[0].verbs":        "{get,list}",
 				},
 			)
 
@@ -3174,6 +3231,57 @@ spec:
 		})
 	}) // end of suite "with the synthetics-worker enabled and a manually managed operator configuration resource"
 
+	Context("with synthetics-worker browser checks enabled", Ordered, func() {
+		BeforeAll(func() {
+			By("installing the outbound-connector mock")
+			installOutboundConnectorMock()
+
+			By("deploying the Dash0 operator with synthetics-worker browser checks enabled")
+			deployOperatorWithoutAutoOperationConfiguration(
+				operatorNamespace,
+				operatorHelmChart,
+				operatorHelmChartUrl,
+				"",
+				&images,
+				map[string]string{
+					"operator.syntheticsWorker.enabled":               "true",
+					"operator.syntheticsWorker.serverAddress":         outboundConnectorMockGrpcEndpoint,
+					"operator.syntheticsWorker.insecure":              "true",
+					"operator.syntheticsWorker.browserChecks.enabled": "true",
+				},
+			)
+
+			By("deploying the Dash0 operator configuration resource with a browser checks instance")
+			deployDash0OperatorConfigurationResource(dash0OperatorConfigurationValues{
+				SelfMonitoringEnabled:        false,
+				Endpoint:                     defaultEndpoint,
+				Token:                        defaultToken,
+				ApiEndpoint:                  dash0ApiMockServiceBaseUrl,
+				ClusterName:                  e2eKubernetesContext,
+				TelemetryCollectionEnabled:   false,
+				SyntheticsWorkerLocationId:   syntheticsWorkerLocationId,
+				SyntheticsWorkerToken:        syntheticsWorkerToken,
+				SyntheticsWorkerBrowserSlots: 1,
+			}, operatorNamespace, operatorHelmChart)
+		})
+
+		AfterAll(func() {
+			undeployDash0OperatorConfigurationResource()
+			undeployOperator(operatorNamespace)
+			uninstallOutboundConnectorMock()
+		})
+
+		It("deploys a synthetics-worker that starts its browser host without privilege escalation, and still "+
+			"executes HTTP checks", func() {
+			waitForSyntheticsWorkerDeploymentToBecomeAvailable(syntheticsWorkerLocationId)
+			verifySyntheticsWorkerRunsWithBrowserCheckPrivileges(syntheticsWorkerLocationId)
+			verifySyntheticsWorkerBrowserHostIsUp(syntheticsWorkerLocationId)
+			workerId := verifySyntheticsWorkerIsConnectedToOutboundConnectorMock(
+				syntheticsWorkerLocationId, syntheticsWorkerToken, "")
+			verifySyntheticsWorkerExecutesHttpCheck(syntheticsWorkerLocationId, workerId)
+		})
+	}) // end of suite "with synthetics-worker browser checks enabled"
+
 	Context("with the agent0-connector, a custom cluster role and command allowlist", Ordered, func() {
 		var pseudoClusterUid string
 
@@ -3198,38 +3306,38 @@ spec:
 				&images,
 				false,
 				map[string]string{
-					"operator.agent0Connector.enabled":       "true",
-					"operator.agent0Connector.serverAddress": outboundConnectorMockGrpcEndpoint,
-					"operator.agent0Connector.token":         agent0ConnectorDummyToken,
-					"operator.agent0Connector.insecure":      "true",
+					"operator.kubectlConnector.enabled":       "true",
+					"operator.kubectlConnector.serverAddress": outboundConnectorMockGrpcEndpoint,
+					"operator.kubectlConnector.token":         agent0ConnectorDummyToken,
+					"operator.kubectlConnector.insecure":      "true",
 
 					// The custom rules replace the operator's default rules entirely: they grant read access to config
 					// maps and pod logs, which the default rules deliberately exclude, and they do not grant access to
 					// namespaces, which the default rules do cover.
-					"operator.agent0Connector.clusterRole.rules[0].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[0].resources":    "{configmaps}",
-					"operator.agent0Connector.clusterRole.rules[0].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[0].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[0].resources":    "{configmaps}",
+					"operator.kubectlConnector.clusterRole.rules[0].verbs":        "{get,list}",
 					// "get" for the required API discovery URLs (/api, /apis, /openapi/v3, ...) is usually granted automatically
 					// via the group system:authenticated/cluster role binding system:discovery cluster, so this is not necessary
 					// in most clusters, but it also does not hurt to set this anyway.
-					"operator.agent0Connector.clusterRole.rules[1].nonResourceURLs": "{/api,/api/*,/apis,/apis/*," +
+					"operator.kubectlConnector.clusterRole.rules[1].nonResourceURLs": "{/api,/api/*,/apis,/apis/*," +
 						"/healthz,/livez,/openapi,/openapi/*,/readyz,/version,/version/}",
-					"operator.agent0Connector.clusterRole.rules[1].verbs":        "{get}",
-					"operator.agent0Connector.clusterRole.rules[2].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[2].resources":    "{pods}",
-					"operator.agent0Connector.clusterRole.rules[2].verbs":        "{get,list}",
-					"operator.agent0Connector.clusterRole.rules[3].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[3].resources":    "{pods/log}",
-					"operator.agent0Connector.clusterRole.rules[3].verbs":        "{get}",
+					"operator.kubectlConnector.clusterRole.rules[1].verbs":        "{get}",
+					"operator.kubectlConnector.clusterRole.rules[2].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[2].resources":    "{pods}",
+					"operator.kubectlConnector.clusterRole.rules[2].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[3].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[3].resources":    "{pods/log}",
+					"operator.kubectlConnector.clusterRole.rules[3].verbs":        "{get}",
 					// Events are granted so that the allowlist, not RBAC, is what keeps "kubectl events" from being executed.
-					"operator.agent0Connector.clusterRole.rules[4].apiGroups[0]": "",
-					"operator.agent0Connector.clusterRole.rules[4].resources":    "{events}",
-					"operator.agent0Connector.clusterRole.rules[4].verbs":        "{get,list}",
+					"operator.kubectlConnector.clusterRole.rules[4].apiGroups[0]": "",
+					"operator.kubectlConnector.clusterRole.rules[4].resources":    "{events}",
+					"operator.kubectlConnector.clusterRole.rules[4].verbs":        "{get,list}",
 
 					// Helm merges these values into the default allowlist, all other kubectl commands keep their
 					// default setting.
-					"operator.agent0Connector.allowedKubectlCommands.logs":         "true",
-					"operator.agent0Connector.allowedKubectlCommands.cluster-info": "false",
+					"operator.kubectlConnector.allowedKubectlCommands.logs":         "true",
+					"operator.kubectlConnector.allowedKubectlCommands.cluster-info": "false",
 				},
 			)
 		})
@@ -3426,8 +3534,8 @@ spec:
 				g.Expect(response.Stderr).To(Equal(
 					"dash0 agent0-connector rejected the command: the kubectl command \"cluster-info\" has been " +
 						"disabled in the configuration of the agent0-connector (via the Helm value " +
-						"operator.agent0Connector.allowedKubectlCommands, or " +
-						"spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
+						"operator.kubectlConnector.allowedKubectlCommands, or " +
+						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
 						"\"api-resources\", \"api-versions\", \"auth\", \"explain\", \"get\", \"logs\", \"top\" " +
 						"and \"version\"",
@@ -3512,8 +3620,8 @@ spec:
 				g.Expect(response.Stderr).To(Equal(
 					"dash0 agent0-connector rejected the command: the kubectl command \"events\" has been " +
 						"disabled in the configuration of the agent0-connector (via the Helm value " +
-						"operator.agent0Connector.allowedKubectlCommands, or " +
-						"spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
+						"operator.kubectlConnector.allowedKubectlCommands, or " +
+						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
 						"\"api-resources\", \"api-versions\", \"auth\", \"explain\", \"get\", \"logs\", \"top\" " +
 						"and \"version\"",
@@ -3552,7 +3660,7 @@ spec:
 		})
 	}) // end of suite "with an existing operator deployment without an operation configuration resource"
 
-	Context("without an existing operator deployment", func() {
+	Context("without an existing operator deployment", Label(e2eShard2Label), func() {
 
 		Describe("collect basic metrics without having a Dash0 monitoring resource", func() {
 
@@ -3746,6 +3854,85 @@ spec:
 				}, 20*time.Second, pollingInterval).Should(Succeed())
 				verifyThatTargetAllocatorIsNotDeployed(operatorNamespace)
 				verifyInstrumentationWebhookIsNotRegistered()
+			})
+		})
+
+		Describe("with operator.telemetryCollectionEnabled=false and automatic namespace monitoring via Helm values", func() {
+			const autoMonitoredNamespace = "e2e-test-ns-iac-auto-monitoring"
+
+			BeforeAll(func() {
+				installDash0ApiMock()
+			})
+
+			AfterAll(func() {
+				removePersesDashboardResource(autoMonitoredNamespace, persesDashboardV1Alpha2)
+				undeployOperator(operatorNamespace)
+				uninstallDash0ApiMock()
+				By("removing the test namespace")
+				_ = runAndIgnoreOutput(
+					exec.Command("kubectl", "delete", "ns", autoMonitoredNamespace, "--ignore-not-found"))
+			})
+
+			It("should create monitoring resources without telemetry collection and synchronize Dash0 resources", func() {
+				recreateNamespaceWithLabel(
+					autoMonitoredNamespace,
+					map[string]string{"dash0.com/e2e-iac-auto-opt-in": "\"true\""},
+				)
+
+				By("deploying the Dash0 operator with telemetryCollectionEnabled=false and automatic namespace monitoring")
+				Expect(deployOperator(
+					operatorNamespace,
+					operatorHelmChart,
+					operatorHelmChartUrl,
+					"",
+					&images,
+					&startup.OperatorConfigurationValues{
+						Endpoint:                   defaultEndpoint,
+						ApiEndpoint:                dash0ApiMockServiceBaseUrl,
+						Token:                      defaultToken,
+						TelemetryCollectionEnabled: false,
+					},
+					map[string]string{
+						"operator.autoMonitorNamespaces.enabled":       "true",
+						"operator.autoMonitorNamespaces.labelSelector": "dash0.com/e2e-iac-auto-opt-in==true",
+					},
+				)).To(Succeed())
+
+				waitForAutoOperatorConfigurationResourceToBecomeAvailable()
+				waitForMonitoringResourceToBecomeAvailable(autoMonitoredNamespace, util.MonitoringAutoResourceDefaultName)
+
+				By("verifying that the automatically created monitoring resource has telemetry collection turned off")
+				output, err := run(exec.Command(
+					"kubectl",
+					"get",
+					"--namespace",
+					autoMonitoredNamespace,
+					fmt.Sprintf("dash0monitorings.operator.dash0.com/%s", util.MonitoringAutoResourceDefaultName),
+					"-o",
+					"jsonpath={.spec.instrumentWorkloads.mode} {.spec.logCollection.enabled} "+
+						"{.spec.eventCollection.enabled} {.spec.prometheusScraping.enabled}",
+				))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(output).To(Equal("none false false false"))
+
+				deployPersesDashboardResource(autoMonitoredNamespace, persesDashboardV1Alpha2)
+				routeRegex := fmt.Sprintf(
+					"/api/dashboards/dash0-operator_.*_default_%s_%s\\?dataset=default",
+					autoMonitoredNamespace,
+					persesDashboardName(persesDashboardV1Alpha2),
+				)
+				By("verifying the dashboard has been synchronized to the Dash0 API via PUT")
+				req := fetchCapturedApiRequest(routeRegex, 0)
+				Expect(req.Method).To(Equal("PUT"))
+				Expect(req.Body).ToNot(BeNil())
+				Expect(*req.Body).To(ContainSubstring("This is a test dashboard."))
+				verifyApiSyncRequest(req)
+
+				By("validating that the OpenTelemetry collectors do not exist")
+				Consistently(func(g Gomega) {
+					verifyCollectorDaemonSetIsNotPresent(g)
+					verifyCollectorDeploymentIsNotPresent(g)
+				}, 10*time.Second, pollingInterval).Should(Succeed())
 			})
 		})
 
@@ -4063,7 +4250,6 @@ spec:
 			})
 		})
 
-		//nolint:dupl
 		Describe("with Python auto-instrumentation disabled", func() {
 			BeforeAll(func() {
 				By("deploying the Dash0 operator")
@@ -4091,46 +4277,11 @@ spec:
 			})
 
 			It("should not instrument Python if Python auto-instrumentation is disabled", func() {
-				testId := generateNewTestId(runtimeTypePython, workloadTypeDeployment)
-				query := fmt.Sprintf("id=%s", testId)
-				By("installing the Python deployment")
-				Expect(installPythonDeployment(applicationUnderTestNamespace)).To(Succeed())
-
-				By("waiting for the Python deployment to get modified (polling its labels and events to check)")
-				Eventually(func(g Gomega) {
-					verifyLabels(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypePython,
-						workloadTypeDeployment,
-						true,
-						images,
-						"webhook",
-					)
-					verifySuccessfulInstrumentationEvent(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypePython,
-						workloadTypeDeployment,
-						"webhook",
-					)
-				}, labelChangeTimeout, pollingInterval).Should(Succeed())
-
-				waitForApplicationToBecomeResponsive(
+				installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+					applicationUnderTestNamespace,
 					runtimeTypePython,
-					workloadTypeDeployment,
-					testEndpoint,
-					query,
+					images,
 				)
-				secondsToCheckForSpans := 20
-				By(
-					fmt.Sprintf("verifying that no spans are produced (checking for %d seconds)",
-						secondsToCheckForSpans,
-					))
-				timestampLowerBound := time.Now()
-				Consistently(func(g Gomega) {
-					verifyNoSpans(g, runtimeTypePython, workloadTypeDeployment, testEndpoint, query, timestampLowerBound)
-				}, time.Duration(secondsToCheckForSpans)*time.Second, 1*time.Second).Should(Succeed())
 			})
 		})
 
@@ -4207,7 +4358,6 @@ spec:
 			})
 		})
 
-		//nolint:dupl
 		Describe("with Ruby auto-instrumentation disabled", func() {
 			BeforeAll(func() {
 				By("deploying the Dash0 operator")
@@ -4235,46 +4385,74 @@ spec:
 			})
 
 			It("should not instrument Ruby if Ruby auto-instrumentation is disabled", func() {
-				testId := generateNewTestId(runtimeTypeRuby, workloadTypeDeployment)
-				query := fmt.Sprintf("id=%s", testId)
-				By("installing the Ruby deployment")
-				Expect(installRubyDeployment(applicationUnderTestNamespace)).To(Succeed())
-
-				By("waiting for the Ruby deployment to get modified (polling its labels and events to check)")
-				Eventually(func(g Gomega) {
-					verifyLabels(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypeRuby,
-						workloadTypeDeployment,
-						true,
-						images,
-						"webhook",
-					)
-					verifySuccessfulInstrumentationEvent(
-						g,
-						applicationUnderTestNamespace,
-						runtimeTypeRuby,
-						workloadTypeDeployment,
-						"webhook",
-					)
-				}, labelChangeTimeout, pollingInterval).Should(Succeed())
-
-				waitForApplicationToBecomeResponsive(
+				installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+					applicationUnderTestNamespace,
 					runtimeTypeRuby,
-					workloadTypeDeployment,
-					testEndpoint,
-					query,
+					images,
 				)
-				secondsToCheckForSpans := 20
-				By(
-					fmt.Sprintf("verifying that no spans are produced (checking for %d seconds)",
-						secondsToCheckForSpans,
-					))
-				timestampLowerBound := time.Now()
-				Consistently(func(g Gomega) {
-					verifyNoSpans(g, runtimeTypeRuby, workloadTypeDeployment, testEndpoint, query, timestampLowerBound)
-				}, time.Duration(secondsToCheckForSpans)*time.Second, 1*time.Second).Should(Succeed())
+			})
+		})
+
+		Describe("with .NET, JVM and Node.js auto-instrumentation disabled", func() {
+			BeforeAll(func() {
+				By("deploying the Dash0 operator")
+				deployOperatorWithDefaultAutoOperationConfiguration(
+					operatorNamespace,
+					operatorHelmChart,
+					operatorHelmChartUrl,
+					"",
+					&images,
+					true,
+					map[string]string{
+						"operator.instrumentation.enableDotnetAutoInstrumentation": "false",
+						"operator.instrumentation.enableJvmAutoInstrumentation":    "false",
+						"operator.instrumentation.enableNodeJsAutoInstrumentation": "false",
+					},
+				)
+				deployDash0MonitoringResourceWithRetry(
+					applicationUnderTestNamespace,
+					dash0MonitoringValuesDefault,
+					operatorNamespace,
+				)
+			})
+
+			AfterAll(func() {
+				undeployDash0MonitoringResource(applicationUnderTestNamespace)
+				undeployOperator(operatorNamespace)
+			})
+
+			DescribeTable("should not instrument a runtime for which auto-instrumentation is disabled",
+				func(runtime runtimeType) {
+					installDeploymentAndVerifyThatRuntimeIsNotAutoInstrumented(
+						applicationUnderTestNamespace,
+						runtime,
+						images,
+					)
+				},
+				Entry("should not instrument .NET", runtimeTypeDotnet),
+				Entry("should not instrument the JVM", runtimeTypeJvm),
+				Entry("should not instrument Node.js", runtimeTypeNodeJs),
+			)
+
+			It("should still instrument runtimes for which auto-instrumentation is enabled", func() {
+				testId := generateNewTestId(runtimeTypePython, workloadTypeDeployment)
+				By("installing the Python deployment")
+				Expect(installTestAppWorkload(
+					runtimeTypePython,
+					workloadTypeDeployment,
+					applicationUnderTestNamespace,
+					testId,
+					nil,
+					nil,
+				)).To(Succeed())
+				verifyThatWorkloadHasBeenInstrumented(
+					applicationUnderTestNamespace,
+					runtimeTypePython,
+					workloadTypeDeployment,
+					testId,
+					images,
+					"webhook",
+				)
 			})
 		})
 
@@ -5055,7 +5233,7 @@ spec:
 			})
 		})
 
-		Describe("operator upgrade", func() {
+		Describe("operator upgrade", Label(e2eShard3Label), func() {
 			AfterAll(func() {
 				undeployOperator(operatorNamespace)
 			})
@@ -5395,7 +5573,7 @@ spec:
 			})
 		})
 
-		Describe("operator removal", func() {
+		Describe("operator removal", Label(e2eShard3Label), func() {
 
 			const (
 				namespace1 = "e2e-test-ns-removal-1"
@@ -5546,7 +5724,7 @@ spec:
 			})
 		})
 
-		Context("auto-namespace monitoring", func() {
+		Context("auto-namespace monitoring", Label(e2eShard3Label), func() {
 
 			const (
 				namespaceExisting              = "e2e-test-ns-existing"
@@ -6088,7 +6266,7 @@ spec:
 			})
 		})
 
-		Context("iac periodic retry", Ordered, func() {
+		Context("iac periodic retry", Ordered, Label(e2eShard3Label), func() {
 			BeforeAll(func() {
 				installDash0ApiMock()
 
@@ -6440,6 +6618,7 @@ spec:
 					"operator.ebpfProfiler.pidNamespaceTranslationMode": "auto",
 				},
 			)
+			minTimestampCollectorConfigReload := time.Now()
 			deployDash0MonitoringResourceWithRetry(
 				applicationUnderTestNamespace,
 				dash0MonitoringValuesDefault,
@@ -6447,6 +6626,14 @@ spec:
 			)
 			Expect(installNodeJsDeployment(applicationUnderTestNamespace)).To(Succeed())
 			waitForEbpfProfilerToStart(operatorNamespace)
+			// The daemonset collectors drop profiles from namespaces that are not monitored. Each collector pod picks up
+			// the updated config map with a delay of up to a minute, so polling for profiles before every pod has
+			// reloaded its configuration can miss the profiles from the application under test.
+			verifyDaemonSetCollectorConfigMapContainsString(
+				operatorNamespace,
+				fmt.Sprintf(`and resource.attributes["k8s.namespace.name"] != "%s"`, applicationUnderTestNamespace),
+			)
+			verifyCollectorHasReloadedItsConfiguration(collectorDaemonSetNameQualified, minTimestampCollectorConfigReload)
 		})
 
 		AfterAll(func() {

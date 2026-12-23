@@ -20,14 +20,16 @@ const (
 	onlyHttpSyntheticChecksReason        = "the custom resource only supports http checks"
 	errorAssertionValueReason            = "the custom resource has one value field for all assertion kinds, the " +
 		"values of error assertions are restricted by a CEL validation rule"
+	valuelessAssertionsReason = "only the tls_certificate_key, tls_key_exchange_group_support and " +
+		"tls_version_support assertions have no value, the custom resource does not support them yet"
 	movedToConfigReason        = "assembled into spec.config by prepareNotificationChannelApiPayload"
 	sloMetricSourceSpecReason  = "an untyped map in the API client, see slo_definition_roundtrip_test.go"
 	sloNotSupportedByApiReason = "accepted for OpenSLO compatibility, but ignored or rejected by the Dash0 API"
-	sloThresholdReason         = "threshold SLOs, which the API client documents as not supported yet"
-	sloOnlyRatioMetricReason   = "the custom resource only supports an inline ratioMetric indicator, the only " +
-		"kind of indicator the API client documents as supported"
+	sloInlineIndicatorReason   = "the custom resource only supports an inline indicator, the only kind of " +
+		"indicator the API client documents as supported"
 	sloPrometheusOnlyReason = "the API client documents Prometheus as the only supported metric source"
 	sloTimeWindowReason     = "the API client documents a rolling 28d (4w) window as the only supported time window"
+	sloTimeSliceReason      = "the API client documents 1m as the only supported time slice size"
 )
 
 var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
@@ -64,6 +66,33 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 			"only in client: plugin.spec.script":                                                     onlyHttpSyntheticChecksReason,
 			"required only in CRD: plugin.spec.assertions":                                           onlyHttpSyntheticChecksReason,
 			"required only in CRD: plugin.spec.request":                                              onlyHttpSyntheticChecksReason,
+
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_certificate_issuer":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_certificate_key":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_cipher_suite":               notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_key_exchange_group":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_key_exchange_group_support": notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_version":                    notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_version_support":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_certificate_issuer":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_certificate_key":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_cipher_suite":               notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_key_exchange_group":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_key_exchange_group_support": notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_version":                    notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_version_support":            notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.algorithm":                                   notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.bits":                                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.expect":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.groups":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.versions":                                    notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.algorithm":                                   notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.bits":                                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.expect":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.groups":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.versions":                                    notSupportedByDash0SyntheticCheckYet,
+			"required only in CRD: plugin.spec.assertions.criticalAssertions.spec.value":                                 valuelessAssertionsReason,
+			"required only in CRD: plugin.spec.assertions.degradedAssertions.spec.value":                                 valuelessAssertionsReason,
 		},
 	}},
 	{"Dash0NotificationChannel", crdSchemaDriftCheck{
@@ -99,8 +128,14 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 	notificationChannelConfigCheck("pagerdutyConfig", reflect.TypeFor[dash0apiclient.PagerDutyConfig]()),
 	notificationChannelConfigCheck("teamsWebhookConfig", reflect.TypeFor[dash0apiclient.TeamsWebhookConfig]()),
 	notificationChannelConfigCheck("discordWebhookConfig", reflect.TypeFor[dash0apiclient.DiscordWebhookConfig]()),
-	notificationChannelConfigCheck("googleChatWebhookConfig",
-		reflect.TypeFor[dash0apiclient.GoogleChatWebhookConfig]()),
+	func() namedCrdSchemaDriftCheck {
+		check := notificationChannelConfigCheck("googleChatWebhookConfig",
+			reflect.TypeFor[dash0apiclient.GoogleChatWebhookConfig]())
+		check.check.allowedDifferences = map[string]string{
+			"only in client: threadByAlert": "not supported by Dash0NotificationChannel yet",
+		}
+		return check
+	}(),
 	notificationChannelConfigCheck("ilertConfig", reflect.TypeFor[dash0apiclient.IlertConfig]()),
 	notificationChannelConfigCheck("allQuietConfig", reflect.TypeFor[dash0apiclient.AllQuietConfig]()),
 	notificationChannelConfigCheck("mattermostWebhookConfig",
@@ -111,6 +146,7 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SamplingSpec](),
 		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0SamplingRule yet",
 			"required only in client: conditions.spec": "the custom resource does not require a spec for error " +
 				"conditions, which have no settings; transformToSamplingApiPayload adds an empty spec",
 			"type: conditions.spec.rate: string in CRD, number in client": "custom resources avoid floating point " +
@@ -122,6 +158,9 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SpamFilterSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0SpamFilter yet",
+		},
 	}},
 	{"Dash0SignalToMetrics", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0signaltometrics.yaml",
@@ -130,6 +169,7 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		clientType: reflect.TypeFor[dash0apiclient.SignalToMetricsSpec](),
 		allowedDifferences: map[string]string{
 			"only in client: alternativeDatasetId": "not supported by Dash0SignalToMetrics yet",
+			"only in client: labels":               "not supported by Dash0SignalToMetrics yet",
 			"only in client: targetDatasetMode":    "not supported by Dash0SignalToMetrics yet",
 		},
 	}},
@@ -138,21 +178,39 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TimeSeriesAggregationSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0TimeSeriesAggregation yet",
+		},
 	}},
 	{"Dash0TelemetryTransformationRule", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0telemetrytransformationrules.yaml",
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0TelemetryTransformationRule yet",
+		},
+	}},
+	{"Dash0Dataset", crdSchemaDriftCheck{
+		crdFile:    "dash0.com_dash0datasets.yaml",
+		version:    "v1alpha1",
+		schemaPath: "spec",
+		clientType: reflect.TypeFor[dash0apiclient.DatasetSpec](),
+		allowedDifferences: map[string]string{
+			"only in CRD: display": "sent as metadata.name, like spec.display.name of Dash0Team",
+			"required only in CRD: slug": "stricter in the custom resource, the slug identifies the dataset and " +
+				"cannot change",
+			"enum only in CRD: permissions.role": "stricter in the custom resource, basic_member is the only role the " +
+				"Dash0 API accepts in a dataset grant",
+			"only in client: processing.tracesSamplingFloor": "not supported by Dash0Dataset yet",
+			"only in client: retention.sessionReplays":       "not supported by Dash0Dataset yet",
+		},
 	}},
 	{"Dash0GenerativeAiEvaluation", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0generativeaievaluations.yaml",
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.GenerativeAiEvaluationSpec](),
-		allowedDifferences: map[string]string{
-			"only in client: judge.output.spec.levels": "not supported by Dash0GenerativeAiEvaluation yet",
-		},
 	}},
 	{"Dash0Team", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0teams.yaml",
@@ -170,36 +228,34 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 			"only in CRD: indicator.spec.ratioMetric.bad.metricSource.spec.query":           sloMetricSourceSpecReason,
 			"only in CRD: indicator.spec.ratioMetric.total.metricSource.spec.query":         sloMetricSourceSpecReason,
 			"only in CRD: indicator.spec.ratioMetric.raw.metricSource.spec.query":           sloMetricSourceSpecReason,
+			"only in CRD: indicator.spec.thresholdMetric.metricSource.spec.query":           sloMetricSourceSpecReason,
 			"only in client: alertPolicies":                                                 sloNotSupportedByApiReason,
 			"only in client: indicatorRef":                                                  sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.good.metricSource.metricSourceRef":  sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.bad.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.total.metricSource.metricSourceRef": sloNotSupportedByApiReason,
 			"only in client: indicator.spec.ratioMetric.raw.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
+			"only in client: indicator.spec.thresholdMetric.metricSource.metricSourceRef":   sloNotSupportedByApiReason,
 			"only in client: objectives.compositeWeight":                                    sloNotSupportedByApiReason,
 			"only in client: objectives.indicator":                                          sloNotSupportedByApiReason,
 			"only in client: objectives.indicatorRef":                                       sloNotSupportedByApiReason,
 			"only in client: timeWindow.calendar":                                           sloNotSupportedByApiReason,
 			"enum value only in client: budgetingMethod = RatioTimeslices":                  sloNotSupportedByApiReason,
-			"only in client: indicator.spec.thresholdMetric":                                sloThresholdReason,
-			"only in client: objectives.op":                                                 sloThresholdReason,
-			"only in client: objectives.value":                                              sloThresholdReason,
-			"only in client: objectives.timeSliceTarget":                                    sloThresholdReason,
-			"only in client: objectives.timeSliceWindow":                                    sloThresholdReason,
-			"enum value only in client: budgetingMethod = Timeslices":                       sloThresholdReason,
-			"required only in CRD: indicator":                                               sloOnlyRatioMetricReason,
-			"required only in CRD: indicator.spec.ratioMetric":                              sloOnlyRatioMetricReason,
+			"required only in CRD: indicator":                                               sloInlineIndicatorReason,
 			"enum only in CRD: indicator.spec.ratioMetric.good.metricSource.type":           sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.bad.metricSource.type":            sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.total.metricSource.type":          sloPrometheusOnlyReason,
 			"enum only in CRD: indicator.spec.ratioMetric.raw.metricSource.type":            sloPrometheusOnlyReason,
+			"enum only in CRD: indicator.spec.thresholdMetric.metricSource.type":            sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.good.metricSource.type":       sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.bad.metricSource.type":        sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.total.metricSource.type":      sloPrometheusOnlyReason,
 			"required only in CRD: indicator.spec.ratioMetric.raw.metricSource.type":        sloPrometheusOnlyReason,
+			"required only in CRD: indicator.spec.thresholdMetric.metricSource.type":        sloPrometheusOnlyReason,
 			"enum only in CRD: timeWindow.duration":                                         sloTimeWindowReason,
 			"enum only in CRD: timeWindow.isRolling":                                        sloTimeWindowReason,
 			"required only in CRD: timeWindow.isRolling":                                    sloTimeWindowReason,
+			"enum only in CRD: objectives.timeSliceWindow":                                  sloTimeSliceReason,
 		},
 	}},
 }

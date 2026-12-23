@@ -69,10 +69,11 @@ jobs:
         run: |
           go version
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
         with:
           mise_toml: |
             [tools]
+            arbitre = "3.1.0"
             helm = "4.3.0"
             shellcheck = "0.11.0"
 
@@ -101,14 +102,14 @@ jobs:
         run: |
           make lint
 
-      # The online checks of jactionlint query the GitHub API. They run in a separate step, so that the token is not
+      # The online checks of arbitre query the GitHub API. They run in a separate step, so that the token is not
       # visible to the other tools that make lint runs.
       - name: lint GitHub Actions workflows (online checks)
         env:
-          JACTIONLINT_ONLINE: strict
+          ARBITRE_ONLINE: strict
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          make jactionlint
+          make arbitre
 
       - name: install Helm unittest plugin
         shell: bash
@@ -192,7 +193,7 @@ jobs:
   # Intentionally without "permissions:": the job needs "packages: write" on main and for tags, but an explicit block
   # would also grant it to Dependabot PRs, which get a read-only token otherwise. Do not add a workflow-level
   # "permissions:" block either, this job would inherit it instead of the default token.
-  # jactionlint ignore=missing-permissions
+  # arbitre ignore=missing-permissions
   build_and_push_images:
     name: Build Images
     runs-on: depot-ubuntu-24.04-4
@@ -331,7 +332,7 @@ jobs:
   # fail.
   #
   # Intentionally without "permissions:", for the same reason as build_and_push_images.
-  # jactionlint ignore=missing-permissions
+  # arbitre ignore=missing-permissions
   build_and_push_olm_bundle_image:
     name: Build OLM Bundle Image
     runs-on: ubuntu-latest
@@ -353,7 +354,7 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
         with:
           mise_toml: |
             [tools]
@@ -434,7 +435,7 @@ jobs:
   # for a new major version (see olm/bin/resolve-catalog-bundles.sh).
   #
   # Intentionally without "permissions:", for the same reason as build_and_push_images.
-  # jactionlint ignore=missing-permissions
+  # arbitre ignore=missing-permissions
   build_and_push_olm_catalog_image:
     name: Build OLM Catalog Image
     runs-on: ubuntu-latest
@@ -561,11 +562,13 @@ jobs:
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
 
+  # Does not wait for build_and_push_images, since e2e.yaml builds the images of this repository itself. The tests
+  # run to the end when build_and_push_images does not succeed, and always() keeps them running when the run is
+  # cancelled, only a force-cancel stops them. An automatic cancel would show a failed build as a cancelled run.
+  # TMP: the condition also allows this branch, for testing, remove before merging.
   e2e_tests:
     name: End-to-end Tests
-    needs:
-      - build_and_push_images
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.build_and_push_images.result == 'success' }}
+    if: ${{ always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/ope-795-build-e2e-parallel') }}
     permissions:
       contents: read
       packages: read
@@ -643,7 +646,6 @@ jobs:
     permissions:
       contents: write
     # Second safeguard next to the tag check: a run triggered by Dependabot must never publish the Helm chart.
-    # jactionlint ignore=bot-conditions
     if: ${{ always() && contains(github.ref, 'refs/tags/') && github.actor != 'dependabot[bot]' && needs.build_and_push_images.result == 'success' }}
     needs:
       - build_and_push_images
@@ -720,7 +722,7 @@ jobs:
           echo "previous_tag=${previous_tag}" >> "$GITHUB_OUTPUT"
 
       - name: sync release to Linear
-        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7
+        uses: linear/linear-release-action@eaf8d4045a5a3c93622c61803982954f17206b2f
         with:
           access_key: ${{ secrets.LINEAR_RELEASE_ACCESS_KEY }}
           name: ${{ github.ref_name }}

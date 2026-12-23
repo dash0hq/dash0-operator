@@ -52,6 +52,9 @@ type OTelColResourceManager struct {
 	filelogOffsetHostPathProbeResult atomic.Pointer[hostPathProbeResult]
 	lastInconclusiveHostPathProbe    atomic.Pointer[string]
 	lastFilelogOffsetStorageDecision atomic.Pointer[string]
+	// lastOttlValidationResults holds the validation results of the filters and transforms of the monitoring resources
+	// from the last reconciliation, see withoutInvalidFiltersAndTransforms.
+	lastOttlValidationResults atomic.Pointer[ottlValidationResults]
 
 	// reportMutex guards the reporter and reportsHaveBeenSkipped, and serializes the leader check of
 	// reportGoMemLimitInversions with ConsumeSkippedReports.
@@ -182,7 +185,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 				ebpfProfilerEnabled,
 			)
 	agent0ConnectorEnabled :=
-		operatorConfigurationResource.Spec.Agent0Connector.IsEnabled(m.collectorConfig.Agent0ConnectorEnabledViaHelm)
+		operatorConfigurationResource.Spec.EffectiveKubectlConnector().IsEnabled(m.collectorConfig.Agent0ConnectorEnabledViaHelm)
 	var syntheticsWorkerDeploymentNames []string
 	if operatorConfigurationResource.Spec.SyntheticsWorker.IsEnabled(m.collectorConfig.SyntheticsWorkerEnabledViaHelm) {
 		for _, instance := range operatorConfigurationResource.Spec.SyntheticsWorker.Instances {
@@ -298,11 +301,10 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 			"these namespaces have a namespace-specific export, since the routing connector does not support profiles.",
 			otlpExporters.AllNamespaceKeys()))
 	}
-	desiredState, err := assembleDesiredStateForUpsert(
-		config,
-		allMonitoringResources,
-		extraConfig,
-	)
+	validatedMonitoringResources, validationResults :=
+		withoutInvalidFiltersAndTransforms(allMonitoringResources, m.lastOttlValidationResults.Load(), logger)
+	m.lastOttlValidationResults.Store(validationResults)
+	desiredState, err := assembleDesiredStateForUpsert(config, validatedMonitoringResources, extraConfig)
 	if err != nil {
 		return false, false, err
 	}
@@ -1127,6 +1129,19 @@ func signalControlConfigFromResource(
 	cardholderDataRedactionEnabled :=
 		pointers.ReadBoolPointerWithDefault(resource.Spec.Redaction.CardholderData.Enabled, false)
 
+	loadReportingEnabled := pointers.ReadBoolPointerWithDefault(resource.Spec.LoadReporting.Enabled, false)
+	var loadReportingTargetItemsPerSecond int32
+	if resource.Spec.LoadReporting.TargetItemsPerSecond != nil {
+		loadReportingTargetItemsPerSecond = *resource.Spec.LoadReporting.TargetItemsPerSecond
+	}
+	if loadReportingEnabled && loadReportingTargetItemsPerSecond <= 0 {
+		logger.Info("Load reporting is enabled in the Signal Control resource but targetItemsPerSecond is not set, " +
+			"so the Signal Control collector does not report its load.")
+		loadReportingEnabled = false
+	}
+	loadReportingOutOfBandEnabled :=
+		pointers.ReadBoolPointerWithDefault(resource.Spec.LoadReporting.OutOfBand.Enabled, false)
+
 	operationPreferSpanName := pointers.ReadBoolPointerWithDefault(resource.Spec.OperationProcessor.PreferSpanName, false)
 	var operationCardinalityRules []SignalControlCardinalityRule
 	for _, rule := range resource.Spec.OperationProcessor.CardinalityRules {
@@ -1202,6 +1217,9 @@ func signalControlConfigFromResource(
 		LogParserCacheExpiration:           logParserCacheExpiration,
 		LogGroupingCacheExpiration:         logGroupingCacheExpiration,
 		CardholderDataRedactionEnabled:     cardholderDataRedactionEnabled,
+		LoadReportingEnabled:               loadReportingEnabled,
+		LoadReportingTargetItemsPerSecond:  loadReportingTargetItemsPerSecond,
+		LoadReportingOutOfBandEnabled:      loadReportingOutOfBandEnabled,
 		OperationPreferSpanName:            operationPreferSpanName,
 		OperationCardinalityRules:          operationCardinalityRules,
 		Endpoint:                           endpoint,

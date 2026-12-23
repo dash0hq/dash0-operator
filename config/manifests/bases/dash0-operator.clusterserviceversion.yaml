@@ -285,13 +285,13 @@ spec:
       - description: The service that the SLO belongs to.
         displayName: Service
         path: service
-      - description: How the error budget is calculated, only Occurrences is supported.
+      - description: How the error budget is calculated, Occurrences or Timeslices, for either kind of indicator.
         displayName: Budgeting Method
         path: budgetingMethod
       - description: The time window of the SLO, only a rolling 28d window is supported.
         displayName: Time Window
         path: timeWindow
-      - description: The service level indicator, a ratio of good to total events.
+      - description: The service level indicator, either a ratio of good to total events or a query that is compared with a limit once per minute.
         displayName: Indicator
         path: indicator
       - description: The target of the SLO, exactly one objective is supported.
@@ -314,8 +314,8 @@ spec:
       the telemetry that matters and reduce egress costs.
     * **Dash0 configuration as code**: views, synthetic checks, notification channels, teams, SLOs and more are managed
       as Kubernetes resources and kept in sync with Dash0.
-    * **Agent0 Kubernetes integration** (off by default): lets Agent0, Dash0's observability and SRE assistant, run
-      read-only `kubectl` commands in the cluster during an investigation.
+    * **Kubectl connector** (off by default): lets Dash0 run read-only `kubectl` commands in the cluster on demand,
+      for Agent0, Dash0's observability and SRE assistant, and for reading the YAML of Kubernetes resources.
 
     ### Getting started
 

@@ -4,7 +4,7 @@
 name: MicroShift OLM Catalog Check
 
 # Every run uses its own MicroShift cluster on the runner, runs do not share any resources.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   workflow_call:
     inputs:

@@ -7,22 +7,24 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-repo=dash0hq/opentelemetry-python-distribution
+package=dash0-opentelemetry
 version_file=dash0-python-distribution-version
 version_variable=DASH0_PYTHON_DISTRIBUTION_VERSION
 
-echo "Checking for new opentelemetry-python-distribution releases..."
+echo "Checking for new ${package} releases on PyPI..."
 
-latest_version=$(gh release list --repo "$repo" --limit 1 --json tagName --jq '.[0].tagName')
+# The Dockerfile installs the distribution from PyPI, so the release to pin is the latest one on PyPI. A GitHub release
+# tag can exist before its packages are published.
+latest_version=$(curl -sSfL "https://pypi.org/pypi/${package}/json" | jq -r '.info.version')
 
 if [[ -z "$latest_version" ]] || [[ "$latest_version" = "null" ]]; then
-  echo "Error: Could not fetch latest release from GitHub" >&2
+  echo "Error: Could not fetch the latest release from PyPI" >&2
   exit 1
 fi
 
 echo "Latest release: $latest_version"
 
-if [[ ! "$latest_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+.*$ ]]; then
+if [[ ! "$latest_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+.*$ ]]; then
   echo "Error: Invalid version format: $latest_version" >&2
   exit 1
 fi
@@ -41,17 +43,8 @@ fi
 
 echo "Updating version from $current_version to $latest_version"
 
-# GitHub publishes no digest for auto-generated source archives, so the pin is the SHA-256 of the archive as served
-# right now, fetched from the same URL the image build downloads.
-archive_sha256=$(curl -sSfL "https://github.com/${repo}/archive/${latest_version}.tar.gz" | shasum -a 256 | cut -d ' ' -f 1)
-if [[ ! "$archive_sha256" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "Error: Could not compute the SHA-256 of the source archive for $latest_version" >&2
-  exit 1
-fi
-
 cat > "$version_file" <<EOF
 ${version_variable}=${latest_version}
-DASH0_PYTHON_DISTRIBUTION_SHA256=${archive_sha256}
 EOF
 
 echo "Version file updated successfully"

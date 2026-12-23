@@ -168,7 +168,7 @@ spec:
         clientCertSecretName: ta-client-cert-secret
       allowInsecureAuthSecrets: false
 
-    agent0Connector:
+    kubectlConnector:
       maxConcurrentCommands: 3
       allowedKubectlCommands:
         explain: false

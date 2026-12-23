@@ -117,6 +117,7 @@ type environmentVariables struct {
 	syntheticsWorkerServerAddress               string
 	syntheticsWorkerInsecure                    bool
 	syntheticsWorkerPriorityClassName           string
+	syntheticsWorkerBrowserChecksEnabled        bool
 	ebpfProfilerEnabled                         bool
 	ebpfProfilerImage                           string
 	ebpfProfilerImagePullPolicy                 corev1.PullPolicy
@@ -136,8 +137,7 @@ type environmentVariables struct {
 	kubeletStatsAutoDetectEndpoint              bool
 	kubeletStatsReceiverConfig                  *util.KubeletStatsReceiverConfig
 	instrumentationDebug                        bool
-	enablePythonAutoInstrumentation             bool
-	enableRubyAutoInstrumentation               bool
+	disabledAutoInstrumentationRuntimes         []util.AutoInstrumentationRuntime
 	debugVerbosityDetailed                      bool
 	disableCollectorResourceWatches             bool
 	enablePprofExtension                        bool
@@ -261,6 +261,7 @@ const (
 	syntheticsWorkerServerAddressEnvVarName               = "DASH0_SYNTHETICS_WORKER_SERVER_ADDRESS"
 	syntheticsWorkerInsecureEnvVarName                    = "DASH0_SYNTHETICS_WORKER_INSECURE"
 	syntheticsWorkerPriorityClassNameEnvVarName           = "DASH0_SYNTHETICS_WORKER_PRIORITY_CLASS_NAME"
+	syntheticsWorkerBrowserChecksEnabledEnvVarName        = "DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED"
 	ebpfProfilerEnabledEnvVarName                         = "DASH0_EBPF_PROFILER_ENABLED"
 	ebpfProfilerImageEnvVarName                           = "DASH0_EBPF_PROFILER_IMAGE"
 	ebpfProfilerImagePullPolicyEnvVarName                 = "DASH0_EBPF_PROFILER_IMAGE_PULL_POLICY"
@@ -272,6 +273,9 @@ const (
 
 	developmentModeEnvVarName                        = "DASH0_DEVELOPMENT_MODE"
 	instrumentationDebugEnvVarName                   = "DASH0_INSTRUMENTATION_DEBUG"
+	enableDotnetAutoInstrumentationEnvVarName        = "DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION"
+	enableJvmAutoInstrumentationEnvVarName           = "DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION"
+	enableNodeJsAutoInstrumentationEnvVarName        = "DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION"
 	enablePythonAutoInstrumentationEnvVarName        = "DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION"
 	enableRubyAutoInstrumentationEnvVarName          = "DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION"
 	disableCollectorResourceWatchesEnvVarName        = "DASH0_DISABLE_COLLECTOR_RESOURCE_WATCHES"
@@ -1110,6 +1114,8 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	syntheticsWorkerServerAddress, _ := os.LookupEnv(syntheticsWorkerServerAddressEnvVarName)
 	syntheticsWorkerInsecure := readBooleanEnvVar(syntheticsWorkerInsecureEnvVarName)
 	syntheticsWorkerPriorityClassName, _ := os.LookupEnv(syntheticsWorkerPriorityClassNameEnvVarName)
+	syntheticsWorkerBrowserChecksEnabled := readOptionalBoolFromEnvironmentVariable(
+		syntheticsWorkerBrowserChecksEnabledEnvVarName, false)
 
 	ebpfProfilerEnabled := readOptionalBoolFromEnvironmentVariable(ebpfProfilerEnabledEnvVarName, false)
 	ebpfProfilerImage, _ := os.LookupEnv(ebpfProfilerImageEnvVarName)
@@ -1131,10 +1137,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	}
 
 	instrumentationDebug := readBooleanEnvVar(instrumentationDebugEnvVarName)
-	enablePythonAutoInstrumentation :=
-		readOptionalBoolFromEnvironmentVariable(enablePythonAutoInstrumentationEnvVarName, true)
-	enableRubyAutoInstrumentation :=
-		readOptionalBoolFromEnvironmentVariable(enableRubyAutoInstrumentationEnvVarName, true)
+	disabledAutoInstrumentationRuntimes := readDisabledAutoInstrumentationRuntimes()
 
 	debugVerbosityDetailed := readBooleanEnvVar(debugVerbosityDetailedEnvVarName)
 
@@ -1233,6 +1236,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		syntheticsWorkerServerAddress:               syntheticsWorkerServerAddress,
 		syntheticsWorkerInsecure:                    syntheticsWorkerInsecure,
 		syntheticsWorkerPriorityClassName:           syntheticsWorkerPriorityClassName,
+		syntheticsWorkerBrowserChecksEnabled:        syntheticsWorkerBrowserChecksEnabled,
 		ebpfProfilerEnabled:                         ebpfProfilerEnabled,
 		ebpfProfilerImage:                           ebpfProfilerImage,
 		ebpfProfilerImagePullPolicy:                 ebpfProfilerImagePullPolicy,
@@ -1252,8 +1256,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		kubeletStatsAutoDetectEndpoint:              kubeletStatsAutoDetectEndpoint,
 		kubeletStatsReceiverConfig:                  kubeletStatsReceiverConfig,
 		instrumentationDebug:                        instrumentationDebug,
-		enablePythonAutoInstrumentation:             enablePythonAutoInstrumentation,
-		enableRubyAutoInstrumentation:               enableRubyAutoInstrumentation,
+		disabledAutoInstrumentationRuntimes:         disabledAutoInstrumentationRuntimes,
 		debugVerbosityDetailed:                      debugVerbosityDetailed,
 		disableCollectorResourceWatches:             disableCollectorResourceWatches,
 		enablePprofExtension:                        enablePprofExtension,
@@ -1363,6 +1366,28 @@ func readOptionalBoolFromEnvironmentVariable(envVarName string, defaultValue boo
 	return strings.ToLower(raw) == envVarValueTrue
 }
 
+// readDisabledAutoInstrumentationRuntimes returns the runtimes for which auto-instrumentation has been disabled via the
+// environment variables DASH0_ENABLE_<RUNTIME>_AUTO_INSTRUMENTATION. Auto-instrumentation is enabled for a runtime if
+// its environment variable is unset.
+func readDisabledAutoInstrumentationRuntimes() []util.AutoInstrumentationRuntime {
+	var disabledRuntimes []util.AutoInstrumentationRuntime
+	for _, runtimeEnvVar := range []struct {
+		runtime    util.AutoInstrumentationRuntime
+		envVarName string
+	}{
+		{util.AutoInstrumentationRuntimeDotnet, enableDotnetAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeJvm, enableJvmAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeNodeJs, enableNodeJsAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimePython, enablePythonAutoInstrumentationEnvVarName},
+		{util.AutoInstrumentationRuntimeRuby, enableRubyAutoInstrumentationEnvVarName},
+	} {
+		if !readOptionalBoolFromEnvironmentVariable(runtimeEnvVar.envVarName, true) {
+			disabledRuntimes = append(disabledRuntimes, runtimeEnvVar.runtime)
+		}
+	}
+	return disabledRuntimes
+}
+
 // readOptionalDurationFromEnvironmentVariable reads a Go duration string (as understood by time.ParseDuration, e.g.
 // "30s", "10m", "2h") from the given environment variable. If the variable is unset, cannot be parsed, or is not a
 // positive duration, the provided default value is used (and a warning is logged for unparseable/non-positive values).
@@ -1441,6 +1466,29 @@ func setupTeamReconciler(
 	return teamReconciler, nil
 }
 
+// setupDatasetReconciler constructs and wires the dataset reconciler with the manager and the leader-election-aware
+// runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
+func setupDatasetReconciler(
+	mgr manager.Manager,
+	k8sClient client.Client,
+	clusterUid types.UID,
+	leaderElectionAwareRunnable *util.LeaderElectionAwareRunnable,
+	apiClientPool *controller.ApiClientPool,
+) (*controller.DatasetReconciler, error) {
+	datasetReconciler := controller.NewDatasetReconciler(
+		k8sClient,
+		mgr.GetAPIReader(),
+		clusterUid,
+		leaderElectionAwareRunnable,
+		apiClientPool,
+	)
+	if err := datasetReconciler.SetupWithManager(mgr); err != nil {
+		return nil, fmt.Errorf("unable to set up the dataset reconciler: %w", err)
+	}
+	leaderElectionAwareRunnable.AddLeaderElectionClient(datasetReconciler)
+	return datasetReconciler, nil
+}
+
 // setupGenerativeAiEvaluationReconciler constructs and wires the generative AI evaluation reconciler with the manager
 // and the leader-election-aware runnable. Companion to setupSpamFilterReconciler; see its godoc for the rationale.
 func setupGenerativeAiEvaluationReconciler(
@@ -1498,6 +1546,7 @@ func allOwnedIacResourceSynchronizationControllers(
 	spamFilterReconciler *controller.SpamFilterReconciler,
 	syntheticCheckReconciler *controller.SyntheticCheckReconciler,
 	teamReconciler *controller.TeamReconciler,
+	datasetReconciler *controller.DatasetReconciler,
 	timeSeriesAggregationReconciler *controller.TimeSeriesAggregationReconciler,
 	generativeAiEvaluationReconciler *controller.GenerativeAiEvaluationReconciler,
 	viewReconciler *controller.ViewReconciler,
@@ -1512,6 +1561,7 @@ func allOwnedIacResourceSynchronizationControllers(
 		spamFilterReconciler,
 		syntheticCheckReconciler,
 		teamReconciler,
+		datasetReconciler,
 		timeSeriesAggregationReconciler,
 		viewReconciler,
 		telemetryTransformationRuleReconciler,
@@ -1912,10 +1962,8 @@ func startOperatorManager(
 		envVars.compressConfigMaps,
 		"instrumentation debug",
 		envVars.instrumentationDebug,
-		"Python auto-instrumentation enabled",
-		envVars.enablePythonAutoInstrumentation,
-		"Ruby auto-instrumentation enabled",
-		envVars.enableRubyAutoInstrumentation,
+		"runtimes with auto-instrumentation disabled",
+		envVars.disabledAutoInstrumentationRuntimes,
 		"watch collector resources",
 		!envVars.disableCollectorResourceWatches,
 		"Kubernetes API server version",
@@ -2026,6 +2074,17 @@ func startDash0Controllers(
 		dash0ApiTransport,
 		util.RenderUserAgent(images.GetOperatorVersion()),
 	)
+	// Concurrent writes to one dataset fail with 409 until the dataset version settles. Other resource types do not
+	// have that guarantee for a 409, so only dataset requests retry it.
+	datasetApiClientPool := controller.NewApiClientPool(
+		dash0apiclient.NewTransport(
+			dash0apiclient.WithTransportMaxRetries(2),
+			dash0apiclient.WithTransportRetryWaitMin(1*time.Second),
+			dash0apiclient.WithTransportRetryWaitMax(3*time.Second),
+			dash0apiclient.WithTransportRetryOnConflict(),
+		),
+		util.RenderUserAgent(images.GetOperatorVersion()),
+	)
 
 	isIPv6Cluster := util.IsIPv6Address(envVars.podIp)
 	possibleCollectorUrls := collectors.RenderCollectorBaseUrls(
@@ -2066,12 +2125,12 @@ func startDash0Controllers(
 		cliArgs.operatorConfigurationInstrumentationDelivery,
 		cliArgs.instrumentationDelays,
 		envVars.instrumentationDebug,
-		envVars.enablePythonAutoInstrumentation,
-		envVars.enableRubyAutoInstrumentation,
+		envVars.disabledAutoInstrumentationRuntimes,
 		cliArgs.telemetryCollectionEnabled,
 		cliArgs.instrumentationEnabled,
 	)
 	clusterInstrumentationConfig.IsOpenShift = cliArgs.isOpenShift
+	clusterInstrumentationConfig.IsGkeAutopilot = cliArgs.isGkeAutopilot
 	if err = watchOperatorConfigurationInstrumentationSettings(
 		ctx, mgr, clusterInstrumentationConfig, extraConfigDefaults,
 	); err != nil {
@@ -2366,6 +2425,17 @@ func startDash0Controllers(
 		return err
 	}
 
+	datasetReconciler, err := setupDatasetReconciler(
+		mgr,
+		k8sClient,
+		clusterUid,
+		leaderElectionAwareRunnable,
+		datasetApiClientPool,
+	)
+	if err != nil {
+		return err
+	}
+
 	timeSeriesAggregationReconciler, err := setupTimeSeriesAggregationReconciler(
 		mgr,
 		k8sClient,
@@ -2488,6 +2558,7 @@ func startDash0Controllers(
 			spamFilterReconciler,
 			syntheticCheckReconciler,
 			teamReconciler,
+			datasetReconciler,
 			timeSeriesAggregationReconciler,
 			generativeAiEvaluationReconciler,
 			viewReconciler,
@@ -2509,6 +2580,7 @@ func startDash0Controllers(
 		notificationChannelReconciler,
 		spamFilterReconciler,
 		teamReconciler,
+		datasetReconciler,
 		timeSeriesAggregationReconciler,
 		generativeAiEvaluationReconciler,
 		signalToMetricsReconciler,
@@ -2553,6 +2625,7 @@ func startDash0Controllers(
 			notificationChannelReconciler,
 			spamFilterReconciler,
 			teamReconciler,
+			datasetReconciler,
 			timeSeriesAggregationReconciler,
 			generativeAiEvaluationReconciler,
 			signalToMetricsReconciler,
@@ -2578,21 +2651,21 @@ func startDash0Controllers(
 	}
 	setupLog.Info("The monitoring resource reconciler has been started.")
 
-	var autoNamespaceMonitoringReconciler *controller.AutoNamespaceMonitoringReconciler
-	if cliArgs.telemetryCollectionEnabled {
-		setupLog.Info("Creating the auto-namespace-monitoring reconciler.")
-		autoNamespaceMonitoringReconciler = controller.NewAutoNamespaceMonitoringReconciler(
-			k8sClient,
-			envVars.operatorNamespace,
-			operatorDeploymentSelfReference.CreationTimestamp.Time,
-			cliArgs.instrumentationEnabled,
-		)
-		setupLog.Info("Starting the auto-namespace-monitoring reconciler.")
-		if err := autoNamespaceMonitoringReconciler.SetupWithManager(mgr); err != nil {
-			return fmt.Errorf("unable to set up the auto-namespace-monitoring reconciler: %w", err)
-		}
-		setupLog.Info("The auto-namespace-monitoring reconciler has been started.")
+	setupLog.Info("Creating the auto-namespace-monitoring reconciler.")
+	autoNamespaceMonitoringReconciler := controller.NewAutoNamespaceMonitoringReconciler(
+		k8sClient,
+		envVars.operatorNamespace,
+		operatorDeploymentSelfReference.CreationTimestamp.Time,
+		cliArgs.telemetryCollectionEnabled,
+		cliArgs.instrumentationEnabled,
+	)
+	setupLog.Info("Starting the auto-namespace-monitoring reconciler.")
+	if err := autoNamespaceMonitoringReconciler.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("unable to set up the auto-namespace-monitoring reconciler: %w", err)
+	}
+	setupLog.Info("The auto-namespace-monitoring reconciler has been started.")
 
+	if cliArgs.telemetryCollectionEnabled {
 		if err := setupInstrumentationWebhook(
 			mgr,
 			k8sClient,
@@ -2609,8 +2682,10 @@ func startDash0Controllers(
 		cliArgs.telemetryCollectionEnabled,
 		cliArgs.instrumentationEnabled,
 		cliArgs.featureSignalControlEnabled,
+		cliArgs.signalControlSceOnlyMode,
 		envVars.agent0ConnectorEnabled,
 		envVars.syntheticsWorkerEnabled,
+		envVars.syntheticsWorkerBrowserChecksEnabled,
 		envVars.ebpfProfilerEnabled,
 	); err != nil {
 		return err
@@ -2625,6 +2700,7 @@ func startDash0Controllers(
 		notificationChannelReconciler,
 		syntheticCheckReconciler,
 		teamReconciler,
+		datasetReconciler,
 		sloReconciler,
 		viewReconciler,
 		spamFilterReconciler,
@@ -2635,9 +2711,7 @@ func startDash0Controllers(
 		persesDashboardCrdReconciler,
 		prometheusRuleCrdReconciler,
 		&controller.ApiSyncMetrics{},
-	}
-	if autoNamespaceMonitoringReconciler != nil {
-		selfMonitoringClients = append(selfMonitoringClients, autoNamespaceMonitoringReconciler)
+		autoNamespaceMonitoringReconciler,
 	}
 	if samplingRuleReconciler != nil {
 		selfMonitoringClients = append(selfMonitoringClients, samplingRuleReconciler)
@@ -2992,15 +3066,16 @@ func setupSyntheticsWorkerManager(
 		return nil, nil
 	}
 	syntheticsWorkerConfig := util.SyntheticsWorkerConfig{
-		Images:            images,
-		OperatorNamespace: envVars.operatorNamespace,
-		NamePrefix:        envVars.managedResourceNamePrefix,
-		ServerAddress:     envVars.syntheticsWorkerServerAddress,
-		Insecure:          envVars.syntheticsWorkerInsecure,
-		PriorityClassName: envVars.syntheticsWorkerPriorityClassName,
-		IsGkeAutopilot:    isGkeAutopilot,
-		IsOpenShift:       isOpenShift,
-		DevelopmentMode:   developmentMode,
+		Images:               images,
+		OperatorNamespace:    envVars.operatorNamespace,
+		NamePrefix:           envVars.managedResourceNamePrefix,
+		ServerAddress:        envVars.syntheticsWorkerServerAddress,
+		Insecure:             envVars.syntheticsWorkerInsecure,
+		PriorityClassName:    envVars.syntheticsWorkerPriorityClassName,
+		BrowserChecksEnabled: envVars.syntheticsWorkerBrowserChecksEnabled,
+		IsGkeAutopilot:       isGkeAutopilot,
+		IsOpenShift:          isOpenShift,
+		DevelopmentMode:      developmentMode,
 	}
 	syntheticsWorkerResourceManager := swresources.NewSyntheticsWorkerResourceManager(
 		k8sClient,
@@ -3027,8 +3102,8 @@ func setupSyntheticsWorkerManager(
 }
 
 // agent0ConnectorAuthorization builds the Dash0 authorization configuration for the agent0-connector workload from the
-// operator's environment variables. A literal token (operator.agent0Connector.token) takes precedence over a secret
-// reference (operator.agent0Connector.secretRef); if neither is configured, an empty authorization is returned (the
+// operator's environment variables. A literal token (operator.kubectlConnector.token) takes precedence over a secret
+// reference (operator.kubectlConnector.secretRef); if neither is configured, an empty authorization is returned (the
 // Helm chart enforces that one is provided when Agent0 connector is enabled).
 func agent0ConnectorAuthorization(envVars environmentVariables) dash0common.Authorization {
 	if envVars.agent0ConnectorToken != "" {
@@ -3229,13 +3304,14 @@ func setupResourceWebhooks(
 	telemetryCollectionEnabled bool,
 	instrumentationEnabled bool,
 	signalControlEnabled bool,
+	signalControlSceOnlyMode bool,
 	agent0ConnectorEnabled bool,
 	syntheticsWorkerEnabled bool,
+	syntheticsWorkerBrowserChecksEnabled bool,
 	ebpfProfilerEnabled bool,
 ) error {
 	if err := webhooks.NewOperatorConfigurationMutatingWebhookHandler(
 		k8sClient,
-		instrumentationEnabled,
 	).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create the operator configuration mutating webhook: %w", err)
 	}
@@ -3249,6 +3325,8 @@ func setupResourceWebhooks(
 		extraConfigDefaults,
 	)
 	operatorConfigurationValidationWebhookHandler.EbpfProfilerEnabledViaHelm = ebpfProfilerEnabled
+	operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm =
+		syntheticsWorkerBrowserChecksEnabled
 	if err := operatorConfigurationValidationWebhookHandler.SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create the operator configuration validation webhook: %w", err)
 	}
@@ -3277,6 +3355,7 @@ func setupResourceWebhooks(
 		operatorNamespace,
 		telemetryCollectionEnabled,
 		instrumentationEnabled,
+		signalControlSceOnlyMode,
 	).SetupWebhookWithManager(mgr); err != nil {
 		return fmt.Errorf("unable to create the monitoring validation webhook: %w", err)
 	}

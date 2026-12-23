@@ -3,7 +3,7 @@
 
 # download the opentelemetry-injector binary for the target architecture and verify it against the SHA-256 pinned in
 # opentelemetry-injector/version (KEY=value lines sourced by this stage, written by opentelemetry-injector/update.sh)
-FROM alpine:3.25.0 AS download-injector-binary
+FROM alpine:3.25.1 AS download-injector-binary
 
 RUN apk add --no-cache wget
 
@@ -48,7 +48,7 @@ RUN NPM_CONFIG_UPDATE_NOTIFIER=false \
   && find node_modules -type d \( -name esm -o -name esnext \) -path '*/@opentelemetry/*/build/*' -exec rm -rf {} +
 
 # download the Dash0 OpenTelemetry .NET distribution
-FROM alpine:3.25.0 AS build-dotnet
+FROM alpine:3.25.1 AS build-dotnet
 RUN apk add --no-cache \
 		curl \
 		tar
@@ -56,63 +56,38 @@ COPY dotnet/dash0-dotnet-distribution-version .
 COPY dotnet/download-instrumentation.sh .
 RUN ./download-instrumentation.sh
 
-# download the Dash0 OpenTelemetry Python distribution source tree at a pinned release. The pin file
-# (images/instrumentation/python/dash0-python-distribution-version) holds a release tag (`vX.Y.Z`) of
-# github.com/dash0hq/opentelemetry-python-distribution plus the SHA-256 of the source tarball GitHub serves for that
-# tag, as KEY=value lines sourced by this stage; python/update.sh writes both and rewrites the whole file, so it must
-# not contain comments.
-FROM alpine:3.25.0 AS download-dash0-python-distribution
-RUN apk add --no-cache curl tar
-COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
-RUN . /tmp/dash0-python-distribution-version && \
-  case "${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" in \
-    v[0-9]*.[0-9]*.[0-9]*) ;; \
-    *) echo "not a release tag: ${DASH0_PYTHON_DISTRIBUTION_VERSION}" && exit 1 ;; \
-  esac && \
-  curl -sSfL -o /tmp/dash0-python-distribution.tar.gz \
-    "https://github.com/dash0hq/opentelemetry-python-distribution/archive/${DASH0_PYTHON_DISTRIBUTION_VERSION:?}.tar.gz" && \
-  echo "${DASH0_PYTHON_DISTRIBUTION_SHA256:?}  /tmp/dash0-python-distribution.tar.gz" | sha256sum -c - && \
-  mkdir -p /dash0-python-distribution && \
-  tar -xzf /tmp/dash0-python-distribution.tar.gz --strip-components=1 -C /dash0-python-distribution && \
-  rm /tmp/dash0-python-distribution.tar.gz
-
 # install Python artifacts (glibc)
 FROM python:3.14.10-trixie AS build-python-glibc
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
-COPY --from=download-dash0-python-distribution /dash0-python-distribution /tmp/dash0-python-distribution
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-# Install the Dash0 Python distribution's workspace packages from local paths, since a release tag can exist before its
-# packages are published to PyPI. Listing them in the same pip invocation lets pip resolve the inter-dependencies
-# against the local sources; a workspace package that dash0-opentelemetry depends on but that is missing from this list
-# is resolved from PyPI instead. The dash0-opentelemetry package pins the full instrumentation set as regular
-# dependencies, so we do not need to install any additional packages on top. Keep this list in sync with the musl stage
-# below.
+# The pin file (images/instrumentation/python/dash0-python-distribution-version) holds the PyPI version of
+# dash0-opentelemetry as a KEY=value line sourced by this stage; python/update.sh rewrites the whole file, so it must not
+# contain comments. pip resolves the rest of the distribution from PyPI, so a package that a release of
+# dash0-opentelemetry adds needs no change here. Keep this stage in sync with the musl stage below.
+# The [pinned] extra pins the support libraries the distribution shares with applications (wrapt, packaging and the
+# like) to the versions its release was validated against; the base metadata leaves them unpinned from 0.4.2 on. pip
+# only warns when an extra does not exist, so the build fails unless the installed metadata declares it.
 # sitecustomize.py checks the application's packages against the all-dependencies.txt next to it. The distribution ships
 # that manifest with the version ranges its injected tree supports, so it is copied along with sitecustomize.py.
-RUN pip install --quiet --root-user-action ignore --target . \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-pyproto \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-common \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry && \
+COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN . /tmp/dash0-python-distribution-version && \
+  pip install --quiet --root-user-action ignore --target . \
+  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
 # install Python artifacts (musl)
-FROM python:3.14.10-alpine3.24 AS build-python-musl
+FROM python:3.14.11-alpine3.24 AS build-python-musl
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
-COPY --from=download-dash0-python-distribution /dash0-python-distribution /tmp/dash0-python-distribution
+COPY python/dash0-python-distribution-version /tmp/dash0-python-distribution-version
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN pip install --quiet --root-user-action ignore --target . \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-pyproto \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-common \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-grpc \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-exporter-otlp-pyproto-http \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry-configuration \
-  /tmp/dash0-python-distribution/packages/dash0-opentelemetry && \
+RUN . /tmp/dash0-python-distribution-version && \
+  pip install --quiet --root-user-action ignore --target . \
+  "dash0-opentelemetry[pinned]==${DASH0_PYTHON_DISTRIBUTION_VERSION:?}" && \
+  grep -qx 'Provides-Extra: pinned' "dash0_opentelemetry-${DASH0_PYTHON_DISTRIBUTION_VERSION}.dist-info/METADATA" && \
   cp dash0/opentelemetry/injector/all-dependencies.txt all-dependencies.txt && \
   cp dash0/opentelemetry/injector/sitecustomize.py sitecustomize.py
 
@@ -121,7 +96,7 @@ RUN pip install --quiet --root-user-action ignore --target . \
 # github.com/dash0hq/opentelemetry-ruby-distribution plus the SHA-256 of the source tarball GitHub serves for that
 # tag, as KEY=value lines sourced by this stage; ruby/update.sh writes both and rewrites the whole file, so it must not
 # contain comments.
-FROM alpine:3.25.0 AS download-dash0-ruby-distribution
+FROM alpine:3.25.1 AS download-dash0-ruby-distribution
 RUN apk add --no-cache curl tar
 COPY ruby/dash0-ruby-distribution-version /tmp/dash0-ruby-distribution-version
 RUN . /tmp/dash0-ruby-distribution-version && \
@@ -138,32 +113,23 @@ RUN . /tmp/dash0-ruby-distribution-version && \
 
 # install Ruby artifacts (glibc)
 FROM ruby:4.0.10-slim-trixie AS build-ruby-glibc
-# A C toolchain is only needed while installing the bundle, because a transitive dependency ships as source and compiles
-# a native extension. The bundle copied into the final image contains no source gems and needs no compiler.
-RUN apt-get update && \
-  apt-get install -y --no-install-recommends build-essential && \
-  rm -rf /var/lib/apt/lists/*
 COPY --from=download-dash0-ruby-distribution /dash0-ruby-distribution /tmp/dash0-ruby-distribution
 COPY ruby/install-bundle.sh /tmp/install-bundle.sh
 RUN /tmp/install-bundle.sh /tmp/dash0-ruby-distribution /dash0-instrumentation/ruby
 
 # install Ruby artifacts (musl)
 FROM ruby:4.0.10-alpine3.24 AS build-ruby-musl
-RUN apk add --no-cache build-base
 COPY --from=download-dash0-ruby-distribution /dash0-ruby-distribution /tmp/dash0-ruby-distribution
 COPY ruby/install-bundle.sh /tmp/install-bundle.sh
 RUN /tmp/install-bundle.sh /tmp/dash0-ruby-distribution /dash0-instrumentation/ruby
 
 # build the final instrumentation image
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 COPY copy-instrumentation.sh /
 
 # copy artifacts (distros, injector binary) from the build stages to the final image
 COPY --from=download-injector-binary /libotelinject.so /dash0-instrumentation/injector/libotelinject.so
 COPY opentelemetry-injector/injector.conf /dash0-instrumentation/injector/injector.conf
-COPY opentelemetry-injector/injector-with-python.conf /dash0-instrumentation/injector/injector-with-python.conf
-COPY opentelemetry-injector/injector-with-ruby.conf /dash0-instrumentation/injector/injector-with-ruby.conf
-COPY opentelemetry-injector/injector-with-python-and-ruby.conf /dash0-instrumentation/injector/injector-with-python-and-ruby.conf
 COPY --from=build-dotnet /glibc /dash0-instrumentation/agents/dotnet/glibc
 COPY --from=build-dotnet /musl /dash0-instrumentation/agents/dotnet/musl
 COPY --from=build-jvm /dash0-instrumentation/jvm/build /dash0-instrumentation/agents/jvm

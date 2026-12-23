@@ -6,7 +6,7 @@ This guide covers all configuration options for the Dash0 operator, including ba
 
 ### Configuring the Dash0 Backend Connection
 
-**You can skip this step if you provided `--set operator.dash0Export.enabled=true` together with the endpoint and either a token or a secret reference when running `helm install`.**
+**You can skip this step if you set the Helm value `operator.dash0Export.enabled` to `true` together with the endpoint and either a token or a secret reference when installing the operator.**
 In that case, proceed to the next section, [Enable Dash0 Monitoring For a Namespace](#enable-dash0-monitoring-for-a-namespace).
 
 Otherwise, configure the backend connection now by creating a file `dash0-operator-configuration.yaml` with the following content:
@@ -185,6 +185,10 @@ Here is a list of configuration options for this resource:
     Note that if you are using Kubernetes 1.34 or earlier, and you want to use this setting, you need to enable image volumes when configuring your cluster, since image volumes are disabled by default in versions older than 1.35.
   - `init-container`: always use the init container approach, regardless of the Kubernetes version.
 
+  GKE Autopilot allows image volumes from GKE version 1.37.2-gke.1042000 on.
+  On GKE Autopilot, `auto` uses image volumes only if the GKE version of the Kubernetes API server and of all nodes is 1.37.2-gke.1042000 or later.
+  With `image-volume`, the operator logs a warning and falls back to the init container approach if it has detected an older GKE version for the API server or a node.
+
 * <a href="#operatorconfigurationresource.spec.autoMonitorNamespaces.enabled"><span id="operatorconfigurationresource.spec.autoMonitorNamespaces.enabled">**`spec.autoMonitorNamespaces.enabled`**</span></a>: Controls whether monitoring is set up for namespaces automatically.
   By default, a Dash0Monitoring resource has to be added to each namespace that you want to monitor.
   With automatic namespace monitoring, you can let the Dash0 operator automate this.
@@ -194,8 +198,9 @@ Here is a list of configuration options for this resource:
   If enabled, the operator will:
     * automatically add monitoring to all existing namespaces at startup, and
     * automatically add monitoring to new namespaces, as they are created.
-      Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector"><span id="operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector">**`operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector`**</span></a>: An optional configurable label selector for controlling which namespaces are automatically monitored.
   Namespaces which match this label selector will be monitored automatically (if `autoMonitorNamespaces.enabled` is set to `true`).
@@ -203,9 +208,11 @@ Here is a list of configuration options for this resource:
   By default, this label selector has the value `"dash0.com/enable!=false"` - that is, the following namespaces will be monitored:
     * namespaces which do not have the label dash0.com/enable at all, and
     * namespaces which have the label dash0.com/enable with a value other than "false".
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.monitoringTemplate"><span id="operatorconfigurationresource.spec.monitoringTemplate">**`operatorconfigurationresource.spec.monitoringTemplate`**</span></a>: Specification of the desired settings for automatically monitoring namespaces.
+  Settings that are not specified get their default values when the operator creates or updates Dash0 monitoring resources from the template, see [Automatic Namespace Monitoring](#automatic-namespace-monitoring).
 
 After providing the required values (at least `endpoint` and `authorization`), save the file and apply the resource to the Kubernetes cluster you want to monitor:
 
@@ -359,7 +366,8 @@ The Dash0 monitoring resource supports additional configuration settings:
       Instead, it will only:
         * instrument new workloads in the target namespace when they are deployed, and
         * instrument changed workloads in the target namespace when changes are applied to them.
-          This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
+
+      This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
 
     * **`pods`**: If set to `pods`, the operator will not instrument workload resources (deployments, daemon sets, stateful sets, replica sets, jobs and cron jobs).
       Instead, it instruments each pod when it is created.
@@ -471,8 +479,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       The key `spec.filter.logs.log_records` (plural) is deprecated but still supported; if both keys are set, the conditions of both lists are applied.
     * **`spec.filter.profiles.profile`**: A list of OTTL conditions for filtering profiles.
       All profiles where at least one condition evaluates to true will be dropped.
-      This setting is optional, by default, no filters are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
+
+  This setting is optional, by default, no filters are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the filter conditions will be aggregated into one single filter processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
@@ -507,8 +516,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       Add the check as a separate condition only if the group has no other conditions.
       In a group with an explicit `context: log`, use the path without prefix: `attributes["k8s.event.name"] == nil`.
     * **`spec.transform.profile_statements`**: A list of OTTL statements (or a list of groups in the advanced config style) for transforming profile telemetry.
-      This setting is optional, by default, no transformations are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
+
+  This setting is optional, by default, no transformations are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the transform statements will be aggregated into one single transform processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
@@ -716,6 +726,26 @@ operator:
 
 With the previous example, only logs and Kubernetes events would be collected in automatically monitored namespaces, no workload auto-instrumentation would happen, and Prometheus metrics would not be scraped.
 
+Automatic namespace monitoring also works with telemetry collection disabled, that is, with the Helm value `operator.telemetryCollectionEnabled=false` (see [Infrastructure-as-Code Only Mode](managing-dash0-resources.md#infrastructure-as-code-only-mode-disable-telemetry-collection)) or with [`spec.telemetryCollection.enabled=false`](#operatorconfigurationresource.spec.telemetryCollection.enabled) in the operator configuration resource.
+The automatically created Dash0Monitoring resources then serve to synchronize Dash0 resources like dashboards, check rules, views or synthetic checks in their namespaces, see [Managing Dash0 Resources](managing-dash0-resources.md).
+In this case, the defaults for the monitoring template are different:
+
+* `instrumentWorkloads.mode`: `none`
+* Log Collection: Disabled
+* Event Collection: Disabled
+* Prometheus Scraping: Disabled
+* Synchronize Perses Dashboards: Enabled
+* Synchronize Prometheus Rules: Enabled
+
+The monitoring template must not turn on settings that collect telemetry while telemetry collection is disabled: `instrumentWorkloads.mode` other than `none`, `logCollection.enabled=true`, `eventCollection.enabled=true`, `kubernetesObjectCollection.enabled=true`, `prometheusScraping.enabled=true`, `filter` or `transform`.
+The Helm chart refuses to render such a monitoring template, and the operator rejects an operator configuration resource that sets one of them.
+If an operator configuration resource has been stored with such a setting while telemetry collection was enabled, and telemetry collection is disabled later, the operator issues a warning and turns the setting off in the Dash0Monitoring resources it creates from the template.
+
+The defaults of `instrumentWorkloads.mode`, `logCollection.enabled`, `eventCollection.enabled` and `prometheusScraping.enabled` depend on whether telemetry collection and workload instrumentation are enabled.
+The operator does not store these defaults in the monitoring template, it applies them whenever it creates or updates Dash0Monitoring resources from the template.
+Settings that are not specified in the monitoring template therefore follow telemetry collection being disabled or enabled again, without changing the monitoring template.
+Settings that are specified explicitly are kept; for example, a monitoring template with `logCollection.enabled=false` does not collect logs after telemetry collection has been enabled again.
+
 All settings mentioned in [Additional Configuration Per Namespace](#additional-configuration-per-namespace)) can be set with the monitoring template, with the exception of per-namespace exports.
 (Use the `operator.dash0Export` to configure the export instead.)
 
@@ -817,6 +847,10 @@ Allowed values for the instrumentation delivery setting:
   Note that if you are using Kubernetes 1.34 or earlier, and you want to use this setting, you need to enable image volumes when configuring your cluster, since image volumes are disabled by default in versions older than 1.35.
 - `init-container`: always use the init container approach, regardless of the Kubernetes version.
 
+GKE Autopilot allows image volumes from GKE version 1.37.2-gke.1042000 on.
+On GKE Autopilot (`operator.gke.autopilot.enabled=true`), `auto` uses image volumes only if the GKE version of the Kubernetes API server and of all nodes is 1.37.2-gke.1042000 or later.
+With `image-volume`, the operator logs a warning and falls back to the init container approach if it has detected an older GKE version for the API server or a node.
+
 Note: Changing the instrumentation delivery setting for an existing operator installation will not trigger a bulk re-instrumentation of all existing workloads, even for namespaces that are set to `instrumentWorkloadsMode=all`.
 Once a workload has been successfully instrumented, there is no benefit in re-instrumenting it with a different delivery mechanism.
 The new setting will be applied when instrumenting newly deployed workloads, or when a workload is updated/re-deployed.
@@ -899,9 +933,18 @@ If the Dash0 Ruby distribution cannot be loaded at all, it deactivates itself sa
 
 Instrumentation for a library is installed when the application loads that library, so no particular load order is required: Rails applications, applications using Bundler, and plain Ruby scripts without a `Gemfile` are all instrumented.
 
+The Dash0 Ruby distribution samples all traces by default (`always_on`), including requests whose caller decided not to sample them.
+To restore parent-based sampling, which follows the sampling decision of the caller, set `OTEL_TRACES_SAMPLER=parentbased_always_on` on the container.
+
 Because the Dash0 Ruby distribution is loaded before the application's own libraries, its bundled `google-protobuf` takes precedence over the version the application declares.
 This only matters for applications that use protobuf themselves and depend on behavior that changed between the bundled version and their own.
 Set `DISALLOWED_LIB_PATH=google-protobuf` on the container to make the distribution defer to the application's copy instead; if that copy is outside the range the OTLP exporter supports, the distribution deactivates itself safely rather than break the application.
+
+### Disabling Auto-Instrumentation for a Runtime
+
+Auto-instrumentation is enabled for all [supported runtimes](../README.md#supported-runtimes) by default.
+To disable it for one or more runtimes in the whole cluster, set the matching Helm values to `false`: `operator.instrumentation.enableDotnetAutoInstrumentation`, `operator.instrumentation.enableJvmAutoInstrumentation`, `operator.instrumentation.enableNodeJsAutoInstrumentation`, `operator.instrumentation.enablePythonAutoInstrumentation` or `operator.instrumentation.enableRubyAutoInstrumentation`.
+See [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster) for details.
 
 ### Using a Kubernetes Secret for the Dash0 Authorization Token
 
@@ -925,17 +968,26 @@ If you installed (or plan to install) the operator into a different namespace, r
 
 The name of the secret as well as the key of the token value within the secret must be provided when referencing the secret during `helm install`, or in the YAML file for the Dash0 operator configuration resource (in the `secretRef` property).
 
-For creating the operator configuration resource with `helm install`, the command would look like this, assuming the secret has been created as shown above:
+For creating the operator configuration resource with `helm install`, the Helm values would look like this, assuming the secret has been created as shown above:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    secretRef:
+      name: dash0-authorization-secret
+      key: token
+```
+
+With these values in a file `dash0-operator-values.yaml`, the operator can be installed as follows:
 
 ```console
 helm install \
   --wait \
   --namespace dash0-system \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.secretRef.name=dash0-authorization-secret \
-  --set operator.dash0Export.secretRef.key=token \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -990,7 +1042,7 @@ spec:
         secretRef: {}
 ```
 
-> **Note:** There are no defaults when using `--set operator.dash0Export.secretRef.name` and `--set operator.dash0Export.secretRef.key` with `helm install`, so for that approach the values must always be provided explicitly.
+> **Note:** There are no defaults for the Helm values `operator.dash0Export.secretRef.name` and `operator.dash0Export.secretRef.key`, so when creating the operator configuration resource via Helm, both values must always be provided explicitly.
 
 Note that by default, Kubernetes secrets are stored unencrypted, and anyone with API access to the Kubernetes cluster will be able to read the value.
 Additional steps are required to make sure secret values are encrypted, if that is desired.

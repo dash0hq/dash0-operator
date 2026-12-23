@@ -187,6 +187,9 @@ func maximalSignalControlConfig() SignalControlConfig {
 		LogParserCacheExpiration:           "5m",
 		LogGroupingCacheExpiration:         "5m",
 		CardholderDataRedactionEnabled:     true,
+		LoadReportingEnabled:               true,
+		LoadReportingTargetItemsPerSecond:  20000,
+		LoadReportingOutOfBandEnabled:      true,
 		OperationCardinalityRules: []SignalControlCardinalityRule{
 			{
 				Id:              "rule-1",
@@ -258,6 +261,23 @@ func matrixTransforms() []NamespacedTransform {
 				Profiles:  []dash0common.NormalizedTransformGroup{group()},
 			},
 		},
+	}
+}
+
+// toggleBatchMinSizeOnly switches to item-sized batches without max_size, by setting only sendBatchSize.
+func toggleBatchMinSizeOnly(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendBatchSize = nil
+	e.config.SendBatchMaxSize = nil
+	if enabled {
+		e.config.SendBatchSize = ptr.To(uint32(512))
+	}
+}
+
+// toggleSmallSendingQueue sets a sending queue capacity below the default min_size of byte-sized batches.
+func toggleSmallSendingQueue(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendingQueueSizeMiB = nil
+	if enabled {
+		e.config.SendingQueueSizeMiB = ptr.To(uint32(1))
 	}
 }
 
@@ -412,6 +432,14 @@ func matrixSettings() []matrixSetting {
 					e.config.SendBatchMaxSize = nil
 				}
 			},
+		},
+		{
+			name:   "batch-min-size-only",
+			toggle: toggleBatchMinSizeOnly,
+		},
+		{
+			name:   "small-sending-queue",
+			toggle: toggleSmallSendingQueue,
 		},
 		{
 			name: "self-monitoring",
@@ -731,6 +759,23 @@ func matrixSettings() []matrixSetting {
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				enableSignalControl(e)
 				e.config.SignalControl.CardholderDataRedactionEnabled = enabled
+			},
+		},
+		{
+			name: "signal-control-load-reporting",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				enableSignalControl(e)
+				e.config.SignalControl.LoadReportingEnabled = enabled
+				e.config.SignalControl.LoadReportingTargetItemsPerSecond = 20000
+			},
+		},
+		{
+			name: "signal-control-load-reporting-out-of-band",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				enableSignalControl(e)
+				e.config.SignalControl.LoadReportingEnabled = true
+				e.config.SignalControl.LoadReportingTargetItemsPerSecond = 20000
+				e.config.SignalControl.LoadReportingOutOfBandEnabled = enabled
 			},
 		},
 		{

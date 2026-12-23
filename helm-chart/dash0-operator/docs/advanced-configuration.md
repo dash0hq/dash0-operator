@@ -304,11 +304,11 @@ The following Helm values control the resource settings, all nested under the to
 | `collectors.signalControlCollectorContainerResources` | SignalControl collector container | `memory: 1Gi` | `memory: 1Gi` |
 | `collectors.signalControlCollectorConfigurationReloaderContainerResources` | SignalControl collector configuration reloader | `memory: 12Mi` | `memory: 26Mi` |
 | `targetAllocator.containerResources` | target-allocator container | `cpu: 200m`, `memory: 128Mi` | `cpu: 200m`, `memory: 500Mi` |
-| `agent0Connector.containerResources` | agent0-connector container | `memory: 64Mi` | `memory: 256Mi` |
+| `kubectlConnector.containerResources` | kubectl connector container | `memory: 64Mi` | `memory: 256Mi` |
 | `ebpfProfiler.containerResources` | eBPF profiler container | `cpu: 100m`, `memory: 256Mi`; 96Mi more with [OOM profiling](profiling.md#out-of-memory-profiles) | `memory: 640Mi`; 96Mi more with OOM profiling |
 | `debuginfoProxy.containerResources` | debuginfo proxy container | `cpu: 10m`, `memory: 32Mi` | `memory: 128Mi` |
 
-For every container above except the operator manager, `gomemlimit` is left empty by default and the operator derives it from the container's memory limit (about 80%, or about 60% for the agent0-connector, which also runs `kubectl` as a child process, and for the eBPF profiler, whose eBPF maps take kernel memory outside the Go heap).
+For every container above except the operator manager, `gomemlimit` is left empty by default and the operator derives it from the container's memory limit (about 80%, or about 60% for the kubectl connector, which also runs `kubectl` as a child process, and for the eBPF profiler, whose eBPF maps take kernel memory outside the Go heap).
 For the three collector containers it additionally derives the internal `memory_limiter` thresholds, keeping `GOMEMLIMIT < memory_limiter soft limit < memory_limiter hard limit < memory limit`; keep their memory limit at or above the `500Mi` default to leave enough off-heap headroom.
 Set `gomemlimit` explicitly only to override the derived value; for a collector it must stay below the derived soft limit, or the operator logs a warning.
 
@@ -406,7 +406,7 @@ operator:
       effect: NoSchedule
 ```
 
-In the same fashion, tolerations can also be configured for the Dash0 operator manager (Helm value `operator.tolerations`), the OpenTelemetry collector deployment for collecting cluster metrics (Helm value `operator.collectors.deploymentTolerations`), the SignalControl collector deployment (Helm value `operator.collectors.signalControlCollectorTolerations`), the OpenTelemetry target-allocator deployment (Helm value `operator.targetAllocator.tolerations`), the agent0-connector deployment (Helm value `operator.agent0Connector.tolerations`), the eBPF profiler daemonset (Helm value `operator.ebpfProfiler.tolerations`) and the debuginfo proxy daemonset (Helm value `operator.debuginfoProxy.tolerations`).
+In the same fashion, tolerations can also be configured for the Dash0 operator manager (Helm value `operator.tolerations`), the OpenTelemetry collector deployment for collecting cluster metrics (Helm value `operator.collectors.deploymentTolerations`), the SignalControl collector deployment (Helm value `operator.collectors.signalControlCollectorTolerations`), the OpenTelemetry target-allocator deployment (Helm value `operator.targetAllocator.tolerations`), the kubectl connector deployment (Helm value `operator.kubectlConnector.tolerations`), the eBPF profiler daemonset (Helm value `operator.ebpfProfiler.tolerations`) and the debuginfo proxy daemonset (Helm value `operator.debuginfoProxy.tolerations`).
 
 Changing Helm settings while the operator is already running requires a `helm upgrade`/`helm upgrade --reset-then-reuse-values`, or a sync of the changed values in ArgoCD or Flux, to take effect.
 
@@ -453,7 +453,7 @@ operator:
   targetAllocator:
     nodeAffinity: <custom_node_affinity>
 
-  agent0Connector:
+  kubectlConnector:
     nodeAffinity: <custom_node_affinity>
 
   ebpfProfiler:
@@ -465,7 +465,7 @@ operator:
 
 ### Adding Custom Labels and Annotations to the Collector Resources
 
-Additional labels and annotations can be added to the collector resources, the target-allocator resource, the agent0-connector resource, and the eBPF profiler and debuginfo proxy resources managed by the operator, both to the workload objects (the daemonsets and the deployments) and to their pods.
+Additional labels and annotations can be added to the collector resources, the target-allocator resource, the kubectl connector resource, and the eBPF profiler and debuginfo proxy resources managed by the operator, both to the workload objects (the daemonsets and the deployments) and to their pods.
 These are merged with the labels and annotations the operator sets itself; the operator-managed entries always take precedence, so they cannot be overridden.
 
 ```yaml
@@ -512,7 +512,7 @@ operator:
     podAnnotations:
       my-pod-annotation: my-value
 
-  agent0Connector:
+  kubectlConnector:
     enabled: true
     # [... other settings like serverAddress etc.]
     labels:
@@ -829,7 +829,7 @@ For that reason, exporters to backends other than Dash0 (`grpc` and `http` expor
 This also applies when no Dash0 export is configured.
 
 A backend that does not respond at all, instead of returning an error, still holds up each export until it times out.
-To keep their queues draining in that case as well, exporters to backends other than Dash0 send up to 20 batches concurrently, and drop a batch that the backend has not accepted within five seconds.
+To keep their queues draining in that case as well, exporters to backends other than Dash0 send 20 to 100 batches concurrently, depending on the queue capacity, and drop a batch that the backend has not accepted within five seconds.
 A backend that is slow but healthy also loses the batches it takes longer than five seconds to accept.
 
 While Dash0 is unavailable and the queues of the Dash0 exporters are full, the resent data can reach other backends more than once.

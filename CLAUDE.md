@@ -64,7 +64,7 @@ Build, lint and test tasks in this repository are performed via the Makefile in 
 After changing Go code, run `make golangci-lint`.
 After changing the Helm chart, run `make helm-chart-lint`.
 After changing or creating bash scripts, run `make shellcheck-lint` to verify they have no issues.
-After changing GitHub Actions workflows, composite actions or `.github/dependabot.yml`, run `make jactionlint`.
+After changing GitHub Actions workflows, composite actions or `.github/dependabot.yml`, run `make arbitre`.
 After creating or changing markdown files, run `make markdown-lint`.
 After changing the Helm chart, `config/manifests`, `config/samples`, `config/scorecard`, `olm/` (except `olm/docs`), `PROJECT`, the CRDs or the OLM settings in the Makefile (`OPERATOR_SDK_VERSION`, `OLM_COMMITTED_BUNDLE_*`), run `make olm-bundle` to regenerate the committed OLM bundle in `bundle/`; `make olm-bundle-check` fails otherwise.
 
@@ -119,7 +119,7 @@ A URL that is a credential as a whole belongs in `credentialFieldsPerConfigObjec
 The two do not collide: the configuration object is redacted one level above, before the walk descends to the `url` key, and `redactUrlParts` leaves the placeholder alone, so the unconditional rule wins.
 `TestWholeUrlCredentialWinsOverUrlFields` pins that ordering.
 
-Kubernetes secrets are the one resource type that is not redacted but blocked: listing them and checking for the presence of a particular one is allowed (assuming custom RBAC rules have been applied via `operator.agent0Connector.clusterRole.rules` or `operator.agent0Connector.clusterRole.additionalRules`), serializing their data is not (see `sensitiveResourceTypes` and `sensitiveContentRequested` in `images/agent0-connector/src/kubectl/validation.go`).
+Kubernetes secrets are the one resource type that is not redacted but blocked: listing them and checking for the presence of a particular one is allowed (assuming custom RBAC rules have been applied via `operator.kubectlConnector.clusterRole.rules` or `operator.kubectlConnector.clusterRole.additionalRules`), serializing their data is not (see `sensitiveResourceTypes` and `sensitiveContentRequested` in `images/agent0-connector/src/kubectl/validation.go`).
 
 When adding a new Dash0 CRD, it also needs to be added to the two copies of the default RBAC rules of the agent0-connector's ClusterRole: helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml, from which the Helm chart renders the -manager-agent0-connector-ro ClusterRole, and `defaultAgent0ConnectorRbacRules` in internal/agent0connector/a0cresources/desired_state.go, which is what the operator grants to the agent0-connector service account.
 The Go test "drift protection: the default rules of the Helm chart are in sync with desired_state.go" in internal/agent0connector/a0cresources/desired_state_test.go compares both lists and fails when they diverge, so this drift cannot go unnoticed.

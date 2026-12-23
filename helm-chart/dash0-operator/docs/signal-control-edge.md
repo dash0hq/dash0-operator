@@ -12,6 +12,7 @@ In order to achieve that, the operator wires a set of custom Dash0 components in
 - the operation processor derives useful attributes and normalizes high-cardinality attributes
 - log enrichment applies centrally learned log patterns, setting the OTLP severity, a normalized message and the matched pattern on each log record (opt-in)
 - cardholder data redaction masks payment card numbers and removes card verification codes, track data and PIN blocks before telemetry leaves the cluster (opt-in)
+- load reporting tells an ORCA-aware load balancer in front of the SignalControl collector, such as Envoy, how busy each collector pod is, so it sends less telemetry to the busier ones (opt-in)
 
 Tail-sampling decisions that require cross-collector coordination are made by the Dash0 Decision Maker (SaaS-side).
 Sampling rules, spam filters, and signal-to-metrics rules are configured as Kubernetes custom resources and synced to the Dash0 backend.
@@ -34,7 +35,13 @@ A few export constraints apply in the current beta: multi-organization exporters
 Because tail-sampling makes a single keep-or-drop decision for an entire trace, we recommend to ensure all spans of a given trace are routed to the same dataset.
 When the spans of a trace are split across multiple namespaces and sampling is only applied to some of them, it might result in orphaned spans in Dash0.
 
-To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled` which can be either supplied in the values file or via `--set operator.signalControl.enabled=true`.
+To enable SignalControl Edge, the only additional required Helm setting is `operator.signalControl.enabled`:
+
+```yaml
+operator:
+  signalControl:
+    enabled: true
+```
 
 The SCE components do not run in the per-node collector.
 Instead, the operator deploys a dedicated **SignalControl collector** (a Deployment plus a Service in the operator namespace) that receives the Dash0-bound telemetry of the other two collectors, applies SignalControl Edge and exports to Dash0.
@@ -57,7 +64,9 @@ spec: {}
 After creating this resource, you should now see two new components in the operator namespace — the SignalControl collector and the edge proxy — and if you inspect the SignalControl collector's config map, you will see the SCE components.
 The per-node collector's config map instead contains an `otlp/signal-control-collector` exporter.
 
-As a test, you can define a cluster-scoped `Dash0SamplingRule` resource.
+As a test, you can define a `Dash0SamplingRule` resource.
+Sampling rules are namespaced, and the operator only synchronizes a rule if its namespace has a `Dash0Monitoring` resource.
+The namespace selects the Dash0 dataset the rule is synchronized to, and the rule then applies to that whole dataset, not only to the traces from its namespace.
 The probabilistic rule below keeps 10% of all traces and is evaluated locally in the collector, without involving the Decision Maker:
 
 ```yaml
@@ -220,6 +229,73 @@ spec:
   # ... other settings
 ```
 
+### Load reporting
+
+When your own load balancer sits in front of the SignalControl collector pods, it typically spreads OTLP/gRPC requests by count, and a request with five spans weighs as much as one with five thousand.
+Load reporting lets the collector report its actual load with [ORCA](https://github.com/cncf/xds/blob/main/xds/data/orca/v3/orca_load_report.proto) (Open Request Cost Aggregation), so a load balancer that reads ORCA reports, such as Envoy with the `client_side_weighted_round_robin` policy, sends less telemetry to the busier pods.
+The reported application utilization is the number of spans, metric data points and log records received per second divided by `targetItemsPerSecond`, or the heap usage relative to the memory limit, whichever is higher.
+Set `targetItemsPerSecond` to the rate one collector pod handles at its resource limits, not to its peak.
+
+The collector reports its load in the `endpoint-load-metrics-bin` trailer of every OTLP/gRPC response.
+With `outOfBand.enabled: true`, it additionally serves the out-of-band ORCA stream on port 4320, which pushes the load every second, also while a pod receives no requests.
+Envoy reads the out-of-band stream from version 1.39 on, with `enable_oob_load_report: true` and `oob_reporting_config.port_value: 4320`.
+
+Only senders that read ORCA reports benefit.
+The operator's own collectors send through the Kubernetes service and ignore the reports, so load reporting only makes sense with a load balancer of your own.
+
+Load reporting is off by default.
+To turn it on, set `spec.loadReporting` on the `Dash0SignalControl` resource:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0SignalControl
+metadata:
+  name: dash0-signal-control
+spec:
+  loadReporting:
+    enabled: true
+    targetItemsPerSecond: 20000
+    outOfBand:
+      enabled: true
+  # ... other settings
+```
+
+Envoy has to see every collector pod, so point it at a headless service of your own that selects the SignalControl collector pods; the operator's service has a virtual IP, behind which Envoy would see a single endpoint.
+A minimal Envoy cluster that uses the reports:
+
+```yaml
+clusters:
+  - name: signal-control-collector
+    type: STRICT_DNS
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options: {}
+    load_balancing_policy:
+      policies:
+        - typed_extension_config:
+            name: envoy.load_balancing_policies.client_side_weighted_round_robin
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.load_balancing_policies.client_side_weighted_round_robin.v3.ClientSideWeightedRoundRobin
+              enable_oob_load_report: true
+              oob_reporting_period: 1s
+              oob_reporting_config:
+                port_value: 4320
+              blackout_period: 1s
+              weight_update_period: 1s
+    load_assignment:
+      cluster_name: signal-control-collector
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    # a headless service of your own that selects the SignalControl collector pods
+                    address: my-signal-control-collector-headless.dash0-system.svc.cluster.local
+                    port_value: 4317
+```
+
 ### Zone-aware routing
 
 The hop from the per-node collector to the SignalControl collector carries the cluster's entire Dash0-bound telemetry volume, so on multi-zone clusters it is worth keeping inside the sending pod's availability zone.
@@ -269,9 +345,11 @@ Synchronizing Dash0 resources (dashboards, check rules, synthetic checks, views,
 
 To enable SCE-only mode, install the operator with the following Helm values:
 
-```
---set operator.signalControl.enabled=true
---set operator.telemetryCollectionEnabled=false
+```yaml
+operator:
+  signalControl:
+    enabled: true
+  telemetryCollectionEnabled: false
 ```
 
 The SignalControl collector is only deployed once an enabled `Dash0SignalControl` resource exists and the operator configuration has a default Dash0 export.
@@ -287,10 +365,11 @@ All processing that the per-node collector and the cluster metrics collector add
 - non-Dash0 exports
 - profiles
 - log collection (including the logs of the operator's own pods), Kubernetes event collection, Prometheus scraping and infrastructure metrics (kubelet stats, cluster metrics)
-- automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`)
 
 As with `operator.telemetryCollectionEnabled=false` without Signal Control, most settings of the `Dash0OperatorConfiguration` and `Dash0Monitoring` resources that enable these features are rejected.
 The others have no effect.
+
+Automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`) is available in SCE-only mode, but the Dash0Monitoring resources it creates do not collect telemetry; they only synchronize Dash0 resources like dashboards, check rules, views or synthetic checks, see [Automatic Namespace Monitoring](configuration.md#automatic-namespace-monitoring).
 
 The Edge Proxy sends its self-monitoring telemetry directly to the export of the operator configuration, unless that export is not a Dash0 export.
 
@@ -305,20 +384,36 @@ env:
     valueFrom:
       fieldRef:
         fieldPath: metadata.namespace
+  - name: K8S_POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  - name: K8S_POD_UID
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.uid
   - name: OTEL_RESOURCE_ATTRIBUTES
-    value: k8s.namespace.name=$(K8S_NAMESPACE_NAME)
+    value: k8s.namespace.name=$(K8S_NAMESPACE_NAME),k8s.pod.name=$(K8S_POD_NAME),k8s.pod.uid=$(K8S_POD_UID)
 ```
 
+Set `k8s.pod.name` and `k8s.pod.uid` together with the namespace.
+With the pod attributes, Dash0 keeps each pod as its own resource.
+With only `k8s.namespace.name`, Dash0 groups all applications of the namespace into one namespace resource.
+
 Telemetry without `k8s.namespace.name` is sent to the default export of the operator configuration.
+
+A namespace whose `Dash0Monitoring` resource has a Dash0 export of its own does not fall back to the Dash0 API connection of the operator configuration for synchronizing its Dash0 resources.
+Set `spec.dash0Api` in that `Dash0Monitoring` resource as well, see [Namespace-specific Exports and API-sync Overrides](configuration.md#namespace-specific-exports-and-api-sync-overrides).
 
 ### Sizing and load balancing
 
 The SignalControl collector receives the telemetry of every application process directly, instead of from a few collector pods that batch it.
-Its exporters batch the telemetry before sending it to Dash0, using `operator.collectors.sendBatchSize` and `operator.collectors.sendBatchMaxSize`.
+Its exporters batch the telemetry before sending it to Dash0, in batches of 2 MiB to 32 MiB, or by number of items if `operator.collectors.sendBatchSize` or `operator.collectors.sendBatchMaxSize` is set.
 Size `operator.collectors.signalControlCollectorReplicas` and `operator.collectors.signalControlCollectorContainerResources` for the cluster's full telemetry volume.
 
 The collector closes OTLP/gRPC connections after five minutes, so gRPC clients spread across new replicas after scaling up.
 OTLP/HTTP connections are not recycled and can stay unevenly distributed, so OTLP/gRPC is preferable.
+When a load balancer of your own sits in front of the SignalControl collector, [load reporting](#load-reporting) lets it balance by the actual load of each pod.
 
 ### Switching an existing installation
 
@@ -330,5 +425,7 @@ Instead:
 2. Uninstall the operator, which removes the instrumentation from all workloads.
 3. Re-install it with `operator.telemetryCollectionEnabled=false`.
 
-In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in new `Dash0Monitoring` resources.
+In SCE-only mode, the operator stores `instrumentWorkloads.mode=none` and disabled log collection, event collection and Prometheus scraping as defaults in `Dash0Monitoring` resources that are created or updated manually.
 These values are kept when switching back to the regular mode, so set them explicitly in these resources to instrument workloads and collect telemetry again.
+The operator does not store these defaults in the monitoring template for [automatic namespace monitoring](configuration.md#automatic-namespace-monitoring), it applies them whenever it creates or updates `Dash0Monitoring` resources from the template.
+Automatically monitored namespaces therefore follow the switch back to the regular mode without changes, unless the monitoring template sets these values explicitly.

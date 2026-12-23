@@ -109,6 +109,15 @@ type Dash0SignalControlSpec struct {
 	// +kubebuilder:validation:Optional
 	Redaction RedactionConfig `json:"redaction,omitempty"`
 
+	// Configuration for reporting the load of the Signal Control collector to its senders with ORCA (Open Request
+	// Cost Aggregation), so that a load balancer in front of the collector, such as Envoy with the
+	// client_side_weighted_round_robin policy, sends less telemetry to the busier collector pods. Only a sender
+	// that reads ORCA reports benefits: the operator's own collectors send through the Kubernetes service and ignore
+	// them. This setting is optional, load reporting is disabled by default.
+	//
+	// +kubebuilder:validation:Optional
+	LoadReporting LoadReportingConfig `json:"loadReporting,omitempty"`
+
 	// The Dash0 API endpoint used by the dash0settingsonedge extension to fetch settings and rules (it queries
 	// {endpoint}/api/edge/settings on the region-bound Dash0 public API). This setting is optional. When not set,
 	// it is derived from the first Dash0 export of the operator configuration resource, so that it matches the
@@ -217,10 +226,13 @@ type SamplingConfig struct {
 	// +kubebuilder:validation:Optional
 	DecisionMakerEndpoint string `json:"decisionMakerEndpoint,omitempty"`
 
-	// The probability ratio for fallback sampling when the Decision Maker is unreachable. A value of
-	// "0.01" keeps 1% of spans. Set to "0.0" to block all spans until the Decision Maker is available,
-	// or "1.0" to keep all spans. This setting is optional, it defaults to "0.01". Must be a string
-	// representation of a float between 0.0 and 1.0.
+	// The ratio of traces kept by fallback sampling, which picks traces by a hash of their trace ID. The sampling
+	// processor applies fallback sampling to all spans instead of the sampling rules before it has received the first
+	// sampling rules from the Decision Maker, and while its connection to a Decision Maker instance is down. A value
+	// of "0.01" keeps 1% of traces, "1.0" keeps all traces. Set to "0.0" to turn fallback sampling off: the sampling
+	// processor then waits for the first sampling rules before it forwards any spans, and keeps applying the sampling
+	// rules it already has while the Decision Maker is unreachable. This setting is optional, it defaults to "0.01".
+	// Must be a string representation of a float between 0.0 and 1.0.
 	//
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^(0(\.\d+)?|1(\.0+)?)$`
@@ -519,6 +531,42 @@ type RedactionConfig struct {
 // CardholderDataRedactionConfig configures the redaction of cardholder data.
 type CardholderDataRedactionConfig struct {
 	// Whether to redact cardholder data. This setting is optional, it defaults to false.
+	//
+	// +kubebuilder:default=false
+	Enabled *bool `json:"enabled"`
+}
+
+// LoadReportingConfig configures the ORCA load reports of the Signal Control collector's OTLP gRPC receiver.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.enabled) || !self.enabled || has(self.targetItemsPerSecond)",message="targetItemsPerSecond is required when load reporting is enabled"
+type LoadReportingConfig struct {
+	// Whether the OTLP gRPC receiver of the Signal Control collector reports its load with ORCA, in the
+	// endpoint-load-metrics-bin trailer of every response. This setting is optional, it defaults to false.
+	//
+	// +kubebuilder:default=false
+	Enabled *bool `json:"enabled"`
+
+	// The number of spans, metric data points and log records per second that one Signal Control collector pod
+	// sustains. The reported application utilization is the received items per second divided by this target, or
+	// the heap usage relative to the memory limit, whichever is higher. Set it to the rate a pod handles at its
+	// resource limits, not its peak. Required when load reporting is enabled.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	TargetItemsPerSecond *int32 `json:"targetItemsPerSecond,omitempty"`
+
+	// Configuration for the out-of-band ORCA stream (xds.service.orca.v3.OpenRcaService), which pushes the load
+	// to the load balancer every second, also while a pod receives no requests. Envoy reads it from version 1.39 on,
+	// with enable_oob_load_report and oob_reporting_config.port_value set to 4320.
+	//
+	// +kubebuilder:validation:Optional
+	OutOfBand LoadReportingOutOfBandConfig `json:"outOfBand,omitempty"`
+}
+
+// LoadReportingOutOfBandConfig configures the out-of-band ORCA stream of the Signal Control collector.
+type LoadReportingOutOfBandConfig struct {
+	// Whether the Signal Control collector serves the out-of-band ORCA stream on port 4320. This setting is
+	// optional, it defaults to false.
 	//
 	// +kubebuilder:default=false
 	Enabled *bool `json:"enabled"`

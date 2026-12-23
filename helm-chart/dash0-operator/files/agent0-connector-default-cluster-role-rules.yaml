@@ -1,7 +1,7 @@
 # The default RBAC policy rules for the cluster role the Dash0 operator creates for the agent0-connector.
 #
 # This file is the single source for these rules within the Helm chart. It is rendered into two places, see the named
-# template dash0-operator.agent0ConnectorClusterRoleRules in templates/_helpers.tpl:
+# template dash0-operator.kubectlConnectorClusterRoleRules in templates/_helpers.tpl:
 # * the -manager-agent0-connector-ro cluster role of the operator, which holds the read permissions the operator
 #   delegates to the agent0-connector (Kubernetes' privilege escalation prevention only allows the operator to grant
 #   permissions it holds itself), and
@@ -13,8 +13,8 @@
 # desired_state.go" in internal/agent0connector/a0cresources/desired_state_test.go parses this file and fails when the
 # two lists disagree, so a change here has to be made in the Go list as well.
 #
-# Users can replace these rules entirely via the Helm value operator.agent0Connector.clusterRole.rules, or add rules to
-# them via operator.agent0Connector.clusterRole.additionalRules.
+# Users can replace these rules entirely via the Helm value operator.kubectlConnector.clusterRole.rules, or add rules to
+# them via operator.kubectlConnector.clusterRole.additionalRules.
 
 # Read-only access to core API group resource types. Configmaps are absent as a defensive default value, since
 # configmaps can hold sensitive values in some setups. Users that want to allow access to configmaps can do so by
@@ -227,6 +227,7 @@
 - apiGroups:
   - dash0.com
   resources:
+  - dash0datasets
   - dash0generativeaievaluations
   - dash0teams
   verbs:

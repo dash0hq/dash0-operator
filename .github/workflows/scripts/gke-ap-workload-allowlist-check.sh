@@ -306,12 +306,12 @@ helm_command+=" --set operator.signalControlCollectorImage.pullPolicy=IfNotPrese
 helm_command+=" --set operator.edgeProxyImage.pullPolicy=IfNotPresent"
 # agent0-connector: insecure adds the optional env var DASH0_AGENT0_CONNECTOR_INSECURE to the operator manager and the
 # agent0-connector, enablePprof adds the optional env var DASH0_PPROF_PORT to the agent0-connector.
-helm_command+=" --set operator.agent0Connector.enabled=true"
-helm_command+=" --set operator.agent0Connector.enablePprof=true"
-helm_command+=" --set operator.agent0Connector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"
-helm_command+=" --set operator.agent0Connector.secretRef.name=dash0-authorization-secret"
-helm_command+=" --set operator.agent0Connector.secretRef.key=token"
-helm_command+=" --set operator.agent0Connector.insecure=true"
+helm_command+=" --set operator.kubectlConnector.enabled=true"
+helm_command+=" --set operator.kubectlConnector.enablePprof=true"
+helm_command+=" --set operator.kubectlConnector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"
+helm_command+=" --set operator.kubectlConnector.secretRef.name=dash0-authorization-secret"
+helm_command+=" --set operator.kubectlConnector.secretRef.key=token"
+helm_command+=" --set operator.kubectlConnector.insecure=true"
 # eBPF profiler: the Dash0 export in the operator configuration resource makes the operator deploy the debuginfo-proxy
 # as well.
 helm_command+=" --set operator.ebpfProfilerEnabled=true"
@@ -345,9 +345,9 @@ if [[ "$use_local_chart" = "true" ]]; then
   helm_command+=" --set operator.targetAllocatorImage.repository=${image_repository_prefix}target-allocator"
   helm_command+=" --set operator.targetAllocatorImage.tag=$image_tag"
   helm_command+=" --set operator.targetAllocatorImage.pullPolicy=Always"
-  helm_command+=" --set operator.agent0ConnectorImage.repository=${image_repository_prefix}agent0-connector"
-  helm_command+=" --set operator.agent0ConnectorImage.tag=$image_tag"
-  helm_command+=" --set operator.agent0ConnectorImage.pullPolicy=Always"
+  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}agent0-connector"
+  helm_command+=" --set operator.kubectlConnectorImage.tag=$image_tag"
+  helm_command+=" --set operator.kubectlConnectorImage.pullPolicy=Always"
   helm_command+=" --set operator.debuginfoProxyImage.repository=${image_repository_prefix}debuginfo-proxy"
   helm_command+=" --set operator.debuginfoProxyImage.tag=$image_tag"
   helm_command+=" --set operator.debuginfoProxyImage.pullPolicy=Always"
@@ -474,6 +474,21 @@ kubectl \
 set +x
 
 log "the target-allocator is ready now"
+
+# The operator instruments workloads in the monitored namespace via its mutating webhook, and GKE Autopilot validates
+# the modified pod spec (before GKE version 1.37.2-gke.1042000, it rejects volumes of type image). The pod might need a
+# new node, and pulling an image has taken almost two minutes on a GKE Autopilot node before, hence the timeout.
+log "deploying podinfo to the monitored namespace to check that GKE Autopilot admits an instrumented workload"
+helm install --namespace "$monitored_namespace" --wait --timeout 300s podinfo podinfo/podinfo
+instrumentation_volume=$(kubectl get pods \
+  --namespace "$monitored_namespace" \
+  --field-selector status.phase=Running \
+  -o jsonpath='{.items[*].spec.volumes[?(@.name=="dash0-instrumentation")].name}')
+if [[ -z "$instrumentation_volume" ]]; then
+  log "ERROR: the podinfo pod has no dash0-instrumentation volume, the operator has not instrumented it"
+  exit 1
+fi
+log "the operator has instrumented the podinfo pod, and GKE Autopilot has admitted it"
 
 log "waiting for the agent0-connector to be created"
 set -x

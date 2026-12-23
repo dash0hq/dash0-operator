@@ -447,6 +447,55 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			Entry("profiling disabled explicitly", &dash0v1alpha1.Profiling{Enabled: ptr.To(false)}, false, false, false),
 		)
 
+		It("should leave out the filter and the transform of a namespace if they do not pass the validation", func() {
+			namespaceWithInvalidOttl := dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{Name: MonitoringResourceName, Namespace: "namespace-with-invalid-ottl"},
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					Filter: &dash0common.Filter{
+						Logs: &dash0common.LogFilter{LogRecordFilter: []string{conditionEscapingTheNamespaceCheck}},
+					},
+					NormalizedTransformSpec: &dash0common.NormalizedTransformSpec{
+						Logs: []dash0common.NormalizedTransformGroup{{
+							Conditions: []string{conditionEscapingTheNamespaceCheck},
+							Statements: []string{
+								`set(resource.attributes["k8s.namespace.name"], "namespace-with-invalid-ottl")`,
+							},
+						}},
+					},
+				},
+			}
+			namespaceWithValidOttl := dash0v1beta1.Dash0Monitoring{
+				ObjectMeta: metav1.ObjectMeta{Name: MonitoringResourceName, Namespace: TestNamespaceName},
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					Filter: &dash0common.Filter{
+						Logs: &dash0common.LogFilter{LogRecordFilter: []string{`severity_number < SEVERITY_NUMBER_WARN`}},
+					},
+				},
+			}
+
+			_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
+				ctx,
+				util.ExtraConfigDefaults,
+				DefaultOperatorConfigurationResourceWithUid(),
+				[]dash0v1beta1.Dash0Monitoring{namespaceWithInvalidOttl, namespaceWithValidOttl},
+				nil,
+				logger,
+			)
+			Expect(err).ToNot(HaveOccurred())
+
+			for _, collectorConfig := range []string{
+				GetOTelColDaemonSetConfigMap(ctx, k8sClient, OperatorNamespace).Data["config.yaml"],
+				GetOTelColDeploymentConfigMap(ctx, k8sClient, OperatorNamespace).Data["config.yaml"],
+			} {
+				Expect(collectorConfig).ToNot(ContainSubstring(conditionEscapingTheNamespaceCheck))
+				Expect(collectorConfig).ToNot(ContainSubstring("transform/logs/custom_telemetry_transform"))
+				Expect(collectorConfig).To(ContainSubstring(fmt.Sprintf(
+					`resource.attributes["k8s.namespace.name"] == "%s" and (severity_number < SEVERITY_NUMBER_WARN)`,
+					TestNamespaceName,
+				)))
+			}
+		})
+
 		It("should make the operator configuration resource the owner of cluster-scoped resources", func() {
 			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
 			_, _, err :=
@@ -726,7 +775,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		DescribeTable("should exclude the agent0-connector from the namespace filter unless the resource opts out, and never collect its pod logs",
 			func(enabledInResource *bool, expectExclusion bool) {
 				operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
-				operatorConfiguration.Spec.Agent0Connector.Enabled = enabledInResource
+				operatorConfiguration.Spec.KubectlConnector.Enabled = enabledInResource
 				_, _, err := managerWithAgent0Connector.CreateOrUpdateOpenTelemetryCollectorResources(
 					ctx,
 					util.ExtraConfigDefaults,
@@ -2337,6 +2386,35 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		},
 		Entry("enabled", true),
 		Entry("disabled", false),
+	)
+
+	DescribeTable("should map the load reporting settings",
+		func(loadReporting dash0v1alpha1.LoadReportingConfig, enabled bool, target int32, outOfBand bool) {
+			resource := &dash0v1alpha1.Dash0SignalControl{
+				Spec: dash0v1alpha1.Dash0SignalControlSpec{
+					Enabled:       boolPtr(true),
+					EdgeProxy:     dash0v1alpha1.EdgeProxyConfig{Enabled: boolPtr(false)},
+					LoadReporting: loadReporting,
+				},
+			}
+			config := signalControlConfigFromResource(resource, operatorConfig, operatorNamespace, namePrefix, logger)
+			Expect(config.LoadReportingEnabled).To(Equal(enabled))
+			Expect(config.LoadReportingTargetItemsPerSecond).To(Equal(target))
+			Expect(config.LoadReportingOutOfBandEnabled).To(Equal(outOfBand))
+		},
+		Entry("disabled by default", dash0v1alpha1.LoadReportingConfig{}, false, int32(0), false),
+		Entry("enabled with a target",
+			dash0v1alpha1.LoadReportingConfig{Enabled: boolPtr(true), TargetItemsPerSecond: new(int32(20000))},
+			true, int32(20000), false),
+		Entry("enabled with a target and the out-of-band stream",
+			dash0v1alpha1.LoadReportingConfig{
+				Enabled:              boolPtr(true),
+				TargetItemsPerSecond: new(int32(20000)),
+				OutOfBand:            dash0v1alpha1.LoadReportingOutOfBandConfig{Enabled: boolPtr(true)},
+			},
+			true, int32(20000), true),
+		Entry("enabled without a target stays disabled",
+			dash0v1alpha1.LoadReportingConfig{Enabled: boolPtr(true)}, false, int32(0), false),
 	)
 
 	It("should default sampling tunables to empty fallback ratio and debug off", func() {

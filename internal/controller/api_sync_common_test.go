@@ -725,15 +725,44 @@ var _ = Describe("Converting API client errors", func() {
 		Entry("500 for a delete", http.StatusInternalServerError, true),
 	)
 
+	It("appends the client's hint to the operator's error message", func() {
+		const hint = "the auth token does not start with a known Dash0 prefix"
+		err := convertApiClientError(
+			fmt.Errorf("wrapped: %w", &dash0apiclient.APIError{
+				StatusCode: http.StatusUnauthorized,
+				Body:       `{"error":"x"}`,
+				Hint:       hint,
+			}),
+			actionLabel,
+			false,
+		)
+		Expect(err).To(HaveOccurred())
+		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
+		Expect(err.Error()).To(Equal(fmt.Sprintf(
+			`unexpected status code 401 when trying to %s, response body is {"error":"x"}; %s`,
+			actionLabel,
+			hint,
+		)))
+	})
+
 	It("maps an invalid auth token to status code 401, which is not retried", func() {
-		_, poolErr := testApiClientPool().Get(ApiEndpointStandardizedTest, "not-a-dash0-token")
+		_, poolErr := testApiClientPool().Get(ApiEndpointStandardizedTest, "dash0_pk_abc123")
 		err := convertApiClientError(poolErr, actionLabel, false)
 		Expect(err).To(HaveOccurred())
 		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
 		Expect(isRetryableHttpStatusCode(httpStatusCodeFromError(err))).To(BeFalse())
-		Expect(err.Error()).To(Equal(
-			"unable to " + actionLabel + `: the Dash0 auth token is invalid, it must start with "auth_" or "dash0_at_"`,
-		))
+		Expect(err).To(MatchError(dash0apiclient.ErrPublicAuthToken))
+		Expect(err.Error()).To(Equal("unable to " + actionLabel + ": " + dash0apiclient.ErrPublicAuthToken.Error()))
+	})
+
+	It("maps a malformed auth token to status code 401, which is not retried", func() {
+		_, poolErr := testApiClientPool().Get(ApiEndpointStandardizedTest, "dash0_sk_abc123\n")
+		err := convertApiClientError(poolErr, actionLabel, false)
+		Expect(err).To(HaveOccurred())
+		Expect(httpStatusCodeFromError(err)).To(Equal(http.StatusUnauthorized))
+		Expect(isRetryableHttpStatusCode(httpStatusCodeFromError(err))).To(BeFalse())
+		Expect(err).To(MatchError(dash0apiclient.ErrInvalidAuthToken))
+		Expect(err.Error()).To(HavePrefix("unable to " + actionLabel + ": dash0: invalid auth token: it has leading or trailing whitespace"))
 	})
 
 	It("maps errors without an HTTP response to status code 0", func() {

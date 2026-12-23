@@ -4139,7 +4139,8 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		}
 		Expect(nonDash0ExporterNames).ToNot(BeEmpty())
 		expectedNonDash0SendingQueue := maps.Clone(expectedSendingQueue)
-		expectedNonDash0SendingQueue["num_consumers"] = 20
+		expectedNonDash0SendingQueue["num_consumers"] =
+			int(newExporterBatching(sendBatchSize, sendBatchMaxSize, sendingQueueSizeMiB, 0).NonDash0().NumConsumers)
 		for _, cmTypeDef := range configMapTypeDefinitions {
 			config := &oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -4175,53 +4176,93 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}
 		}
 	},
-		Entry("with defaults if no batch size settings are provided", nil, nil, nil, map[string]any{
+		Entry("with byte-sized batches if no batch size settings are provided", nil, nil, nil, map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 67108864,
 			"batch": map[string]any{
-				"sizer":         "items",
+				"sizer":         "bytes",
 				"flush_timeout": "200ms",
-				"min_size":      8192,
+				"min_size":      2097152,
+				"max_size":      33554432,
 			},
 		}),
-		Entry("with max_size if sendBatchMaxSize is set", nil, ptr.To(uint32(16384)), nil, map[string]any{
-			"sizer":      "bytes",
-			"queue_size": 67108864,
-			"batch": map[string]any{
-				"sizer":         "items",
-				"flush_timeout": "200ms",
-				"min_size":      8192,
-				"max_size":      16384,
-			},
-		}),
-		Entry("with min_size if sendBatchSize is set", ptr.To(uint32(4096)), nil, nil, map[string]any{
-			"sizer":      "bytes",
-			"queue_size": 67108864,
-			"batch": map[string]any{
-				"sizer":         "items",
-				"flush_timeout": "200ms",
-				"min_size":      4096,
-			},
-		}),
-		Entry("with min_size and max_size if both are set", ptr.To(uint32(4096)), ptr.To(uint32(16384)), nil, map[string]any{
-			"sizer":      "bytes",
-			"queue_size": 67108864,
-			"batch": map[string]any{
-				"sizer":         "items",
-				"flush_timeout": "200ms",
-				"min_size":      4096,
-				"max_size":      16384,
-			},
-		}),
+		Entry("with byte-sized batches if the batch size settings are zero", ptr.To(uint32(0)), ptr.To(uint32(0)), nil,
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 67108864,
+				"batch": map[string]any{
+					"sizer":         "bytes",
+					"flush_timeout": "200ms",
+					"min_size":      2097152,
+					"max_size":      33554432,
+				},
+			}),
+		Entry("with item-sized batches and max_size if sendBatchMaxSize is set", nil, ptr.To(uint32(16384)), nil,
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 67108864,
+				"batch": map[string]any{
+					"sizer":         "items",
+					"flush_timeout": "200ms",
+					"min_size":      8192,
+					"max_size":      16384,
+				},
+			}),
+		Entry("with item-sized batches and min_size if sendBatchSize is set", ptr.To(uint32(4096)), nil, nil,
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 67108864,
+				"batch": map[string]any{
+					"sizer":         "items",
+					"flush_timeout": "200ms",
+					"min_size":      4096,
+				},
+			}),
+		Entry("with item-sized batches, min_size and max_size if both are set",
+			ptr.To(uint32(4096)), ptr.To(uint32(16384)), nil,
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 67108864,
+				"batch": map[string]any{
+					"sizer":         "items",
+					"flush_timeout": "200ms",
+					"min_size":      4096,
+					"max_size":      16384,
+				},
+			}),
 		Entry("with the configured queue size if sendingQueueSizeMiB is set", nil, nil, ptr.To(uint32(100)), map[string]any{
 			"sizer":      "bytes",
 			"queue_size": 104857600,
 			"batch": map[string]any{
-				"sizer":         "items",
+				"sizer":         "bytes",
 				"flush_timeout": "200ms",
-				"min_size":      8192,
+				"min_size":      2097152,
+				"max_size":      33554432,
 			},
 		}),
+		Entry("with min_size capped at the queue size if the queue is smaller than the default min_size",
+			nil, nil, ptr.To(uint32(1)),
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 1048576,
+				"batch": map[string]any{
+					"sizer":         "bytes",
+					"flush_timeout": "200ms",
+					"min_size":      1048576,
+					"max_size":      33554432,
+				},
+			}),
+		Entry("without capping min_size at the queue size if batches are sized in items",
+			ptr.To(uint32(2000000)), nil, ptr.To(uint32(1)),
+			map[string]any{
+				"sizer":      "bytes",
+				"queue_size": 1048576,
+				"batch": map[string]any{
+					"sizer":         "items",
+					"flush_timeout": "200ms",
+					"min_size":      2000000,
+				},
+			}),
 	)
 
 	DescribeTable("should size the sending queue", func(
@@ -4237,6 +4278,23 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		Entry("with at least one MiB if the memory_limiter soft limit is very small", nil, 3, uint64(1)),
 		Entry("with the configured size, which takes precedence", ptr.To(uint32(100)), 372, uint64(100)),
 		Entry("with a share of the memory_limiter soft limit if the configured size is zero", ptr.To(uint32(0)), 372, uint64(74)),
+	)
+
+	DescribeTable("should derive the number of consumers of exporters to other backends than Dash0", func(
+		sendBatchSize *uint32,
+		sendingQueueSizeMiB uint32,
+		expectedNumConsumers uint32,
+	) {
+		batching := newExporterBatching(sendBatchSize, nil, ptr.To(sendingQueueSizeMiB), 0)
+		Expect(batching.NumConsumers).To(BeZero())
+		Expect(batching.NonDash0().NumConsumers).To(Equal(expectedNumConsumers))
+	},
+		Entry("with the minimum if the queue is smaller than min_size", nil, uint32(1), uint32(20)),
+		Entry("with the minimum if fewer batches fit into the queue", nil, uint32(38), uint32(20)),
+		Entry("with the number of batches that fit into the queue", nil, uint32(74), uint32(37)),
+		Entry("with the number of batches that fit into a larger queue", nil, uint32(174), uint32(87)),
+		Entry("with the maximum if more batches fit into the queue", nil, uint32(1000), uint32(100)),
+		Entry("with the minimum if batches are sized in items", ptr.To(uint32(4096)), uint32(174), uint32(20)),
 	)
 
 	It("should derive the sending queue capacity from the collector's memory limit", func() {
@@ -4354,7 +4412,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				} else {
 					Expect(retryOnFailure).To(Equal(map[string]any{"enabled": false}), description)
 					Expect(timeout).To(Equal("5s"), description)
-					Expect(numConsumers).To(Equal(20), description)
+					Expect(numConsumers).To(Equal(32), description)
 				}
 			}
 		}
@@ -6888,6 +6946,54 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				}), branch)
 			}
 			assertNoDanglingPipelineComponents(collectorConfig, "signal-control/log-enrichment-ns")
+		})
+	})
+
+	Describe("Signal Control load reporting [SignalControl]", func() {
+		assembleWith := func(loadReporting bool, outOfBand bool) map[string]any {
+			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         cmTestSingleDefaultOtlpExporter(),
+				SignalControl: SignalControlConfig{
+					Enabled:                           true,
+					LoadReportingEnabled:              loadReporting,
+					LoadReportingTargetItemsPerSecond: 20000,
+					LoadReportingOutOfBandEnabled:     outOfBand,
+					Endpoint:                          "decision-maker.example.com:443",
+					ApiEndpoint:                       "https://control-plane-api.dash0.com",
+					Dataset:                           "default",
+				},
+				KubernetesInfrastructureMetricsCollectionEnabled: true,
+			}, monitoredNamespaces, false)
+			Expect(err).ToNot(HaveOccurred())
+			return parseConfigMapContent(configMap)
+		}
+
+		It("does not report load by default [SignalControl]", func() {
+			collectorConfig := assembleWith(false, false)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension"})).To(BeNil())
+			Expect(ReadFromMap(collectorConfig, []string{"service", "extensions"})).ToNot(ContainElement("dash0orcaextension"))
+			Expect(ReadFromMap(collectorConfig, []string{"receivers", "otlp", "protocols", "grpc", "middlewares"})).To(BeNil())
+		})
+
+		It("reports load on the OTLP gRPC receiver [SignalControl]", func() {
+			collectorConfig := assembleWith(true, false)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension"})).To(Equal(map[string]any{
+				"target_items_per_second": 20000,
+			}))
+			Expect(ReadFromMap(collectorConfig, []string{"service", "extensions"})).To(ContainElement("dash0orcaextension"))
+			Expect(ReadFromMap(collectorConfig, []string{"receivers", "otlp", "protocols", "grpc", "middlewares"})).
+				To(Equal([]any{map[string]any{"id": "dash0orcaextension"}}))
+		})
+
+		It("serves the out-of-band stream on port 4320 [SignalControl]", func() {
+			collectorConfig := assembleWith(true, true)
+
+			Expect(ReadFromMap(collectorConfig, []string{"extensions", "dash0orcaextension", "out_of_band", "endpoint"})).
+				To(Equal("${env:K8S_POD_IP}:4320"))
 		})
 	})
 

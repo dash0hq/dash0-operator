@@ -124,6 +124,12 @@ TELEMETRY_MATCHER_IMAGE_TAG ?= $(TEST_IMAGE_TAG)
 ENVTEST_K8S_VERSION = 1.34.1
 
 GINKGO_FOCUS ?=
+# Only used by test-e2e: a Ginkgo label filter, the path of a JSON report to write, and the suite to run, which is either
+# a directory or a suite that has been compiled beforehand with `ginkgo build` (e.g. e2e.test). Both paths are relative
+# to test/e2e.
+GINKGO_LABEL_FILTER ?=
+GINKGO_JSON_REPORT ?=
+GINKGO_SUITE ?= .
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -189,7 +195,7 @@ go-fix: ## Run go fix against code.
 test: go-unit-tests helm-unit-tests ## Run all unit tests (Go, Helm chart unit tests).
 
 .PHONY: go-unit-tests
-go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
+go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-file-provider-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
 
 .PHONY: operator-manager-unit-tests
 operator-manager-unit-tests: manifests generate fmt vet envtest ## Run the Go unit tests for the operator code.
@@ -214,6 +220,10 @@ agent0-connector-unit-tests: ## Run the Go unit tests for the agent0-connector i
 .PHONY: collector-telemetry-unit-tests
 collector-telemetry-unit-tests: ## Run the Go unit tests for the collector image's custom internal-telemetry factory.
 	cd images/collector/src/telemetry && go test -race ./...
+
+.PHONY: collector-file-provider-unit-tests
+collector-file-provider-unit-tests: ## Run the Go unit tests for the collector image's file provider.
+	cd images/collector/src/fileprovider && go test -race ./...
 
 .PHONY: collector-k8sinventory-patched
 collector-k8sinventory-patched: ## Generate the patched copy of the contrib module internal/k8sinventory, see images/collector/src/k8sinventory-patch/README.md.
@@ -253,15 +263,15 @@ build-all-push-all-test-e2e: all-images push-all-images test-e2e ## Builds and p
 # would be used when simply running `ginkgo -v test/e2e`. An alternative would be to invoke ginkgo via go test, that
 # is, `go test ./test/e2e/ -v -ginkgo.v`, but that would require us to manage go test's timeout (via the -timeout
 # flag), and ginkgo's own timeout.
-# --fail-on-empty makes a GINKGO_FOCUS that matches no spec fail the run instead of passing silently, (?i) makes the
-# focus case-insensitive.
+# --fail-on-empty makes a GINKGO_FOCUS or GINKGO_LABEL_FILTER that matches no spec fail the run instead of passing
+# silently, (?i) makes the focus case-insensitive.
 .PHONY: test-e2e
 test-e2e: ## Run the end-to-end tests. When testing local code, container images should be built beforehand (or use target build-all-test-e2e).
-ifdef GINKGO_FOCUS
-	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty -focus="(?i)$(GINKGO_FOCUS)" .
-else
-	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty .
-endif
+	cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --timeout=90m --fail-on-empty \
+		$(if $(GINKGO_FOCUS),-focus="(?i)$(GINKGO_FOCUS)") \
+		$(if $(GINKGO_LABEL_FILTER),--label-filter="$(GINKGO_LABEL_FILTER)") \
+		$(if $(GINKGO_JSON_REPORT),--json-report="$(GINKGO_JSON_REPORT)") \
+		$(GINKGO_SUITE)
 
 # Validates every collector configuration the operator can render against the collector binary, which rejects settings
 # the OpenTelemetry collector project has removed or renamed. Requires the operator's custom collector image, build it
@@ -375,27 +385,18 @@ shellcheck-lint: shellcheck-check-installed ## Run static code analysis for all 
 	  -not -path ./images/collector/opentelemetry-collector-contrib/\* \
 	  | xargs shellcheck -x
 
-JACTIONLINT = $(shell pwd)/bin/jactionlint
-JACTIONLINT_VERSION ?= v2.1.0
-.PHONY: jactionlint-install
-jactionlint-install:
-	@if test -x $(JACTIONLINT) && [ "$$($(JACTIONLINT) --version | sed -n 1p)" != "$(JACTIONLINT_VERSION)" ]; then \
-		echo "$(JACTIONLINT) version is not expected $(JACTIONLINT_VERSION). Removing it before installing."; \
-		rm -f $(JACTIONLINT); \
-	fi
-	@[ -f $(JACTIONLINT) ] || GOBIN=$(shell dirname $(JACTIONLINT)) go install github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION)
-
-# Without arguments, jactionlint also lints action.yml files in any other directory, including ignored ones like
-# node_modules, so the files are passed explicitly.
-JACTIONLINT_FILES = $(wildcard .github/dependabot.y*ml .github/actions/*/action.y*ml .github/workflows/*.y*ml)
-
-.PHONY: jactionlint
-jactionlint: jactionlint-install shellcheck-check-installed ## Run static code analysis for GitHub Actions workflows.
+# Locally, the lint is skipped when arbitre is not installed. CI installs it via mise, a missing arbitre fails there.
+.PHONY: arbitre
+arbitre: shellcheck-check-installed ## Run static code analysis for GitHub Actions workflows.
 	@echo "-------------------------------- (linting GitHub Actions workflows)"
 ifeq ("${CI}","true")
-	$(JACTIONLINT) --format=github $(JACTIONLINT_FILES)
+	arbitre --format=github
 else
-	$(JACTIONLINT) $(JACTIONLINT_FILES)
+	@if command -v arbitre > /dev/null; then \
+		arbitre; \
+	else \
+		echo "warning: arbitre is not installed, skipping the lint of the GitHub Actions workflows."; \
+	fi
 endif
 
 RUMDL = $(shell pwd)/bin/rumdl
@@ -453,6 +454,7 @@ GO_VERSION_CHECK_GOMOD_GOMOD_PAIRS := \
   gomod:go.mod:images/pkg/common/go.mod \
   gomod:go.mod:images/pkg/nodeuid/go.mod \
   gomod:images/collector/src/telemetry/go.mod:images/collector/src/watchstalltest/go.mod \
+  gomod:images/collector/src/telemetry/go.mod:images/collector/src/fileprovider/go.mod \
   gomod:go.mod:test/e2e/go.mod \
   gomod:test/e2e/go.mod:test/e2e/pkg/shared/go.mod \
   gomod:test/e2e/pkg/shared/go.mod:test/e2e/otlp-sink/telemetrymatcher/go.mod
@@ -475,7 +477,7 @@ perses-crd-version-check: ## Check whether all references to the PersesDashboard
 	./test-resources/bin/perses-crd-version-check.sh
 
 .PHONY: lint
-lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint jactionlint markdown-lint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown, OLM bundle, etc.).
+lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint arbitre markdown-lint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown, OLM bundle, etc.).
 
 .PHONY: lint-fix
 lint-fix: golangci-lint-fix markdown-reflow
@@ -838,9 +840,9 @@ HELM_BUILT_IMAGE_SETTINGS = \
 	--set operator.targetAllocatorImage.repository=$(TARGET_ALLOCATOR_IMAGE_REPOSITORY) \
 	--set operator.targetAllocatorImage.tag=$(TARGET_ALLOCATOR_IMAGE_TAG) \
 	--set operator.targetAllocatorImage.pullPolicy=$(TARGET_ALLOCATOR_IMAGE_PULL_POLICY) \
-	--set operator.agent0ConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
-	--set operator.agent0ConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
-	--set operator.agent0ConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
+	--set operator.kubectlConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
+	--set operator.kubectlConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
+	--set operator.kubectlConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
 	--set operator.debuginfoProxyImage.repository=$(DEBUGINFO_PROXY_IMAGE_REPOSITORY) \
 	--set operator.debuginfoProxyImage.tag=$(DEBUGINFO_PROXY_IMAGE_TAG) \
 	--set operator.debuginfoProxyImage.pullPolicy=$(DEBUGINFO_PROXY_IMAGE_PULL_POLICY)

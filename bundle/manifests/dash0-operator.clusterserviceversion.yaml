@@ -20,6 +20,20 @@ metadata:
               "output": {
                 "kind": "numeric",
                 "spec": {
+                  "levels": [
+                    {
+                      "label": "The answer does not address the question.",
+                      "value": 0
+                    },
+                    {
+                      "label": "The answer addresses only part of the question.",
+                      "value": 0.5
+                    },
+                    {
+                      "label": "The answer fully addresses the question.",
+                      "value": 1
+                    }
+                  ],
                   "threshold": 0.7
                 }
               },
@@ -472,7 +486,7 @@ metadata:
     capabilities: Seamless Upgrades
     categories: Monitoring,Logging & Tracing
     containerImage: ghcr.io/dash0hq/operator-controller:0.0.0
-    createdAt: "2026-12-09T14:16:37Z"
+    createdAt: "2026-12-19T07:57:51Z"
     description: Collect traces, metrics, logs and profiles from your Kubernetes workloads
       and infrastructure with OpenTelemetry and send them to Dash0.
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
@@ -488,6 +502,9 @@ spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
     owned:
+    - kind: Dash0Dataset
+      name: dash0datasets.dash0.com
+      version: v1alpha1
     - description: An eval, an LLM judge that scores a sample of the generative AI
         spans that match its filters.
       displayName: Dash0 Generative AI Evaluation
@@ -642,13 +659,15 @@ spec:
       - description: The service that the SLO belongs to.
         displayName: Service
         path: service
-      - description: How the error budget is calculated, only Occurrences is supported.
+      - description: How the error budget is calculated, Occurrences or Timeslices,
+          for either kind of indicator.
         displayName: Budgeting Method
         path: budgetingMethod
       - description: The time window of the SLO, only a rolling 28d window is supported.
         displayName: Time Window
         path: timeWindow
-      - description: The service level indicator, a ratio of good to total events.
+      - description: The service level indicator, either a ratio of good to total
+          events or a query that is compared with a limit once per minute.
         displayName: Indicator
         path: indicator
       - description: The target of the SLO, exactly one objective is supported.
@@ -795,8 +814,8 @@ spec:
       the telemetry that matters and reduce egress costs.
     * **Dash0 configuration as code**: views, synthetic checks, notification channels, teams, SLOs and more are managed
       as Kubernetes resources and kept in sync with Dash0.
-    * **Agent0 Kubernetes integration** (off by default): lets Agent0, Dash0's observability and SRE assistant, run
-      read-only `kubectl` commands in the cluster during an investigation.
+    * **Kubectl connector** (off by default): lets Dash0 run read-only `kubectl` commands in the cluster on demand,
+      for Agent0, Dash0's observability and SRE assistant, and for reading the YAML of Kubernetes resources.
 
     ### Getting started
 
@@ -897,6 +916,13 @@ spec:
           - namespaces
           verbs:
           - get
+        - apiGroups:
+          - ""
+          resources:
+          - namespaces
+          verbs:
+          - list
+          - watch
         - apiGroups:
           - ""
           resources:
@@ -1050,6 +1076,22 @@ spec:
           - dash0.com
           resources:
           - dash0teams/status
+          verbs:
+          - get
+          - patch
+          - update
+        - apiGroups:
+          - dash0.com
+          resources:
+          - dash0datasets
+          verbs:
+          - get
+          - list
+          - watch
+        - apiGroups:
+          - dash0.com
+          resources:
+          - dash0datasets/status
           verbs:
           - get
           - patch
@@ -1573,6 +1615,7 @@ spec:
         - apiGroups:
           - dash0.com
           resources:
+          - dash0datasets
           - dash0generativeaievaluations
           - dash0teams
           verbs:
@@ -1782,6 +1825,12 @@ spec:
                   value: "false"
                 - name: DASH0_SYNTHETICS_WORKER_IMAGE
                   value: ghcr.io/dash0hq/dash0-synthetics-worker:0.0.0
+                - name: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
+                  value: "true"
+                - name: DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION
+                  value: "true"
+                - name: DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION
+                  value: "true"
                 - name: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
                   value: "true"
                 - name: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
@@ -1928,6 +1977,12 @@ spec:
           - discovery.k8s.io
           resources:
           - endpointslices
+          verbs:
+          - list
+        - apiGroups:
+          - batch
+          resources:
+          - jobs
           verbs:
           - list
         - apiGroups:

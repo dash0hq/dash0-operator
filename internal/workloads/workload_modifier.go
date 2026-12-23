@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
@@ -45,9 +46,9 @@ const (
 	envVarLdPreloadValue                                                = "/__otel_auto_instrumentation/injector/libotelinject.so"
 	envVarOtelInjectorConfigFileName                                    = "OTEL_INJECTOR_CONFIG_FILE"
 	envVarOtelInjectorConfigFileValue                                   = "/__otel_auto_instrumentation/injector/injector.conf"
-	envVarOtelInjectorConfigFilePythonEnabledValue                      = "/__otel_auto_instrumentation/injector/injector-with-python.conf"
-	envVarOtelInjectorConfigFileRubyEnabledValue                        = "/__otel_auto_instrumentation/injector/injector-with-ruby.conf"
-	envVarOtelInjectorConfigFilePythonAndRubyEnabledValue               = "/__otel_auto_instrumentation/injector/injector-with-python-and-ruby.conf"
+	envVarOtelInjectorAutoInstrumentationDisabledName                   = "OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED"
+	envVarOtelInjectorAutoInstrumentationDisabledReference              = "$(" + envVarOtelInjectorAutoInstrumentationDisabledName + ")"
+	autoInstrumentationDisabledForAllRuntimes                           = "*"
 	envVarOtelJavaagentConfigurationFileName                            = "OTEL_JAVAAGENT_CONFIGURATION_FILE"
 	envVarOtelJavaagentConfigurationFileValue                           = "/__otel_auto_instrumentation/agents/jvm/otel-javaagent-defaults.properties"
 	envVarOtelExporterOtlpEndpointName                                  = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -188,14 +189,21 @@ func NewNotModifiedUnsupportedOperatingSystemResult(details string) Modification
 	})
 }
 
-func NewNotModifiedEphemeralStorageLimitTooLowResult(containerName string, limit string) ModificationResult {
+func NewNotModifiedEphemeralStorageLimitTooLowResult(
+	containerName string,
+	limit string,
+	suggestImageVolumeDelivery bool,
+) ModificationResult {
+	remedy := "raise the limit or remove it to enable instrumentation"
+	if suggestImageVolumeDelivery {
+		remedy += ", or use image volume instrumentation delivery"
+	}
 	return newNotModifiedResult(func(actor util.WorkloadModifierActor) string {
 		return fmt.Sprintf(
 			"The %s has not modified this workload since container %q has an ephemeral-storage limit of %s, which is below "+
 				"the required threshold of %s. The Dash0 init-container instrumentation requires at least %s of ephemeral "+
-				"storage, raise the limit or remove it to enable instrumentation, or use image volume instrumentation "+
-				"delivery.",
-			actor, containerName, limit, ephemeralStorageLimitThresholdLabel, ephemeralStorageLimitThresholdLabel)
+				"storage, %s.",
+			actor, containerName, limit, ephemeralStorageLimitThresholdLabel, ephemeralStorageLimitThresholdLabel, remedy)
 	})
 }
 
@@ -235,6 +243,7 @@ type modifyPodSpecResult struct {
 
 func InstrumentationIsUpToDate(
 	objectMeta *metav1.ObjectMeta,
+	podMeta *metav1.ObjectMeta,
 	containers []corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
@@ -242,16 +251,23 @@ func InstrumentationIsUpToDate(
 	if !util.HasBeenInstrumentedSuccessfullyByThisVersion(objectMeta, clusterInstrumentationConfig.Images) {
 		return false
 	}
-	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
+	if otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+		podMeta,
+		containers,
+		clusterInstrumentationConfig,
+	) {
 		return false
 	}
-	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
+	if otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(podMeta, containers, clusterInstrumentationConfig) {
 		return false
 	}
-	if otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(containers, clusterInstrumentationConfig) {
+	if otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(podMeta, containers, namespaceInstrumentationConfig) {
 		return false
 	}
-	if otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
+	if otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(containers) {
+		return false
+	}
+	if otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(podMeta, containers, namespaceInstrumentationConfig) {
 		return false
 	}
 	if captureSqlQueryParametersEnvVarWillBeUpdatedForAtLeastOneContainer(containers, namespaceInstrumentationConfig) {
@@ -261,26 +277,17 @@ func InstrumentationIsUpToDate(
 }
 
 // otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer returns true if the OTEL_LOGS_EXPORTER env var on any
-// container would be added or removed by the workload modifier based on the current LogCollectionEnabled setting.
+// container would be added, updated or removed by the workload modifier.
 func otelLogsExporterEnvVarWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
 	containers []corev1.Container,
 	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
 ) bool {
-	for _, container := range containers {
-		envVar := util.GetEnvVar(new(container), envVarOtelLogsExporterName)
-		if namespaceInstrumentationConfig.LogCollectionEnabled {
-			// We want to add OTEL_LOGS_EXPORTER=none, but only if the user hasn't set a value via pod spec env.
-			if util.IsEnvVarUnsetOrEmpty(envVar) {
-				return true
-			}
-		} else if namespaceInstrumentationConfig.PreviousLogCollectionEnabled {
-			// We want to remove OTEL_LOGS_EXPORTER=none that we previously set.
-			if envVar != nil && envVar.ValueFrom == nil && envVar.Value == envVarOtelLogsExporterNoneValue {
-				return true
-			}
-		}
-	}
-	return false
+	modified, _ := readModifiedEnvVars(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		_, desiredValue, ok := otelLogsExporterValues(modified, &container, namespaceInstrumentationConfig)
+		return ok && envVarDiffersFrom(&container, envVarOtelLogsExporterName, desiredValue)
+	})
 }
 
 type ResourceModifier struct {
@@ -425,6 +432,7 @@ func (m *ResourceModifier) modifyPodSpec(
 	podMeta *metav1.ObjectMeta,
 ) modifyPodSpecResult {
 	originalSpec := podSpec.DeepCopy()
+	originalModifiedEnvVars, hadModifiedEnvVars := podMeta.Annotations[modifiedEnvVarsAnnotationName]
 	m.addInstrumentationVolume(podSpec)
 	if m.isInstrumentationDeliveryInitContainer() {
 		// The safe-to-evict-local-volumes annotation only matters for emptyDir local volumes; image volumes are
@@ -440,6 +448,9 @@ func (m *ResourceModifier) modifyPodSpec(
 		m.removeInitContainer(podSpec)
 		m.removeSafeToEvictLocalVolumesAnnotation(podMeta)
 	}
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		modified.retainContainers(podSpec.Containers)
+	})
 	instrumentationIssuesPerContainer := map[string][]string{}
 	for idx := range podSpec.Containers {
 		container := &podSpec.Containers[idx]
@@ -449,7 +460,8 @@ func (m *ResourceModifier) modifyPodSpec(
 	}
 
 	return modifyPodSpecResult{
-		hasBeenModified:                   !reflect.DeepEqual(originalSpec, podSpec),
+		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec) ||
+			modifiedEnvVarsAnnotationHasChanged(podMeta, originalModifiedEnvVars, hadModifiedEnvVars),
 		instrumentationIssuesPerContainer: instrumentationIssuesPerContainer,
 	}
 }
@@ -630,6 +642,9 @@ func (m *ResourceModifier) addMount(container *corev1.Container) {
 	volume := &corev1.VolumeMount{
 		Name:      dash0VolumeName,
 		MountPath: otelAutoInstrumentationBaseDirectory,
+		// Only the init container needs write access, a writable volume would let one container replace the
+		// injector or an agent that other containers of the pod load at their next process start.
+		ReadOnly: true,
 	}
 	if m.isInstrumentationDeliveryImageVolume() {
 		// Selecting the directory inside the init container image whose contents the legacy init container approach
@@ -678,24 +693,25 @@ func (m *ResourceModifier) addEnvironmentVariables(
 	// - Finally, setting OTEL_EXPORTER_OTLP_* if LD_PRELOAD cannot be modified is probably not very useful, but it also
 	//   should not have any detrimental effects. Plus, the only reason for not being able to modfiy LD_PRELOAD would be
 	//   if it is set via valueFrom, which probably never happens in practice anyway.
-	instrumentationIssues = m.addOrUpdateOtelExporterOtlpEnvVars(
-		container,
-		collectorBaseUrl,
-		instrumentationIssues,
-	)
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		instrumentationIssues = m.addOrUpdateOtelExporterOtlpEnvVars(container, modified, instrumentationIssues)
+		m.addOrUpdateOtelLogsExporterEnvVar(container, modified)
+		instrumentationIssues = m.addOrAppendToLdPreloadEnvVar(container, modified, instrumentationIssues)
+		addOrReplaceEnvironmentVariable(
+			container,
+			corev1.EnvVar{
+				Name:  envVarOtelInjectorConfigFileName,
+				Value: envVarOtelInjectorConfigFileValue,
+			},
+		)
+		instrumentationIssues = m.addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar(
+			container,
+			modified,
+			instrumentationIssues,
+		)
+		m.addOrUpdateOTelPropagatorsEnvVar(container, modified)
+	})
 
-	m.addOtelLogsExporterEnvVar(container)
-
-	instrumentationIssues = m.addOrAppendToLdPreloadEnvVar(container, instrumentationIssues)
-	addOrReplaceEnvironmentVariable(
-		container,
-		corev1.EnvVar{
-			Name:  envVarOtelInjectorConfigFileName,
-			Value: otelInjectorConfigFileFor(m.clusterInstrumentationConfig),
-		},
-	)
-
-	m.addOTelPropagatorsEnvVar(container)
 	m.addOtelJavaagentConfigurationFileEnvVar(container)
 
 	m.addCaptureSqlQueryParametersEnvVar(container)
@@ -935,80 +951,81 @@ func (m *ResourceModifier) prependDash0NodeIp(container *corev1.Container) {
 	)
 }
 
-// addOtelLogsExporterEnvVar sets OTEL_LOGS_EXPORTER=none when log collection is enabled for the namespace, so the
-// workload's own OTel SDK does not also export logs via OTLP (the collector's file_log receiver already tails stdout,
-// which would result in duplicate log records). If the user has already set OTEL_LOGS_EXPORTER explicitly, we preserve
-// their value.
-//
-// Conversely, when log collection has just been disabled for the namespace (i.e. LogCollectionEnabled=false and
-// PreviousLogCollectionEnabled=true), this function also removes the OTEL_LOGS_EXPORTER=none entry that we previously
-// added, so re-instrumenting a workload via the normal instrumentation path also cleans up the env var. A user-set
-// value is preserved.
-func (m *ResourceModifier) addOtelLogsExporterEnvVar(container *corev1.Container) {
-	if !m.namespaceInstrumentationConfig.LogCollectionEnabled {
-		m.removeOtelLogsExporterEnvVar(container)
+// addOrUpdateOtelLogsExporterEnvVar sets OTEL_LOGS_EXPORTER=none when log collection is enabled for the namespace, so
+// the workload's own OTel SDK does not also export logs via OTLP (the collector's file_log receiver already tails
+// stdout, which would result in duplicate log records). If the user has set OTEL_LOGS_EXPORTER, their value is kept.
+// When log collection is disabled, the user's value is restored.
+func (m *ResourceModifier) addOrUpdateOtelLogsExporterEnvVar(
+	container *corev1.Container,
+	modified modifiedEnvVars,
+) {
+	userValue, desiredValue, ok := otelLogsExporterValues(modified, container, m.namespaceInstrumentationConfig)
+	if !ok {
+		modified.remove(container.Name, envVarOtelLogsExporterName)
 		return
 	}
-	if isSet, _ := envVarIsSetAndNotEmpty(container, envVarOtelLogsExporterName); isSet {
-		return
-	}
-	addOrReplaceEnvironmentVariable(
-		container,
-		corev1.EnvVar{
-			Name:  envVarOtelLogsExporterName,
-			Value: envVarOtelLogsExporterNoneValue,
-		},
-	)
+	modified.apply(container, envVarOtelLogsExporterName, userValue, desiredValue)
 }
 
-// removeOtelLogsExporterEnvVar removes the OTEL_LOGS_EXPORTER env var, but only if the value matches what we would
-// have set (i.e. "none") and log collection was enabled at the previous reconcile. Any user-set value is preserved.
-func (m *ResourceModifier) removeOtelLogsExporterEnvVar(container *corev1.Container) {
-	if !m.namespaceInstrumentationConfig.PreviousLogCollectionEnabled {
-		return
+// otelLogsExporterValues returns the user's value and the desired value of OTEL_LOGS_EXPORTER. It returns false if
+// the variable uses ValueFrom.
+func otelLogsExporterValues(
+	modified modifiedEnvVars,
+	container *corev1.Container,
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) (*string, *string, bool) {
+	if usesValueFrom(container, envVarOtelLogsExporterName) {
+		return nil, nil, false
 	}
-	idx := findEnvVarIdx(container, envVarOtelLogsExporterName)
-	if idx < 0 {
-		return
+	userValue := modified.userValue(
+		container,
+		envVarOtelLogsExporterName,
+		legacyOtelLogsExporterUserValue(namespaceInstrumentationConfig),
+	)
+	if pointers.IsEmpty(userValue) && namespaceInstrumentationConfig.LogCollectionEnabled {
+		return userValue, ptr.To(envVarOtelLogsExporterNoneValue), true
 	}
-	if !envVarHasValue(container, idx, envVarOtelLogsExporterNoneValue) {
-		return
+	return userValue, userValue, true
+}
+
+// legacyOtelLogsExporterUserValue assumes that the operator has set OTEL_LOGS_EXPORTER=none if log collection was
+// enabled at the previous reconcile.
+func legacyOtelLogsExporterUserValue(
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) legacyUserValueFunc {
+	return func(currentValue *string) *string {
+		if namespaceInstrumentationConfig.PreviousLogCollectionEnabled &&
+			currentValue != nil &&
+			strings.TrimSpace(*currentValue) == envVarOtelLogsExporterNoneValue {
+			return nil
+		}
+		return currentValue
 	}
-	removeEnvironmentVariable(container, envVarOtelLogsExporterName)
 }
 
 func (m *ResourceModifier) addOrUpdateOtelExporterOtlpEnvVars(
 	container *corev1.Container,
-	otelExporterOtlpEndpointValue string,
+	modified modifiedEnvVars,
 	instrumentationIssues []string,
 ) []string {
-	if otelExportEnvVarsCanBeUpdatedForContainer(container, m.clusterInstrumentationConfig) {
-		// It is safe to set/update the OTEL_EXPORTER_OTLP_* env vars, and at least one of them needs to be changed.
-		addOrReplaceEnvironmentVariable(
-			container,
-			corev1.EnvVar{
-				Name:  envVarOtelExporterOtlpEndpointName,
-				Value: otelExporterOtlpEndpointValue,
-			},
-		)
-		addOrReplaceEnvironmentVariable(
-			container,
-			corev1.EnvVar{
-				Name:  envVarOtelExporterOtlpProtocolName,
-				Value: defaultOtelExporterOtlpProtocol,
-			},
-		)
+	values, ok := otelExporterOtlpValues(modified, container, m.clusterInstrumentationConfig)
+	if ok {
+		modified.apply(container, envVarOtelExporterOtlpEndpointName, values.userEndpoint, values.desiredEndpoint)
+		modified.apply(container, envVarOtelExporterOtlpProtocolName, values.userProtocol, values.desiredProtocol)
+	} else {
+		for _, envVarName := range []string{envVarOtelExporterOtlpEndpointName, envVarOtelExporterOtlpProtocolName} {
+			if usesValueFrom(container, envVarName) {
+				modified.remove(container.Name, envVarName)
+			}
+		}
+	}
+	if ok && values.operatorSetsBoth {
 		return instrumentationIssues
 	}
 
-	if otelExporterOtlpEnvVarsAlreadyHaveDesiredValues(container, otelExporterOtlpEndpointValue) {
-		// Both env vars are already set to the values we would set. There is nothing to do and nothing to warn about.
-		return instrumentationIssues
-	}
-
-	// At least one of the OTEL_EXPORTER_OTLP_* env vars is set to a value that we did not set (a manual configuration),
-	// so it is not safe to update them. Replacing/overwriting them could lead to breaking the telemetry export of a
-	// container that is configured manually. For example:
+	// The user has configured the OTEL_EXPORTER_OTLP_* env vars to export somewhere else (a manual configuration), so
+	// it is not safe to update them. Replacing/overwriting them could lead to breaking the telemetry export of a container that
+	// is configured manually. For example:
 	// * If a Go workload uses otlptracegrpc.New(context.Background()), this will respect OTEL_EXPORTER_OTLP_ENDPOINT
 	//   but not OTEL_EXPORTER_OTLP_PROTOCOL, and with us overriding the endpoint to an HTTP endpoint, the workload
 	//   would send GRPC traffic to an endpoint expecting HTTP traffic. This can also occur in other scenarios where
@@ -1021,227 +1038,194 @@ func (m *ResourceModifier) addOrUpdateOtelExporterOtlpEnvVars(
 }
 
 func otelExportEnvVarsWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
 	containers []corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 ) bool {
-	for _, container := range containers {
-		if otelExportEnvVarsCanBeUpdatedForContainer(new(container), clusterInstrumentationConfig) {
-			return true
-		}
-	}
-	return false
+	modified, _ := readModifiedEnvVars(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		values, ok := otelExporterOtlpValues(modified, &container, clusterInstrumentationConfig)
+		return ok &&
+			(envVarDiffersFrom(&container, envVarOtelExporterOtlpEndpointName, values.desiredEndpoint) ||
+				envVarDiffersFrom(&container, envVarOtelExporterOtlpProtocolName, values.desiredProtocol))
+	})
 }
 
-// otelExportEnvVarsCanBeUpdatedForContainer reports whether the operator can (and needs to) set or update the
-// OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_PROTOCOL env vars on the given container. It returns true only if
-// touching the env vars is safe (i.e. they have not been configured manually to a value the operator would not set)
-// AND at least one of them needs to be changed to match the current configuration. It returns false when the env vars
-// are already set to the desired values (nothing to do) or when they have been configured manually and must not be
-// overwritten.
-func otelExportEnvVarsCanBeUpdatedForContainer(
+type otelExporterOtlpEnvVarValues struct {
+	userEndpoint    *string
+	userProtocol    *string
+	desiredEndpoint *string
+	desiredProtocol *string
+
+	// operatorSetsBoth is true if the user has set neither variable, or if the user's endpoint is one of the
+	// operator's collector URLs and the user's protocol is either not set or the operator's protocol.
+	operatorSetsBoth bool
+}
+
+// otelExporterOtlpValues returns the user's values and the desired values of OTEL_EXPORTER_OTLP_ENDPOINT and
+// OTEL_EXPORTER_OTLP_PROTOCOL. If the operator does not set both variables, both keep their current value. It returns
+// false if one of the variables uses ValueFrom.
+func otelExporterOtlpValues(
+	modified modifiedEnvVars,
 	container *corev1.Container,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
-) bool {
-	otelExporterOtlpEndpointIsSet, otelExporterOtlpEndpointIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
-	otelExporterOtlpProtocolIsSet, otelExporterOtlpProtocolIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-
-	if !otelExporterOtlpEndpointIsSet && !otelExporterOtlpProtocolIsSet {
-		// Neither env var is set (or both are empty). It is safe to add both.
-		return true
+) (otelExporterOtlpEnvVarValues, bool) {
+	if usesValueFrom(container, envVarOtelExporterOtlpEndpointName) ||
+		usesValueFrom(container, envVarOtelExporterOtlpProtocolName) {
+		return otelExporterOtlpEnvVarValues{}, false
 	}
-
-	if !otelExporterOtlpEndpointIsSet ||
-		!isOperatorCollectorEndpoint(
-			container,
-			otelExporterOtlpEndpointIdx,
-			clusterInstrumentationConfig.PossibleCollectorUrls,
-		) {
-		// Either OTEL_EXPORTER_OTLP_ENDPOINT is set to a value we did not set (a manual configuration we must not
-		// overwrite), or only OTEL_EXPORTER_OTLP_PROTOCOL is set while OTEL_EXPORTER_OTLP_ENDPOINT is missing. In the
-		// latter case we do not assume it is safe to instrument the container (why would anyone set
-		// OTEL_EXPORTER_OTLP_PROTOCOL without OTEL_EXPORTER_OTLP_ENDPOINT?). In both cases we must not touch the env vars.
-		return false
+	legacyEndpoint, legacyProtocol := legacyOtelExporterOtlpUserValues(
+		container,
+		clusterInstrumentationConfig.PossibleCollectorUrls,
+	)
+	values := otelExporterOtlpEnvVarValues{
+		userEndpoint: modified.userValue(container, envVarOtelExporterOtlpEndpointName, legacyEndpoint),
+		userProtocol: modified.userValue(container, envVarOtelExporterOtlpProtocolName, legacyProtocol),
 	}
-
-	// At this point OTEL_EXPORTER_OTLP_ENDPOINT is set to one of the collector base URLs that the operator uses.
-
-	if otelExporterOtlpProtocolIsSet &&
-		!envVarHasValue(container, otelExporterOtlpProtocolIdx, defaultOtelExporterOtlpProtocol) {
-		// OTEL_EXPORTER_OTLP_PROTOCOL is set to a value that is different from what we would set. Replacing/overwriting
-		// any OTEL_EXPORTER_OTLP_* setting could break the telemetry export of a container that is configured manually.
-		return false
+	if pointers.IsEmpty(values.userEndpoint) {
+		values.operatorSetsBoth = pointers.IsEmpty(values.userProtocol)
+	} else {
+		values.operatorSetsBoth =
+			isOperatorCollectorUrl(*values.userEndpoint, clusterInstrumentationConfig.PossibleCollectorUrls) &&
+				(pointers.IsEmpty(values.userProtocol) ||
+					strings.TrimSpace(*values.userProtocol) == defaultOtelExporterOtlpProtocol)
 	}
-
-	endpointMatchesCurrentConfig :=
-		envVarHasValue(container, otelExporterOtlpEndpointIdx, clusterInstrumentationConfig.OTelCollectorBaseUrl)
-	if endpointMatchesCurrentConfig && otelExporterOtlpProtocolIsSet {
-		// Both env vars are already set to the values we would set for the current configuration, nothing to do.
-		return false
+	if values.operatorSetsBoth {
+		values.desiredEndpoint = ptr.To(clusterInstrumentationConfig.OTelCollectorBaseUrl)
+		values.desiredProtocol = ptr.To(defaultOtelExporterOtlpProtocol)
+	} else {
+		values.desiredEndpoint = envVarValue(container, envVarOtelExporterOtlpEndpointName)
+		values.desiredProtocol = envVarValue(container, envVarOtelExporterOtlpProtocolName)
 	}
-
-	// Either OTEL_EXPORTER_OTLP_ENDPOINT needs to be updated to match the current configuration (e.g. when switching
-	// between the node-local URL and the service URL), or OTEL_EXPORTER_OTLP_PROTOCOL still needs to be added.
-	return true
+	return values, true
 }
 
-// otelExporterOtlpEnvVarsAlreadyHaveDesiredValues reports whether OTEL_EXPORTER_OTLP_ENDPOINT and
-// OTEL_EXPORTER_OTLP_PROTOCOL are both already set to the values the operator would set for the current configuration.
-func otelExporterOtlpEnvVarsAlreadyHaveDesiredValues(
+// revertOtelExporterOtlpEnvVars restores the user's values of OTEL_EXPORTER_OTLP_ENDPOINT and
+// OTEL_EXPORTER_OTLP_PROTOCOL. If the user has configured them to export somewhere else, both are left alone.
+func (m *ResourceModifier) revertOtelExporterOtlpEnvVars(container *corev1.Container, modified modifiedEnvVars) {
+	if values, ok := otelExporterOtlpValues(modified, container, m.clusterInstrumentationConfig); ok &&
+		values.operatorSetsBoth {
+		restoreEnvironmentVariable(container, envVarOtelExporterOtlpEndpointName, values.userEndpoint)
+		restoreEnvironmentVariable(container, envVarOtelExporterOtlpProtocolName, values.userProtocol)
+	}
+	modified.remove(container.Name, envVarOtelExporterOtlpEndpointName)
+	modified.remove(container.Name, envVarOtelExporterOtlpProtocolName)
+}
+
+// legacyOtelExporterOtlpUserValues assumes that the operator has set OTEL_EXPORTER_OTLP_ENDPOINT if it points to one
+// of the operator's collector URLs and OTEL_EXPORTER_OTLP_PROTOCOL is either not set or has the operator's value. Both
+// variables are evaluated together before either of them is changed.
+func legacyOtelExporterOtlpUserValues(
 	container *corev1.Container,
-	otelExporterOtlpEndpointValue string,
-) bool {
-	endpointIsSet, endpointIdx := envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
+	possibleCollectorUrls util.PossibleCollectorUrls,
+) (legacyUserValueFunc, legacyUserValueFunc) {
+	endpointIdx := findEnvVarIdx(container, envVarOtelExporterOtlpEndpointName)
+	if endpointIdx < 0 || !isOperatorCollectorEndpoint(container, endpointIdx, possibleCollectorUrls) {
+		return nil, nil
+	}
 	protocolIsSet, protocolIdx := envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-	return endpointIsSet &&
-		envVarHasValue(container, endpointIdx, otelExporterOtlpEndpointValue) &&
-		protocolIsSet &&
-		envVarHasValue(container, protocolIdx, defaultOtelExporterOtlpProtocol)
+	if !protocolIsSet {
+		return operatorHasSetValue, nil
+	}
+	if envVarHasValue(container, protocolIdx, defaultOtelExporterOtlpProtocol) {
+		return operatorHasSetValue, operatorHasSetValue
+	}
+	return nil, nil
 }
 
 func (m *ResourceModifier) addOrAppendToLdPreloadEnvVar(
 	container *corev1.Container,
+	modified modifiedEnvVars,
 	instrumentationIssues []string,
 ) []string {
-	idx := findEnvVarIdx(container, envVarLdPreloadName)
-	if idx < 0 {
-		container.Env = append(container.Env, corev1.EnvVar{
-			Name:  envVarLdPreloadName,
-			Value: envVarLdPreloadValue,
-		})
-	} else {
-		// Note: This needs to be a pointer to the env var, otherwise updates would only be local to this function.
-		envVar := &container.Env[idx]
-		if envVar.Value == "" && envVar.ValueFrom != nil {
-			msg := fmt.Sprintf(
-				"Dash0 cannot prepend anything to the environment variable %s as it is specified via "+
-					"ValueFrom, this container will not be instrumented to send telemetry to Dash0.",
-				envVarLdPreloadName)
-			m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
-			instrumentationIssues = append(instrumentationIssues, msg)
-			return instrumentationIssues
-		}
-
-		if !strings.Contains(envVar.Value, envVarLdPreloadValue) {
-			if strings.TrimSpace(envVar.Value) == "" {
-				envVar.Value = envVarLdPreloadValue
-			} else {
-				envVar.Value = fmt.Sprintf("%s %s", envVarLdPreloadValue, envVar.Value)
-			}
-		}
+	if usesValueFrom(container, envVarLdPreloadName) {
+		modified.remove(container.Name, envVarLdPreloadName)
+		msg := fmt.Sprintf(
+			"Dash0 cannot prepend anything to the environment variable %s as it is specified via "+
+				"ValueFrom, this container will not be instrumented to send telemetry to Dash0.",
+			envVarLdPreloadName)
+		m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
+		return append(instrumentationIssues, msg)
 	}
-
+	userValue := modified.userValue(container, envVarLdPreloadName, nil)
+	modified.apply(container, envVarLdPreloadName, userValue, desiredLdPreloadValue(userValue))
 	return instrumentationIssues
 }
 
-func (m *ResourceModifier) addOTelPropagatorsEnvVar(container *corev1.Container) {
-	if otelPropagatorsCanBeUpdatedForContainer(container, m.namespaceInstrumentationConfig) {
-		if pointers.IsEmpty(m.namespaceInstrumentationConfig.TraceContextPropagators) {
-			removeEnvironmentVariable(container, util.OtelPropagatorsEnvVarName)
-		} else {
-			addOrReplaceEnvironmentVariable(
-				container,
-				corev1.EnvVar{
-					Name:  util.OtelPropagatorsEnvVarName,
-					Value: strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators),
-				},
-			)
-		}
+// desiredLdPreloadValue prepends the OpenTelemetry injector to the user's value of LD_PRELOAD, unless the user's value
+// already lists it.
+func desiredLdPreloadValue(userValue *string) *string {
+	if pointers.IsEmpty(userValue) {
+		return ptr.To(envVarLdPreloadValue)
 	}
+	if strings.Contains(*userValue, envVarLdPreloadValue) {
+		return userValue
+	}
+	return ptr.To(fmt.Sprintf("%s %s", envVarLdPreloadValue, *userValue))
 }
 
-func otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(containers []corev1.Container, namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig) bool {
-	for _, container := range containers {
-		if otelPropagatorsCanBeUpdatedForContainer(new(container), namespaceInstrumentationConfig) {
-			return true
-		}
+func (m *ResourceModifier) addOrUpdateOTelPropagatorsEnvVar(container *corev1.Container, modified modifiedEnvVars) {
+	userValue, desiredValue, ok := otelPropagatorsValues(modified, container, m.namespaceInstrumentationConfig)
+	if !ok {
+		modified.remove(container.Name, util.OtelPropagatorsEnvVarName)
+		return
 	}
-	return false
+	modified.apply(container, util.OtelPropagatorsEnvVarName, userValue, desiredValue)
 }
 
-func otelPropagatorsCanBeUpdatedForContainer(container *corev1.Container, namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig) bool {
-	envVarOnContainer := util.GetEnvVar(container, util.OtelPropagatorsEnvVarName)
+func otelPropagatorsEnvVarWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
+	containers []corev1.Container,
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) bool {
+	modified, _ := readModifiedEnvVars(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		_, desiredValue, ok := otelPropagatorsValues(modified, &container, namespaceInstrumentationConfig)
+		return ok && envVarDiffersFrom(&container, util.OtelPropagatorsEnvVarName, desiredValue)
+	})
+}
 
-	if envVarOnContainer != nil && envVarOnContainer.ValueFrom != nil {
-		// The environment variable OTEL_PROPAGATORS is set via ValueFrom, it was not set by the Dash0 operator, and
-		// the operator is not supposed to change it, no matter what the monitoring resource specifies.
-		return false
+// otelPropagatorsValues returns the user's value and the desired value of OTEL_PROPAGATORS. The user's value takes
+// precedence over spec.instrumentWorkloads.traceContext.propagators of the monitoring resource. It returns false if
+// the variable uses ValueFrom.
+func otelPropagatorsValues(
+	modified modifiedEnvVars,
+	container *corev1.Container,
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) (*string, *string, bool) {
+	if usesValueFrom(container, util.OtelPropagatorsEnvVarName) {
+		return nil, nil, false
 	}
+	userValue := modified.userValue(
+		container,
+		util.OtelPropagatorsEnvVarName,
+		legacyOtelPropagatorsUserValue(namespaceInstrumentationConfig),
+	)
+	if pointers.IsEmpty(userValue) && !pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
+		return userValue, ptr.To(strings.TrimSpace(*namespaceInstrumentationConfig.TraceContextPropagators)), true
+	}
+	return userValue, userValue, true
+}
 
-	if pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
-		// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set. We might need
-		// to remove the environment variable OTEL_PROPAGATORS from the container, but only if there is such an
-		// environment variable, and it has been set by the operator.
-
-		if util.IsEnvVarUnsetOrEmpty(envVarOnContainer) {
-			// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set, and the
-			// container does not have the environment variable OTEL_PROPAGATORS set, hence nothing needs to be changed.
-			return false
-		} else {
-			// The monitoring resource does not have spec.instrumentWorkloads.traceContext.propagators set, but the
-			// container has the environment variable OTEL_PROPAGATORS set. If it has been set by the operator, we
-			// need to remove it, otherwise we leave it as is. To determine whether it has been set by the operator,
-			// we compare the current env var value against the previous requested setting in the monitoring resource.
-			if pointers.IsEmpty(namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-				// There is no previous trace context propagators setting, apparently the env var has not been set by
-				// the operator, do nothing.
-				return false
-			}
-			if envVarOnContainer != nil &&
-				strings.TrimSpace(envVarOnContainer.Value) == strings.TrimSpace(*namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-				// There previous trace context propagators setting matches the current env var value, apparently the
-				// env var has been set by the operator, remove it.
-				return true
-			} else {
-				// There previous trace context propagators setting exists, but it does not match the current env var
-				// value, apparently the env var has not been set by the operator, so we do not remove it.
-				return false
+// legacyOtelPropagatorsUserValue assumes that the operator has set OTEL_PROPAGATORS if its value matches the current
+// or the previous spec.instrumentWorkloads.traceContext.propagators setting of the monitoring resource.
+func legacyOtelPropagatorsUserValue(
+	namespaceInstrumentationConfig dash0v1beta1.NamespaceInstrumentationConfig,
+) legacyUserValueFunc {
+	return func(currentValue *string) *string {
+		if pointers.IsEmpty(currentValue) {
+			return currentValue
+		}
+		for _, operatorValue := range []*string{
+			namespaceInstrumentationConfig.TraceContextPropagators,
+			namespaceInstrumentationConfig.PreviousTraceContextPropagators,
+		} {
+			if !pointers.IsEmpty(operatorValue) &&
+				strings.TrimSpace(*currentValue) == strings.TrimSpace(*operatorValue) {
+				return nil
 			}
 		}
-	} // if pointers.IsEmpty(namespaceInstrumentationConfig.TraceContextPropagators) {
-
-	// The monitoring resource does have a spec.instrumentWorkloads.traceContext.propagators value. We might need
-	// to add or update the environment variable OTEL_PROPAGATORS from the container
-
-	if util.IsEnvVarUnsetOrEmpty(envVarOnContainer) {
-		// The container currently does not have the OTEL_PROPAGATORS environment variable set. It is safe to add it,
-		// as there is no risk of us overwriting an environment variable that was set by the user directly on the pod
-		// spec.
-		return true
-	} else {
-		currentEnvVarValue := (*envVarOnContainer).Value
-		desiredValueFromMonitoringResource := *namespaceInstrumentationConfig.TraceContextPropagators
-
-		if strings.TrimSpace(currentEnvVarValue) == strings.TrimSpace(desiredValueFromMonitoringResource) {
-			// The environment variable is already up to date, no change is required.
-			return false
-		}
-
-		// The container already has the OTEL_PROPAGATORS environment variable, and it has a different value then
-		// requested in the monitoring resource. We can only change the value safely if the current value has been set
-		// by the operator, which we can determine by checking the previous requested setting in the monitoring
-		// resource's status.
-
-		if pointers.IsEmpty(namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-			// There is no previous trace context propagators setting, apparently the env var has not been set by
-			// the operator, do nothing.
-			return false
-		}
-
-		// The monitoring resource does have a spec.instrumentWorkloads.traceContext.propagators value, but the
-		// container already has this environment variable set. We only overwrite the current env var if its value
-		// matches the previous requested setting in the monitoring resource, which indicates the current env var has
-		// been set by the operator.
-		if strings.TrimSpace(envVarOnContainer.Value) == strings.TrimSpace(*namespaceInstrumentationConfig.PreviousTraceContextPropagators) {
-			// The previous trace context propagators setting matches the current env var value, apparently the current
-			// env var has been set by the operator, update it with the new value from the monitoring resource.
-			return true
-		} else {
-			// The previous trace context propagators setting does not match the current env var value, hence the env
-			// var has not been set by the operator, do nothing.
-			return false
-		}
+		return currentValue
 	}
 }
 
@@ -1367,26 +1351,116 @@ func captureSqlQueryParametersCanBeUpdatedForContainer(
 	return false
 }
 
-// otelInjectorConfigFileFor returns the value for the OTEL_INJECTOR_CONFIG_FILE environment variable, that is, the
-// injector configuration file matching the runtimes that are enabled via opt-in. The instrumentation image ships one
-// configuration file per combination.
-func otelInjectorConfigFileFor(clusterInstrumentationConfig *util.ClusterInstrumentationConfig) string {
-	switch {
-	case clusterInstrumentationConfig.EnablePythonAutoInstrumentation &&
-		clusterInstrumentationConfig.EnableRubyAutoInstrumentation:
-		return envVarOtelInjectorConfigFilePythonAndRubyEnabledValue
-	case clusterInstrumentationConfig.EnablePythonAutoInstrumentation:
-		return envVarOtelInjectorConfigFilePythonEnabledValue
-	case clusterInstrumentationConfig.EnableRubyAutoInstrumentation:
-		return envVarOtelInjectorConfigFileRubyEnabledValue
-	default:
-		return envVarOtelInjectorConfigFileValue
+// addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar adds the runtimes for which auto-instrumentation has been
+// disabled cluster-wide to OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED, in addition to the runtimes the user has listed
+// in this environment variable, either directly or via envFrom. The injector lets this environment variable replace the
+// auto_instrumentation_disabled setting of its configuration file, hence the operator cannot use the configuration file
+// for the cluster-wide list.
+func (m *ResourceModifier) addOrUpdateOtelInjectorAutoInstrumentationDisabledEnvVar(
+	container *corev1.Container,
+	modified modifiedEnvVars,
+	instrumentationIssues []string,
+) []string {
+	disabledRuntimes := m.clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes
+	if usesValueFrom(container, envVarOtelInjectorAutoInstrumentationDisabledName) {
+		modified.remove(container.Name, envVarOtelInjectorAutoInstrumentationDisabledName)
+		if len(disabledRuntimes) > 0 {
+			msg := fmt.Sprintf(
+				"Dash0 cannot add the runtimes for which auto-instrumentation has been disabled in the whole "+
+					"cluster (%s) to the environment variable %s as it is specified via ValueFrom, the "+
+					"auto-instrumentation for these runtimes stays enabled for this container unless the "+
+					"referenced value lists them.",
+				joinRuntimes(disabledRuntimes),
+				envVarOtelInjectorAutoInstrumentationDisabledName,
+			)
+			m.perContainerLogger(container).WarnTelemetryCollectionIssue(msg)
+			instrumentationIssues = append(instrumentationIssues, msg)
+		}
+		return instrumentationIssues
 	}
+	userValue := modified.userValue(container, envVarOtelInjectorAutoInstrumentationDisabledName, nil)
+	modified.apply(
+		container,
+		envVarOtelInjectorAutoInstrumentationDisabledName,
+		userValue,
+		desiredOtelInjectorAutoInstrumentationDisabledValue(
+			userValue,
+			len(container.EnvFrom) > 0,
+			disabledRuntimes,
+		),
+	)
+	return instrumentationIssues
+}
+
+// desiredOtelInjectorAutoInstrumentationDisabledValue merges the user's value of
+// OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED with the runtimes disabled cluster-wide. It returns the user's value
+// unchanged if it already disables all of these runtimes, and nil if the environment variable is not needed.
+// If the user has not set the environment variable in env but the container has envFrom sources, which might provide
+// it, the merged value also contains $(OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED), since a value in env overrides the
+// value from envFrom. Kubernetes replaces this reference with the value from envFrom when the container starts, and
+// leaves it as is if envFrom does not provide the variable, in which case the injector ignores it as an unknown runtime.
+func desiredOtelInjectorAutoInstrumentationDisabledValue(
+	userValue *string,
+	containerHasEnvFrom bool,
+	disabledRuntimes []util.AutoInstrumentationRuntime,
+) *string {
+	if userValue != nil && strings.TrimSpace(*userValue) == autoInstrumentationDisabledForAllRuntimes {
+		return userValue
+	}
+	var runtimes []string
+	if userValue != nil {
+		for runtime := range strings.SplitSeq(*userValue, ",") {
+			if trimmed := strings.TrimSpace(runtime); trimmed != "" {
+				runtimes = append(runtimes, trimmed)
+			}
+		}
+	}
+	userValueIsComplete := true
+	for _, runtime := range disabledRuntimes {
+		if !slices.Contains(runtimes, string(runtime)) {
+			runtimes = append(runtimes, string(runtime))
+			userValueIsComplete = false
+		}
+	}
+	if userValueIsComplete {
+		return userValue
+	}
+	if userValue == nil && containerHasEnvFrom {
+		runtimes = append(runtimes, envVarOtelInjectorAutoInstrumentationDisabledReference)
+	}
+	slices.Sort(runtimes)
+	return ptr.To(strings.Join(slices.Compact(runtimes), ","))
+}
+
+func otelInjectorAutoInstrumentationDisabledEnvVarWillBeUpdatedForAtLeastOneContainer(
+	podMeta *metav1.ObjectMeta,
+	containers []corev1.Container,
+	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
+) bool {
+	modified, _ := readModifiedEnvVars(podMeta)
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		if usesValueFrom(&container, envVarOtelInjectorAutoInstrumentationDisabledName) {
+			return false
+		}
+		desiredValue := desiredOtelInjectorAutoInstrumentationDisabledValue(
+			modified.userValue(&container, envVarOtelInjectorAutoInstrumentationDisabledName, nil),
+			len(container.EnvFrom) > 0,
+			clusterInstrumentationConfig.DisabledAutoInstrumentationRuntimes,
+		)
+		return envVarDiffersFrom(&container, envVarOtelInjectorAutoInstrumentationDisabledName, desiredValue)
+	})
+}
+
+func joinRuntimes(runtimes []util.AutoInstrumentationRuntime) string {
+	runtimeNames := make([]string, 0, len(runtimes))
+	for _, runtime := range runtimes {
+		runtimeNames = append(runtimeNames, string(runtime))
+	}
+	return strings.Join(runtimeNames, ",")
 }
 
 func otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(
 	containers []corev1.Container,
-	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
 ) bool {
 	for _, container := range containers {
 		envVarOnContainer := util.GetEnvVar(new(container), envVarOtelInjectorConfigFileName)
@@ -1404,9 +1478,7 @@ func otelInjectorConfEnvVarWillBeUpdatedForAtLeastOneContainer(
 		}
 
 		currentEnvVarValue := (*envVarOnContainer).Value
-		desiredValue := otelInjectorConfigFileFor(clusterInstrumentationConfig)
-
-		if strings.TrimSpace(currentEnvVarValue) != strings.TrimSpace(desiredValue) {
+		if strings.TrimSpace(currentEnvVarValue) != envVarOtelInjectorConfigFileValue {
 			// The container has the wrong value for OTEL_INJECTOR_CONFIG_FILE, this will be updated in
 			// addEnvironmentVariables.
 			return true
@@ -1529,13 +1601,18 @@ func envVarHasValue(container *corev1.Container, idx int, value string) bool {
 }
 
 // isOperatorCollectorEndpoint reports whether the env var at idx holds an OTLP endpoint that the operator could have
-// written. The service URL has to match exactly, while any node-local URL is accepted, no matter which host port it
-// carries.
+// written, see isOperatorCollectorUrl.
 func isOperatorCollectorEndpoint(container *corev1.Container, idx int, possibleUrls util.PossibleCollectorUrls) bool {
 	if container.Env[idx].ValueFrom != nil {
 		return false
 	}
-	currentValue := strings.TrimSpace(container.Env[idx].Value)
+	return isOperatorCollectorUrl(container.Env[idx].Value, possibleUrls)
+}
+
+// isOperatorCollectorUrl reports whether the value is an OTLP endpoint that the operator could have written. The
+// service URL has to match exactly, while any node-local URL is accepted, no matter which host port it carries.
+func isOperatorCollectorUrl(value string, possibleUrls util.PossibleCollectorUrls) bool {
+	currentValue := strings.TrimSpace(value)
 	if currentValue == possibleUrls.ServiceBaseUrl {
 		return true
 	}
@@ -1631,16 +1708,19 @@ func (m *ResourceModifier) revertResource(
 
 func (m *ResourceModifier) revertPodSpec(podSpec *corev1.PodSpec, podMeta *metav1.ObjectMeta) modifyPodSpecResult {
 	originalSpec := podSpec.DeepCopy()
+	originalModifiedEnvVars, hadModifiedEnvVars := podMeta.Annotations[modifiedEnvVarsAnnotationName]
 	m.removeInstrumentationVolume(podSpec)
 	m.removeSafeToEvictLocalVolumesAnnotation(podMeta)
 	m.removeInitContainer(podSpec)
 	for idx := range podSpec.Containers {
 		container := &podSpec.Containers[idx]
-		m.uninstrumentContainer(container)
+		m.uninstrumentContainer(container, podMeta)
 	}
+	delete(podMeta.Annotations, modifiedEnvVarsAnnotationName)
 
 	return modifyPodSpecResult{
-		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec),
+		hasBeenModified: !reflect.DeepEqual(originalSpec, podSpec) ||
+			modifiedEnvVarsAnnotationHasChanged(podMeta, originalModifiedEnvVars, hadModifiedEnvVars),
 		// reverting a container can currently not create any instrumentation issues
 		instrumentationIssuesPerContainer: nil,
 	}
@@ -1701,9 +1781,9 @@ func (m *ResourceModifier) removeInitContainer(podSpec *corev1.PodSpec) {
 	})
 }
 
-func (m *ResourceModifier) uninstrumentContainer(container *corev1.Container) {
+func (m *ResourceModifier) uninstrumentContainer(container *corev1.Container, podMeta *metav1.ObjectMeta) {
 	m.removeMount(container)
-	m.removeEnvironmentVariables(container)
+	m.removeEnvironmentVariables(container, podMeta)
 }
 
 func (m *ResourceModifier) removeMount(container *corev1.Container) {
@@ -1715,21 +1795,33 @@ func (m *ResourceModifier) removeMount(container *corev1.Container) {
 	})
 }
 
-func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Container) {
+func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Container, podMeta *metav1.ObjectMeta) {
 	if container.Env == nil {
 		return
 	}
 	removeEnvironmentVariable(container, util.EnvVarDash0NodeIp)
 	m.removeLegacyEnvironmentVariables(container)
-	m.removeLdPreload(container)
 	removeEnvironmentVariable(container, envVarOtelInjectorConfigFileName)
 	removeEnvironmentVariable(container, envVarDash0CollectorBaseUrlName)
+	m.updateModifiedEnvVars(podMeta, func(modified modifiedEnvVars) {
+		modified.revert(container, envVarLdPreloadName, nil)
+		m.removeLdPreload(container)
+		modified.revert(container, envVarOtelInjectorAutoInstrumentationDisabledName, nil)
+		m.revertOtelExporterOtlpEnvVars(container, modified)
+		modified.revert(
+			container,
+			util.OtelPropagatorsEnvVarName,
+			legacyOtelPropagatorsUserValue(m.namespaceInstrumentationConfig),
+		)
+		modified.revert(
+			container,
+			envVarOtelLogsExporterName,
+			legacyOtelLogsExporterUserValue(m.namespaceInstrumentationConfig),
+		)
+	})
 
-	m.removeOtelExporterOtlpEnvVarsIfSetByOperator(container)
-	m.removeOtelPropagatorsIfCurrentValueMatchesConfig(container)
 	m.removeOtelJavaagentConfigurationFileIfSetByOperator(container)
 	m.removeCaptureSqlQueryParametersIfCurrentValueMatchesConfig(container)
-	m.removeOtelLogsExporterEnvVar(container)
 
 	removeEnvironmentVariable(container, envVarOTelInjectorNamespaceName)
 	removeEnvironmentVariable(container, envVarOTelInjectorPodName)
@@ -1742,10 +1834,16 @@ func (m *ResourceModifier) removeEnvironmentVariables(container *corev1.Containe
 	removeEnvironmentVariable(container, otelInjectorLogLevelEnvVarName)
 }
 
+// removeLdPreload removes the OpenTelemetry injector from LD_PRELOAD, also if the user's value lists it, since the
+// injector is not available after uninstrumenting the workload.
 func (m *ResourceModifier) removeLdPreload(container *corev1.Container) {
 	m.removeEntryFromLdPreload(container, envVarLdPreloadValue)
 }
 
+// removeEntryFromLdPreload removes an entry from LD_PRELOAD, and LD_PRELOAD itself if no other entry is left. Entries
+// are separated by spaces or colons, also both in one value, since the injector is prepended with a space to a
+// colon-separated list. The remaining entries are joined with colons if the value contains a colon, with spaces
+// otherwise.
 func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container, ldPreloadEntry string) {
 	idx := findEnvVarIdx(container, envVarLdPreloadName)
 	if idx < 0 {
@@ -1759,10 +1857,17 @@ func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container,
 		// LD_PRELOAD part.
 		return
 	}
-	if strings.TrimSpace(previousValue) == ldPreloadEntry {
-		container.Env = slices.Delete(container.Env, idx, idx+1)
+	libraries := strings.FieldsFunc(previousValue, func(r rune) bool {
+		return r == ' ' || r == ':'
+	})
+	if !slices.Contains(libraries, ldPreloadEntry) {
 		return
-	} else if !strings.Contains(previousValue, ldPreloadEntry) {
+	}
+	libraries = slices.DeleteFunc(libraries, func(lib string) bool {
+		return lib == ldPreloadEntry
+	})
+	if len(libraries) == 0 {
+		container.Env = slices.Delete(container.Env, idx, idx+1)
 		return
 	}
 
@@ -1770,56 +1875,7 @@ func (m *ResourceModifier) removeEntryFromLdPreload(container *corev1.Container,
 	if strings.Contains(previousValue, ":") {
 		separator = ":"
 	}
-	librariesUntrimmed := strings.Split(previousValue, separator)
-	libraries := make([]string, 0, len(librariesUntrimmed))
-	for _, lib := range librariesUntrimmed {
-		libraries = append(libraries, strings.TrimSpace(lib))
-	}
-	libraries = slices.DeleteFunc(libraries, func(lib string) bool {
-		return strings.TrimSpace(lib) == ldPreloadEntry || lib == ""
-	})
 	container.Env[idx].Value = strings.Join(libraries, separator)
-}
-
-func (m *ResourceModifier) removeOtelExporterOtlpEnvVarsIfSetByOperator(container *corev1.Container) {
-	otelExporterOtlpEndpointIsSet, otelExporterOtlpEndpointIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpEndpointName)
-	otelExporterOtlpProtocolIsSet, otelExporterOtlpProtocolIdx :=
-		envVarIsSetAndNotEmpty(container, envVarOtelExporterOtlpProtocolName)
-	if !otelExporterOtlpEndpointIsSet || !otelExporterOtlpProtocolIsSet {
-		return
-	}
-
-	if !isOperatorCollectorEndpoint(
-		container,
-		otelExporterOtlpEndpointIdx,
-		m.clusterInstrumentationConfig.PossibleCollectorUrls,
-	) ||
-		!envVarHasValue(container, otelExporterOtlpProtocolIdx, defaultOtelExporterOtlpProtocol) {
-		return
-	}
-
-	removeEnvironmentVariable(container, envVarOtelExporterOtlpEndpointName)
-	removeEnvironmentVariable(container, envVarOtelExporterOtlpProtocolName)
-}
-
-func (m *ResourceModifier) removeOtelPropagatorsIfCurrentValueMatchesConfig(container *corev1.Container) {
-	if m.namespaceInstrumentationConfig.TraceContextPropagators != nil &&
-		strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators) != "" {
-		idx := findEnvVarIdx(container, util.OtelPropagatorsEnvVarName)
-		if idx < 0 {
-			// env var is not set, nothing to do
-			return
-		}
-		existingEnvVar := container.Env[idx]
-		if existingEnvVar.ValueFrom != nil {
-			// if OTEL_PROPAGATORS is set via ValueFrom, it hasn't been set by us, leave it alone
-			return
-		}
-		if strings.TrimSpace(existingEnvVar.Value) == strings.TrimSpace(*m.namespaceInstrumentationConfig.TraceContextPropagators) {
-			removeEnvironmentVariable(container, util.OtelPropagatorsEnvVarName)
-		}
-	}
 }
 
 func (m *ResourceModifier) removeOtelJavaagentConfigurationFileIfSetByOperator(container *corev1.Container) {
@@ -1985,7 +2041,11 @@ func (m *ResourceModifier) checkEphemeralStorageLimit(podSpec *corev1.PodSpec) *
 			continue
 		}
 		if limit.Value() < ephemeralStorageLimitThresholdBytes {
-			result := NewNotModifiedEphemeralStorageLimitTooLowResult(container.Name, limit.String())
+			result := NewNotModifiedEphemeralStorageLimitTooLowResult(
+				container.Name,
+				limit.String(),
+				m.clusterInstrumentationConfig.ImageVolumeDeliveryIsPossible(),
+			)
 			m.logger.WithValues("container", container.Name).
 				WarnTelemetryCollectionIssue(result.RenderReasonMessage(m.actor))
 			return &result

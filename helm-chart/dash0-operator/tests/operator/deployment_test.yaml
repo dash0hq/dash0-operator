@@ -69,75 +69,93 @@ tests:
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[17].value
-          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
       - equal:
           path: spec.template.spec.containers[0].env[18].name
-          value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
+          value: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[18].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[19].name
-          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
+          value: DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[19].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[20].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
+          value: DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[20].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[21].name
-          value: K8S_POD_UID
+          value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[21].valueFrom.fieldRef.fieldPath
-          value: metadata.uid
+          path: spec.template.spec.containers[0].env[21].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[22].name
-          value: K8S_NODE_IP
+          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[22].valueFrom.fieldRef.fieldPath
-          value: status.hostIP
+          path: spec.template.spec.containers[0].env[22].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[23].name
-          value: K8S_NODE_NAME
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
       - equal:
-          path: spec.template.spec.containers[0].env[23].valueFrom.fieldRef.fieldPath
-          value: spec.nodeName
+          path: spec.template.spec.containers[0].env[23].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[24].name
-          value: K8S_POD_IP
+          value: K8S_POD_UID
       - equal:
           path: spec.template.spec.containers[0].env[24].valueFrom.fieldRef.fieldPath
-          value: status.podIP
+          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[25].name
-          value: K8S_POD_NAME
+          value: K8S_NODE_IP
       - equal:
           path: spec.template.spec.containers[0].env[25].valueFrom.fieldRef.fieldPath
-          value: metadata.name
+          value: status.hostIP
       - equal:
           path: spec.template.spec.containers[0].env[26].name
-          value: K8S_POD_OPENSHIFT_SCC
+          value: K8S_NODE_NAME
       - equal:
           path: spec.template.spec.containers[0].env[26].valueFrom.fieldRef.fieldPath
-          value: metadata.annotations['openshift.io/scc']
+          value: spec.nodeName
       - equal:
           path: spec.template.spec.containers[0].env[27].name
-          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_IP
+      - equal:
+          path: spec.template.spec.containers[0].env[27].valueFrom.fieldRef.fieldPath
+          value: status.podIP
       - equal:
           path: spec.template.spec.containers[0].env[28].name
-          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[28].valueFrom.fieldRef.fieldPath
+          value: metadata.name
       - equal:
           path: spec.template.spec.containers[0].env[29].name
-          value: DASH0_CA_BUNDLE_TARGETS
+          value: K8S_POD_OPENSHIFT_SCC
+      - equal:
+          path: spec.template.spec.containers[0].env[29].valueFrom.fieldRef.fieldPath
+          value: metadata.annotations['openshift.io/scc']
       - equal:
           path: spec.template.spec.containers[0].env[30].name
+          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[31].name
+          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[32].name
+          value: DASH0_CA_BUNDLE_TARGETS
+      - equal:
+          path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
       - notExists:
-          path: spec.template.spec.containers[0].env[31].name
+          path: spec.template.spec.containers[0].env[34].name
 
   - it: should render the environment variables for the webhook certificates managed by the operator
     documentSelector:
@@ -689,7 +707,7 @@ tests:
           repository: custom-filelog-offset-volume-ownership-image
           tag: "16.17.18"
           pullPolicy: Always
-        agent0ConnectorImage:
+        kubectlConnectorImage:
           repository: custom-agent0-connector-image
           tag: "19.20.21"
           pullPolicy: Never
@@ -711,6 +729,9 @@ tests:
           delayAfterEachWorkloadMillis: 13
           delayAfterEachNamespaceMillis: 123
           debug: true
+          enableDotnetAutoInstrumentation: false
+          enableJvmAutoInstrumentation: false
+          enableNodeJsAutoInstrumentation: false
           enablePythonAutoInstrumentation: false
           enableRubyAutoInstrumentation: false
         disableCollectorResourceWatches: true
@@ -964,7 +985,7 @@ tests:
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[24].value
-          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.3.1
+          value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
       - equal:
           path: spec.template.spec.containers[0].env[25].name
           value: DASH0_DEVELOPMENT_MODE
@@ -985,123 +1006,141 @@ tests:
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[28].name
-          value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
+          value: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[28].value
           value: "false"
       - equal:
           path: spec.template.spec.containers[0].env[29].name
-          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
+          value: DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[29].value
           value: "false"
       - equal:
           path: spec.template.spec.containers[0].env[30].name
-          value: DASH0_DISABLE_COLLECTOR_RESOURCE_WATCHES
+          value: DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[30].value
-          value: "true"
+          value: "false"
       - equal:
           path: spec.template.spec.containers[0].env[31].name
-          value: OTEL_COLLECTOR_DEBUG_VERBOSITY_DETAILED
+          value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[31].value
-          value: "true"
+          value: "false"
       - equal:
           path: spec.template.spec.containers[0].env[32].name
-          value: OTEL_COLLECTOR_SEND_BATCH_SIZE
+          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
       - equal:
           path: spec.template.spec.containers[0].env[32].value
-          value: "16384"
+          value: "false"
       - equal:
           path: spec.template.spec.containers[0].env[33].name
-          value: OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE
+          value: DASH0_DISABLE_COLLECTOR_RESOURCE_WATCHES
       - equal:
           path: spec.template.spec.containers[0].env[33].value
-          value: "32768"
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[34].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_REPLICASET_INFORMER
+          value: OTEL_COLLECTOR_DEBUG_VERBOSITY_DETAILED
       - equal:
           path: spec.template.spec.containers[0].env[34].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[35].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_WAIT_FOR_METADATA
+          value: OTEL_COLLECTOR_SEND_BATCH_SIZE
       - equal:
           path: spec.template.spec.containers[0].env[35].value
-          value: "true"
+          value: "16384"
       - equal:
           path: spec.template.spec.containers[0].env[36].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_WAIT_FOR_METADATA_TIMEOUT
+          value: OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE
       - equal:
           path: spec.template.spec.containers[0].env[36].value
-          value: "13s"
+          value: "32768"
       - equal:
           path: spec.template.spec.containers[0].env[37].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_REPLICASET_INFORMER
       - equal:
           path: spec.template.spec.containers[0].env[37].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[38].name
-          value: OTEL_COLLECTOR_ENABLE_PPROF_EXTENSION
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_WAIT_FOR_METADATA
       - equal:
           path: spec.template.spec.containers[0].env[38].value
           value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[39].name
-          value: OTEL_COLLECTOR_COMPRESS_CONFIG_MAPS
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_WAIT_FOR_METADATA_TIMEOUT
       - equal:
           path: spec.template.spec.containers[0].env[39].value
-          value: "true"
+          value: "13s"
       - equal:
           path: spec.template.spec.containers[0].env[40].name
-          value: K8S_POD_UID
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
       - equal:
-          path: spec.template.spec.containers[0].env[40].valueFrom.fieldRef.fieldPath
-          value: metadata.uid
+          path: spec.template.spec.containers[0].env[40].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[41].name
-          value: K8S_NODE_IP
+          value: OTEL_COLLECTOR_ENABLE_PPROF_EXTENSION
       - equal:
-          path: spec.template.spec.containers[0].env[41].valueFrom.fieldRef.fieldPath
-          value: status.hostIP
+          path: spec.template.spec.containers[0].env[41].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[42].name
-          value: K8S_NODE_NAME
+          value: OTEL_COLLECTOR_COMPRESS_CONFIG_MAPS
       - equal:
-          path: spec.template.spec.containers[0].env[42].valueFrom.fieldRef.fieldPath
-          value: spec.nodeName
+          path: spec.template.spec.containers[0].env[42].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[43].name
-          value: K8S_POD_IP
+          value: K8S_POD_UID
       - equal:
           path: spec.template.spec.containers[0].env[43].valueFrom.fieldRef.fieldPath
-          value: status.podIP
+          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[44].name
-          value: K8S_POD_NAME
+          value: K8S_NODE_IP
       - equal:
           path: spec.template.spec.containers[0].env[44].valueFrom.fieldRef.fieldPath
-          value: metadata.name
+          value: status.hostIP
       - equal:
           path: spec.template.spec.containers[0].env[45].name
-          value: K8S_POD_OPENSHIFT_SCC
+          value: K8S_NODE_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[45].valueFrom.fieldRef.fieldPath
+          value: spec.nodeName
       - equal:
           path: spec.template.spec.containers[0].env[46].name
-          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_IP
+      - equal:
+          path: spec.template.spec.containers[0].env[46].valueFrom.fieldRef.fieldPath
+          value: status.podIP
       - equal:
           path: spec.template.spec.containers[0].env[47].name
-          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[47].valueFrom.fieldRef.fieldPath
+          value: metadata.name
       - equal:
           path: spec.template.spec.containers[0].env[48].name
-          value: DASH0_CA_BUNDLE_TARGETS
+          value: K8S_POD_OPENSHIFT_SCC
       - equal:
           path: spec.template.spec.containers[0].env[49].name
+          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[50].name
+          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[51].name
+          value: DASH0_CA_BUNDLE_TARGETS
+      - equal:
+          path: spec.template.spec.containers[0].env[52].name
           value: DASH0_EBPF_PROFILER_ENABLED
       - notExists:
-          path: spec.template.spec.containers[0].env[50].name
+          path: spec.template.spec.containers[0].env[53].name
       - equal:
           path: spec.template.spec.containers[0].resources.limits.cpu
           value: 123m
@@ -1185,10 +1224,10 @@ tests:
           disableReplicasetInformer: true
     asserts:
       - equal:
-          path: spec.template.spec.containers[0].env[20].name
+          path: spec.template.spec.containers[0].env[23].name
           value: OTEL_COLLECTOR_K8SATTRIBUTES_DISABLE_REPLICASET_INFORMER
       - equal:
-          path: spec.template.spec.containers[0].env[20].value
+          path: spec.template.spec.containers[0].env[23].value
           value: "true"
 
   - it: should not render the k8s_attributes disable job informer env var by default
@@ -1943,7 +1982,7 @@ tests:
           value: "ghcr.io/dash0hq/collector:1.2.3"
       # no DASH0_EDGE_PROXY_IMAGE when Signal Control is disabled
       - equal:
-          path: spec.template.spec.containers[0].env[21].name
+          path: spec.template.spec.containers[0].env[24].name
           value: K8S_POD_UID
 
   - it: should use Signal Control collector image when Signal Control is enabled
@@ -1977,15 +2016,15 @@ tests:
           value: DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[12].value
-          value: "ghcr.io/dash0hq/signal-control-collector:1.7.0"
+          value: "ghcr.io/dash0hq/signal-control-collector:1.9.0"
       - equal:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_EDGE_PROXY_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[17].value
-          value: "ghcr.io/dash0hq/edge-proxy:1.7.0"
+          value: "ghcr.io/dash0hq/edge-proxy:1.9.0"
       - equal:
-          path: spec.template.spec.containers[0].env[23].name
+          path: spec.template.spec.containers[0].env[26].name
           value: K8S_POD_UID
 
   - it: should pass both flags that SCE-only mode is derived from
@@ -2174,73 +2213,73 @@ tests:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
-          path: spec.template.spec.containers[0].env[18].name
+          path: spec.template.spec.containers[0].env[21].name
           value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[18].value
+          path: spec.template.spec.containers[0].env[21].value
           value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[19].name
-          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
-      - equal:
-          path: spec.template.spec.containers[0].env[19].value
-          value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[20].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
-      - equal:
-          path: spec.template.spec.containers[0].env[20].value
-          value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[21].name
-          value: K8S_POD_UID
-      - equal:
-          path: spec.template.spec.containers[0].env[21].valueFrom.fieldRef.fieldPath
-          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[22].name
-          value: K8S_NODE_IP
+          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[22].valueFrom.fieldRef.fieldPath
-          value: status.hostIP
+          path: spec.template.spec.containers[0].env[22].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[23].name
-          value: K8S_NODE_NAME
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
       - equal:
-          path: spec.template.spec.containers[0].env[23].valueFrom.fieldRef.fieldPath
-          value: spec.nodeName
+          path: spec.template.spec.containers[0].env[23].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[24].name
-          value: K8S_POD_IP
+          value: K8S_POD_UID
       - equal:
           path: spec.template.spec.containers[0].env[24].valueFrom.fieldRef.fieldPath
-          value: status.podIP
+          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[25].name
-          value: K8S_POD_NAME
+          value: K8S_NODE_IP
       - equal:
           path: spec.template.spec.containers[0].env[25].valueFrom.fieldRef.fieldPath
-          value: metadata.name
+          value: status.hostIP
       - equal:
           path: spec.template.spec.containers[0].env[26].name
-          value: K8S_POD_OPENSHIFT_SCC
+          value: K8S_NODE_NAME
       - equal:
           path: spec.template.spec.containers[0].env[26].valueFrom.fieldRef.fieldPath
-          value: metadata.annotations['openshift.io/scc']
+          value: spec.nodeName
       - equal:
           path: spec.template.spec.containers[0].env[27].name
-          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_IP
+      - equal:
+          path: spec.template.spec.containers[0].env[27].valueFrom.fieldRef.fieldPath
+          value: status.podIP
       - equal:
           path: spec.template.spec.containers[0].env[28].name
-          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[28].valueFrom.fieldRef.fieldPath
+          value: metadata.name
       - equal:
           path: spec.template.spec.containers[0].env[29].name
-          value: DASH0_CA_BUNDLE_TARGETS
+          value: K8S_POD_OPENSHIFT_SCC
+      - equal:
+          path: spec.template.spec.containers[0].env[29].valueFrom.fieldRef.fieldPath
+          value: metadata.annotations['openshift.io/scc']
       - equal:
           path: spec.template.spec.containers[0].env[30].name
+          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[31].name
+          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[32].name
+          value: DASH0_CA_BUNDLE_TARGETS
+      - equal:
+          path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
       - notExists:
-          path: spec.template.spec.containers[0].env[31].name
+          path: spec.template.spec.containers[0].env[34].name
 
   - it: deployment should support changing repositories for images
     chart:
@@ -2324,73 +2363,73 @@ tests:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_SYNTHETICS_WORKER_IMAGE
       - equal:
-          path: spec.template.spec.containers[0].env[18].name
+          path: spec.template.spec.containers[0].env[21].name
           value: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[18].value
+          path: spec.template.spec.containers[0].env[21].value
           value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[19].name
-          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
-      - equal:
-          path: spec.template.spec.containers[0].env[19].value
-          value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[20].name
-          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
-      - equal:
-          path: spec.template.spec.containers[0].env[20].value
-          value: "true"
-      - equal:
-          path: spec.template.spec.containers[0].env[21].name
-          value: K8S_POD_UID
-      - equal:
-          path: spec.template.spec.containers[0].env[21].valueFrom.fieldRef.fieldPath
-          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[22].name
-          value: K8S_NODE_IP
+          value: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION
       - equal:
-          path: spec.template.spec.containers[0].env[22].valueFrom.fieldRef.fieldPath
-          value: status.hostIP
+          path: spec.template.spec.containers[0].env[22].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[23].name
-          value: K8S_NODE_NAME
+          value: OTEL_COLLECTOR_K8SATTRIBUTES_SHARE_PROCESSOR_BETWEEN_PIPELINES
       - equal:
-          path: spec.template.spec.containers[0].env[23].valueFrom.fieldRef.fieldPath
-          value: spec.nodeName
+          path: spec.template.spec.containers[0].env[23].value
+          value: "true"
       - equal:
           path: spec.template.spec.containers[0].env[24].name
-          value: K8S_POD_IP
+          value: K8S_POD_UID
       - equal:
           path: spec.template.spec.containers[0].env[24].valueFrom.fieldRef.fieldPath
-          value: status.podIP
+          value: metadata.uid
       - equal:
           path: spec.template.spec.containers[0].env[25].name
-          value: K8S_POD_NAME
+          value: K8S_NODE_IP
       - equal:
           path: spec.template.spec.containers[0].env[25].valueFrom.fieldRef.fieldPath
-          value: metadata.name
+          value: status.hostIP
       - equal:
           path: spec.template.spec.containers[0].env[26].name
-          value: K8S_POD_OPENSHIFT_SCC
+          value: K8S_NODE_NAME
       - equal:
           path: spec.template.spec.containers[0].env[26].valueFrom.fieldRef.fieldPath
-          value: metadata.annotations['openshift.io/scc']
+          value: spec.nodeName
       - equal:
           path: spec.template.spec.containers[0].env[27].name
-          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_IP
+      - equal:
+          path: spec.template.spec.containers[0].env[27].valueFrom.fieldRef.fieldPath
+          value: status.podIP
       - equal:
           path: spec.template.spec.containers[0].env[28].name
-          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+          value: K8S_POD_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[28].valueFrom.fieldRef.fieldPath
+          value: metadata.name
       - equal:
           path: spec.template.spec.containers[0].env[29].name
-          value: DASH0_CA_BUNDLE_TARGETS
+          value: K8S_POD_OPENSHIFT_SCC
+      - equal:
+          path: spec.template.spec.containers[0].env[29].valueFrom.fieldRef.fieldPath
+          value: metadata.annotations['openshift.io/scc']
       - equal:
           path: spec.template.spec.containers[0].env[30].name
+          value: DASH0_WEBHOOK_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[31].name
+          value: DASH0_PREVIOUS_CERTIFICATES_SECRET_NAME
+      - equal:
+          path: spec.template.spec.containers[0].env[32].name
+          value: DASH0_CA_BUNDLE_TARGETS
+      - equal:
+          path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
       - notExists:
-          path: spec.template.spec.containers[0].env[31].name
+          path: spec.template.spec.containers[0].env[34].name
 
   - it: should consider the provided imagePullSecrets
     set:
@@ -2517,13 +2556,13 @@ tests:
         not: true
       - notFailedTemplate: {}
 
-  - it: should set the Agent0 connector enabled flag when Agent0 connector is enabled
+  - it: should set the kubectl connector enabled flag when kubectl connector is enabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2534,13 +2573,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_ENABLED
             value: "true"
 
-  - it: should not set the Agent0 connector enabled flag when Agent0 connector is disabled
+  - it: should not set the kubectl connector enabled flag when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
     asserts:
       - notContains:
@@ -2549,13 +2588,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_ENABLED
           any: true
 
-  - it: should set the Agent0 connector server address when Agent0 connector is enabled
+  - it: should set the kubectl connector server address when kubectl connector is enabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2566,13 +2605,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
             value: "ingress.eu-west-1.aws.dash0.com:4317"
 
-  - it: should not set the Agent0 connector server address when Agent0 connector is disabled
+  - it: should not set the kubectl connector server address when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
     asserts:
       - notContains:
@@ -2581,23 +2620,23 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
           any: true
 
-  - it: should fail if Agent0 connector is enabled but no server address is provided
+  - it: should fail if kubectl connector is enabled but no server address is provided
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: ""
     asserts:
       - failedTemplate:
-          errorMessage: "Error: operator.agent0Connector.enabled is set to true, but you did not provide a value for operator.agent0Connector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
+          errorMessage: "Error: operator.kubectlConnector.enabled is set to true, but you did not provide a value for operator.kubectlConnector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
 
-  - it: should set the Agent0 connector insecure flag when TLS is disabled
+  - it: should set the kubectl connector insecure flag when TLS is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "host.docker.internal:8022"
           token: "dash0-agent0-connector-token"
@@ -2609,13 +2648,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_INSECURE
             value: "true"
 
-  - it: should not set the Agent0 connector insecure flag by default
+  - it: should not set the kubectl connector insecure flag by default
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2626,13 +2665,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_INSECURE
           any: true
 
-  - it: should set the Agent0 connector token when a literal token is provided
+  - it: should set the kubectl connector token when a literal token is provided
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2648,13 +2687,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
           any: true
 
-  - it: should set the Agent0 connector secret ref when a secret ref is provided
+  - it: should set the kubectl connector secret ref when a secret ref is provided
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           secretRef:
@@ -2683,7 +2722,7 @@ tests:
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
           token: "dash0-agent0-connector-token"
@@ -2702,13 +2741,13 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
           any: true
 
-  - it: should not set the Agent0 connector token or secret ref when Agent0 connector is disabled
+  - it: should not set the kubectl connector token or secret ref when kubectl connector is disabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
           token: "dash0-agent0-connector-token"
     asserts:
@@ -2718,15 +2757,15 @@ tests:
             name: DASH0_AGENT0_CONNECTOR_TOKEN
           any: true
 
-  - it: should fail if Agent0 connector is enabled but neither token nor secret ref is provided
+  - it: should fail if kubectl connector is enabled but neither token nor secret ref is provided
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           serverAddress: "ingress.eu-west-1.aws.dash0.com:4317"
     asserts:
       - failedTemplate:
-          errorMessage: "Error: operator.agent0Connector.enabled is set to true, but neither operator.agent0Connector.token nor operator.agent0Connector.secretRef.name & operator.agent0Connector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
+          errorMessage: "Error: operator.kubectlConnector.enabled is set to true, but neither operator.kubectlConnector.token nor operator.kubectlConnector.secretRef.name & operator.kubectlConnector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator."
 
   - it: should not add the operator-configuration args if neither dash0Export nor exports are set
     documentSelector:
@@ -3031,3 +3070,51 @@ tests:
           content:
             name: DASH0_MANAGED_RESOURCE_NAME_PREFIX
             value: a234567890123456789012345
+
+  - it: should pass the browser checks switch to the operator manager
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: synthetics.example.com:443
+          browserChecks:
+            enabled: true
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+            value: "true"
+
+  - it: should not pass the browser checks switch by default
+    set:
+      operator:
+        syntheticsWorker:
+          enabled: true
+          serverAddress: synthetics.example.com:443
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+            value: "true"
+
+  - it: should reject browser checks on GKE Autopilot
+    set:
+      operator:
+        gke:
+          autopilot:
+            enabled: true
+        syntheticsWorker:
+          enabled: true
+          browserChecks:
+            enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.browserChecks.enabled cannot be combined with operator.gke.autopilot.enabled=true. Browser checks are not supported on GKE Autopilot yet."

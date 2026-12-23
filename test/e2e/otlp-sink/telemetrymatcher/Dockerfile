@@ -3,7 +3,7 @@
 
 # Note: This Dockerfile expects test/e2e as the build context.
 
-FROM --platform=${BUILDPLATFORM} golang:1.27.4-alpine3.24 AS builder
+FROM --platform=${BUILDPLATFORM} golang:1.27.5-alpine3.24 AS builder
 
 WORKDIR /usr/local/go/src/telemetrymatcher
 
@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 \
     -v \
     telemetrymatcher
 
-FROM --platform=${BUILDPLATFORM} alpine:3.25.0 AS certs
+FROM --platform=${BUILDPLATFORM} alpine:3.25.1 AS certs
 RUN apk --update add ca-certificates && apk cache clean
 
 FROM scratch

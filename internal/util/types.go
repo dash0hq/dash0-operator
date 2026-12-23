@@ -5,6 +5,7 @@ package util
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -170,16 +171,16 @@ type Agent0ConnectorConfig struct {
 	// agent0-connector workload uses it as its client ID when connecting to the Dash0 backend.
 	PseudoClusterUid types.UID
 	// ServerAddress is the address of the Dash0 backend service the agent0-connector workload connects to. It is set
-	// from the Helm value operator.agent0Connector.serverAddress and passed to the workload via the
+	// from the Helm value operator.kubectlConnector.serverAddress and passed to the workload via the
 	// DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable.
 	ServerAddress string
 	// Insecure disables TLS for the agent0-connector workload's connection to the Dash0 backend. It is set from the Helm
-	// value operator.agent0Connector.insecure and passed to the workload via the DASH0_AGENT0_CONNECTOR_INSECURE
+	// value operator.kubectlConnector.insecure and passed to the workload via the DASH0_AGENT0_CONNECTOR_INSECURE
 	// environment variable. It is only intended for local development.
 	Insecure bool
 	// Authorization holds the Dash0 authorization token for the agent0-connector workload, either as a literal token (set
-	// from the Helm value operator.agent0Connector.token) or as a reference to a Kubernetes secret (set from the Helm
-	// value operator.agent0Connector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
+	// from the Helm value operator.kubectlConnector.token) or as a reference to a Kubernetes secret (set from the Helm
+	// value operator.kubectlConnector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
 	// environment variable.
 	Authorization   dash0common.Authorization
 	IsGkeAutopilot  bool
@@ -210,9 +211,12 @@ type SyntheticsWorkerConfig struct {
 	// PriorityClassName is the priority class applied to every synthetics-worker pod, regardless of instance. It is
 	// set from the Helm value operator.syntheticsWorker.priorityClassName.
 	PriorityClassName string
-	IsGkeAutopilot    bool
-	IsOpenShift       bool
-	DevelopmentMode   bool
+	// BrowserChecksEnabled is set from the Helm value operator.syntheticsWorker.browserChecks.enabled. Instances can only
+	// run browser checks when it is true; the operator configuration validation webhook rejects them otherwise.
+	BrowserChecksEnabled bool
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
+	DevelopmentMode      bool
 }
 
 type Images struct {
@@ -274,6 +278,18 @@ type PossibleCollectorUrls struct {
 	ServiceBaseUrl   string
 }
 
+// AutoInstrumentationRuntime is a runtime the OpenTelemetry injector can auto-instrument, named as in the injector's
+// OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED setting.
+type AutoInstrumentationRuntime string
+
+const (
+	AutoInstrumentationRuntimeDotnet AutoInstrumentationRuntime = "dotnet"
+	AutoInstrumentationRuntimeJvm    AutoInstrumentationRuntime = "jvm"
+	AutoInstrumentationRuntimeNodeJs AutoInstrumentationRuntime = "nodejs"
+	AutoInstrumentationRuntimePython AutoInstrumentationRuntime = "python"
+	AutoInstrumentationRuntimeRuby   AutoInstrumentationRuntime = "ruby"
+)
+
 // ClusterInstrumentationConfig holds configuration values relevant for instrumenting workloads which apply to the whole
 // cluster, e.g. settings from the helm chart or the operator configuration resource.
 type ClusterInstrumentationConfig struct {
@@ -302,11 +318,15 @@ type ClusterInstrumentationConfig struct {
 	// precedence over ExtraConfig.InstrumentationInitContainerResources.
 	instrumentationInitContainerResources atomic.Pointer[corev1.ResourceRequirements]
 
-	InstrumentationDelays           *DelayConfig
-	InstrumentationDebug            bool
-	EnablePythonAutoInstrumentation bool
-	EnableRubyAutoInstrumentation   bool
-	IsOpenShift                     bool
+	InstrumentationDelays *DelayConfig
+	InstrumentationDebug  bool
+	IsOpenShift           bool
+	IsGkeAutopilot        bool
+
+	// DisabledAutoInstrumentationRuntimes lists the runtimes for which auto-instrumentation has been disabled
+	// cluster-wide via the Helm values operator.instrumentation.enable*AutoInstrumentation, sorted alphabetically and
+	// without duplicates. It is empty if auto-instrumentation is enabled for all runtimes.
+	DisabledAutoInstrumentationRuntimes []AutoInstrumentationRuntime
 
 	// TelemetryCollectionEnabledViaHelm is false if telemetry collection has been disabled via the Helm value
 	// operator.telemetryCollectionEnabled=false. This also disables workload instrumentation, that is,
@@ -340,21 +360,19 @@ func NewClusterInstrumentationConfig(
 	requestedInstrumentationDelivery dash0v1alpha1.InstrumentationDelivery,
 	instrumentationDelays *DelayConfig,
 	instrumentationDebug bool,
-	enablePythonAutoInstrumentation bool,
-	enableRubyAutoInstrumentation bool,
+	disabledAutoInstrumentationRuntimes []AutoInstrumentationRuntime,
 	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
 ) *ClusterInstrumentationConfig {
 	c := &ClusterInstrumentationConfig{
-		Images:                            images,
-		PossibleCollectorUrls:             possibleCollectorUrls,
-		OTelCollectorBaseUrl:              oTelCollectorBaseUrl,
-		InstrumentationDelays:             instrumentationDelays,
-		InstrumentationDebug:              instrumentationDebug,
-		EnablePythonAutoInstrumentation:   enablePythonAutoInstrumentation,
-		EnableRubyAutoInstrumentation:     enableRubyAutoInstrumentation,
-		TelemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
-		InstrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
+		Images:                              images,
+		PossibleCollectorUrls:               possibleCollectorUrls,
+		OTelCollectorBaseUrl:                oTelCollectorBaseUrl,
+		InstrumentationDelays:               instrumentationDelays,
+		InstrumentationDebug:                instrumentationDebug,
+		DisabledAutoInstrumentationRuntimes: slices.Compact(slices.Sorted(slices.Values(disabledAutoInstrumentationRuntimes))),
+		TelemetryCollectionEnabledViaHelm:   telemetryCollectionEnabledViaHelm,
+		InstrumentationEnabledViaHelm:       instrumentationEnabledViaHelm,
 	}
 	c.ExtraConfig.Store(&extraConfig)
 	c.requestedInstrumentationDelivery.Store(&requestedInstrumentationDelivery)
@@ -428,13 +446,25 @@ func (c *ClusterInstrumentationConfig) InstrumentationInitContainerResources() c
 
 // ResolveInstrumentationDelivery resolves the stored requested instrumentation delivery setting to the effective
 // delivery mechanism depending on the current knowledge about the Kubernetes API server version and the minimum kubelet
-// version among all nodes of the cluster.
+// version among all nodes of the cluster, and on whether the cluster is a GKE Autopilot cluster.
 //
 // This is derived on demand, because the minimum kubelet version is detected asynchronously after the operator manager
 // has started. The mode "auto" resolves to init-container until all nodes have been inspected, and potentially to
 // image-volumes afterwards (if all kubelets are recent enough).
 func (c *ClusterInstrumentationConfig) ResolveInstrumentationDelivery() cluster.ResolvedInstrumentationDelivery {
 	return c.resolveInstrumentationDelivery(logd.Discard())
+}
+
+// ImageVolumeDeliveryIsPossible reports whether the operator would use image volumes if the instrumentation delivery
+// was set to "image-volume", based on the current knowledge about the cluster.
+func (c *ClusterInstrumentationConfig) ImageVolumeDeliveryIsPossible() bool {
+	return cluster.ResolveInstrumentationDelivery(
+		dash0v1alpha1.InstrumentationDeliveryImageVolume,
+		c.IsGkeAutopilot,
+		c.kubernetesApiServerVersion,
+		c.minimumKubeletVersionDetector.Get(),
+		logd.Discard(),
+	) == cluster.ResolvedInstrumentationDeliveryImageVolume
 }
 
 func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
@@ -446,6 +476,7 @@ func (c *ClusterInstrumentationConfig) resolveInstrumentationDelivery(
 	}
 	return cluster.ResolveInstrumentationDelivery(
 		*requestedInstrumentationDelivery,
+		c.IsGkeAutopilot,
 		c.kubernetesApiServerVersion,
 		c.minimumKubeletVersionDetector.Get(),
 		logger,

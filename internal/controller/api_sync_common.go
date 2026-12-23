@@ -1452,8 +1452,13 @@ func executeApiClientCall(
 
 // convertApiClientError maps an error returned by the Dash0 API client to an apiSyncHttpError. It returns nil for a
 // 404 response to a delete request, since the object to delete is already gone. An invalid auth token is reported with
-// status code 401, so it is not retried.
+// status code 401, so it is not retried. The client's hint for fixing the error, if any, is appended to the message.
+// An error that already is an apiSyncHttpError is returned unchanged.
 func convertApiClientError(err error, actionLabel string, isDelete bool) error {
+	var syncHttpErr *apiSyncHttpError
+	if errors.As(err, &syncHttpErr) {
+		return err
+	}
 	var invalidTokenErr *invalidAuthTokenError
 	if errors.As(err, &invalidTokenErr) {
 		return &apiSyncHttpError{
@@ -1468,14 +1473,18 @@ func convertApiClientError(err error, actionLabel string, isDelete bool) error {
 	if isDelete && apiErr.StatusCode == http.StatusNotFound {
 		return nil
 	}
+	message := fmt.Sprintf(
+		"unexpected status code %d when trying to %s, response body is %s",
+		apiErr.StatusCode,
+		actionLabel,
+		apiErr.Body,
+	)
+	if apiErr.Hint != "" {
+		message += "; " + apiErr.Hint
+	}
 	return &apiSyncHttpError{
 		statusCode: apiErr.StatusCode,
-		err: fmt.Errorf(
-			"unexpected status code %d when trying to %s, response body is %s",
-			apiErr.StatusCode,
-			actionLabel,
-			apiErr.Body,
-		),
+		err:        errors.New(message),
 	}
 }
 

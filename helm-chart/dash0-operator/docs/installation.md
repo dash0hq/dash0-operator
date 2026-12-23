@@ -43,6 +43,18 @@ helm repo add dash0-operator https://dash0hq.github.io/dash0-operator
 helm repo update dash0-operator
 ```
 
+Next, create a file `dash0-operator-values.yaml` with the Helm values for the operator:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
+  clusterName: REPLACE THIS WITH THE NAME OF THE CLUSTER (OPTIONAL)
+```
+
 Now you can install the operator into your cluster via Helm with the following command:
 
 ```console
@@ -50,11 +62,7 @@ helm install \
   --wait \
   --namespace dash0-system \
   --create-namespace \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
-  --set operator.clusterName=REPLACE THIS WITH YOUR THE NAME OF THE CLUSTER (OPTIONAL) \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -77,19 +85,28 @@ For **production use**, we strongly recommend tweaking a couple of settings:
 
 ## Installation with Secret Reference
 
-Instead of providing the auth token directly, you can also use a secret reference:
+Instead of providing the auth token directly, you can also use a secret reference in `dash0-operator-values.yaml`:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    secretRef:
+      name: REPLACE THIS WITH THE NAME OF AN EXISTING KUBERNETES SECRET
+      key: REPLACE THIS WITH THE PROPERTY KEY IN THAT SECRET
+  clusterName: REPLACE THIS WITH THE NAME OF THE CLUSTER (OPTIONAL)
+```
+
+Then install the operator with the same command as in the [Basic Installation](#basic-installation):
 
 ```console
 helm install \
   --wait \
   --namespace dash0-system \
   --create-namespace \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.secretRef.name=REPLACE THIS WITH THE NAME OF AN EXISTING KUBERNETES SECRET \
-  --set operator.dash0Export.secretRef.key=REPLACE THIS WITH THE PROPERTY KEY IN THAT SECRET \
-  --set operator.clusterName=REPLACE THIS WITH YOUR THE NAME OF THE CLUSTER (OPTIONAL) \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -110,7 +127,7 @@ helm install \
 ```
 
 However, you will need to create a Dash0 operator configuration resource later that provides the backend connection settings.
-That is, providing `--set operator.dash0Export.enabled=true` and the other backend-related settings when running `helm install` is simply a shortcut to deploy the Dash0 operator configuration resource automatically at startup.
+That is, setting the Helm value `operator.dash0Export.enabled` to `true` together with the other backend-related settings is simply a shortcut to deploy the Dash0 operator configuration resource automatically at startup.
 
 On its own, the operator will only collect Kubernetes metrics.
 To actually have the operator properly monitor your workloads, two more things need to be set up:

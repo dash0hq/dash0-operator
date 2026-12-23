@@ -33,11 +33,11 @@ import (
 
 const (
 	// serverAddressEnvVarName is the environment variable through which the operator passes the address of the Dash0
-	// backend service this client connects to (set from the Helm value operator.agent0Connector.serverAddress).
+	// backend service this client connects to (set from the Helm value operator.kubectlConnector.serverAddress).
 	serverAddressEnvVarName = "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS"
 
 	// insecureEnvVarName is the environment variable through which the operator can disable TLS for the connection to
-	// the Dash0 backend (set from the Helm value operator.agent0Connector.insecure). When it is "true" the client
+	// the Dash0 backend (set from the Helm value operator.kubectlConnector.insecure). When it is "true" the client
 	// connects via plaintext; otherwise it connects via TLS, verifying the server certificate against the host's system
 	// root CA pool. Disabling TLS is only intended for local development.
 	insecureEnvVarName = "DASH0_AGENT0_CONNECTOR_INSECURE"
@@ -50,7 +50,7 @@ const (
 	metadataAuthorization = "authorization"
 
 	// authTokenEnvVarName is the environment variable through which the operator passes the Dash0 authorization token
-	// (set from the Helm value operator.agent0Connector.token, or resolved from operator.agent0Connector.secretRef via a
+	// (set from the Helm value operator.kubectlConnector.token, or resolved from operator.kubectlConnector.secretRef via a
 	// Kubernetes secret reference). The token is mandatory; if it is not set the process logs an error and exits.
 	authTokenEnvVarName = "DASH0_AGENT0_CONNECTOR_AUTH_TOKEN"
 
@@ -61,7 +61,7 @@ const (
 
 	// maxConcurrentCommandsEnvVarName is the environment variable through which the operator passes how many command
 	// requests may be executed at the same time (set from the Helm value
-	// operator.agent0Connector.maxConcurrentCommands, or spec.components.agent0Connector.maxConcurrentCommands).
+	// operator.kubectlConnector.maxConcurrentCommands, or spec.components.kubectlConnector.maxConcurrentCommands).
 	maxConcurrentCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS"
 
 	// defaultMaxConcurrentCommands is the number of command requests executed at the same time when the environment
@@ -209,7 +209,7 @@ func jitter(d time.Duration) time.Duration {
 // resolveServerAddress returns the address of the Dash0 backend service, read from the
 // DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable. The address is mandatory; if it is not set the process
 // logs an error and exits, since the client has nothing to connect to. (When the operator deploys this workload, the
-// address is always provided via the Helm value operator.agent0Connector.serverAddress.) An address that is configured
+// address is always provided via the Helm value operator.kubectlConnector.serverAddress.) An address that is configured
 // as a URL is reduced to its host and port, see normalizeServerAddress.
 func resolveServerAddress(logger *slog.Logger) string {
 	serverAddress := os.Getenv(serverAddressEnvVarName)
@@ -305,7 +305,7 @@ func resolveClientID(logger *slog.Logger) string {
 // resolveAuthToken returns the Dash0 authorization token, read from the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN environment
 // variable. The token is mandatory; if it is not set the process logs an error and exits, since the Dash0 backend
 // rejects unauthenticated connections. (When the operator deploys this workload, the token is always provided, either
-// from the Helm value operator.agent0Connector.token or resolved from operator.agent0Connector.secretRef via a
+// from the Helm value operator.kubectlConnector.token or resolved from operator.kubectlConnector.secretRef via a
 // Kubernetes secret reference.)
 func resolveAuthToken(logger *slog.Logger) string {
 	authToken := os.Getenv(authTokenEnvVarName)
@@ -364,8 +364,8 @@ func resolveMaxConcurrentCommands(logger *slog.Logger) int {
 // DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS environment variable. The variable is mandatory; if it is not set,
 // cannot be parsed, contains a kubectl command the connector does not support or rejects unconditionally, or does not
 // allow any kubectl command, the process logs an error and exits. (When the operator deploys this workload, the
-// variable is always provided, from the Helm value operator.agent0Connector.allowedKubectlCommands, or
-// spec.components.agent0Connector.allowedKubectlCommands.)
+// variable is always provided, from the Helm value operator.kubectlConnector.allowedKubectlCommands, or
+// spec.components.kubectlConnector.allowedKubectlCommands.)
 func resolveAllowedKubectlCommands(logger *slog.Logger) kubectl.AllowedKubectlCommands {
 	allowedKubectlCommands, err := kubectl.ParseAllowedKubectlCommands(os.Getenv(kubectl.AllowedKubectlCommandsEnvVarName))
 	if err != nil {

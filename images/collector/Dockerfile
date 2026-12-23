@@ -3,7 +3,7 @@
 
 # Note: This Dockerfile expects dash0-operator/images as the build context.
 
-FROM --platform=${BUILDPLATFORM} golang:1.27.4-alpine3.24 AS builder
+FROM --platform=${BUILDPLATFORM} golang:1.27.5-alpine3.24 AS builder
 
 RUN apk add --update bash git make yq && apk cache clean
 
@@ -13,6 +13,9 @@ COPY collector/src/builder /src/builder
 # builder/config.yaml.
 COPY collector/src/telemetry /src/telemetry
 COPY pkg/nodeuid /src/pkg/nodeuid
+# File provider that only serves the collector configuration file, see collector/src/fileprovider/provider.go. The
+# layout has to match the path in builder/config.yaml.
+COPY collector/src/fileprovider /src/fileprovider
 
 # Patch for the contrib module internal/k8sinventory, see collector/src/k8sinventory-patch/README.md.
 COPY collector/src/k8sinventory-patch /src/k8sinventory-patch
@@ -34,7 +37,7 @@ RUN CGO_ENABLED=0 \
     builder --config=builder/config.yaml && \
     chmod u+x /src/dist/dash0-operator-collector
 
-FROM alpine:3.25.0
+FROM alpine:3.25.1
 COPY collector/src/image/entrypoint.sh /entrypoint.sh
 COPY --from=builder /src/dist/dash0-operator-collector otelcol
 USER 65532:65532

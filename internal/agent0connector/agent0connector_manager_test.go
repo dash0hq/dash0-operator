@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
@@ -74,11 +76,11 @@ func recordedEvents() []string {
 	}
 }
 
-func expectAgent0ConnectorStatus(ctx context.Context) *dash0v1alpha1.Agent0ConnectorStatus {
+func expectAgent0ConnectorStatus(ctx context.Context) *dash0v1alpha1.KubectlConnectorStatus {
 	GinkgoHelper()
 	operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
-	Expect(operatorConfigurationResource.Status.Agent0Connector).ToNot(BeNil())
-	return operatorConfigurationResource.Status.Agent0Connector
+	Expect(operatorConfigurationResource.Status.KubectlConnector).ToNot(BeNil())
+	return operatorConfigurationResource.Status.KubectlConnector
 }
 
 var _ = Describe("The agent0-connector failure reason", func() {
@@ -164,6 +166,64 @@ var _ = Describe("The agent0-connector manager", Ordered, func() {
 		Expect(recordedEvents()).To(ContainElement(ContainSubstring("Agent0ConnectorDisabled")))
 	})
 
+	It("honors an opt-out in the deprecated spec.agent0Connector.enabled of an existing resource", func() {
+		spec := OperatorConfigurationResourceDefaultSpec
+		spec.Agent0Connector = dash0v1alpha1.KubectlConnector{Enabled: ptr.To(false)}
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
+
+		_, err := newManager().ReconcileAgent0Connector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
+
+		Expect(err).ToNot(HaveOccurred())
+		expectAgent0ConnectorResourcesToNotExist(ctx)
+		Expect(expectAgent0ConnectorStatus(ctx).Reason).To(Equal(StatusReasonDisabled))
+	})
+
+	It("lets spec.kubectlConnector.enabled overrule the deprecated spec.agent0Connector.enabled", func() {
+		spec := OperatorConfigurationResourceDefaultSpec
+		spec.KubectlConnector = dash0v1alpha1.KubectlConnector{Enabled: ptr.To(true)}
+		spec.Agent0Connector = dash0v1alpha1.KubectlConnector{Enabled: ptr.To(false)}
+		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
+
+		_, err := newManager().ReconcileAgent0Connector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
+
+		Expect(err).ToNot(HaveOccurred())
+		expectAgent0ConnectorResourcesToExist(ctx)
+	})
+
+	It("writes the status to status.kubectlConnector and to the deprecated status.agent0Connector", func() {
+		CreateDefaultOperatorConfigurationResource(ctx, k8sClient)
+
+		_, err := newManager().ReconcileAgent0Connector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
+
+		Expect(err).ToNot(HaveOccurred())
+		resource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+		Expect(resource.Status.KubectlConnector).ToNot(BeNil())
+		Expect(resource.Status.KubectlConnector.Deployed).To(BeTrue())
+		Expect(resource.Status.Agent0Connector).ToNot(BeNil())
+		Expect(resource.Status.Agent0Connector.Deployed).To(BeTrue())
+	})
+
+	It("copies a status written by an older operator version to status.kubectlConnector without an event", func() {
+		CreateDefaultOperatorConfigurationResource(ctx, k8sClient)
+		resource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+		previousTransition := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+		resource.Status.Agent0Connector = &dash0v1alpha1.KubectlConnectorStatus{
+			Deployed:           true,
+			Reason:             StatusReasonDeployed,
+			LastTransitionTime: previousTransition,
+		}
+		Expect(k8sClient.Status().Update(ctx, resource)).To(Succeed())
+		_, err := newManager().ReconcileAgent0Connector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
+		Expect(err).ToNot(HaveOccurred())
+
+		resource = LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+		Expect(resource.Status.KubectlConnector).ToNot(BeNil())
+		Expect(resource.Status.KubectlConnector.Deployed).To(BeTrue())
+		Expect(resource.Status.KubectlConnector.LastTransitionTime.UTC()).To(Equal(previousTransition.UTC()))
+		Expect(resource.Status.Agent0Connector).To(Equal(resource.Status.KubectlConnector))
+		Expect(recordedEvents()).ToNot(ContainElement(ContainSubstring("Agent0ConnectorDeployed")))
+	})
+
 	It("reports the agent0-connector as disabled only once while it stays disabled", func() {
 		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, operatorConfigurationSpecWithAgent0Connector(false))
 		manager := newManager()
@@ -232,10 +292,10 @@ var _ = Describe("The agent0-connector manager", Ordered, func() {
 	It("applies the component settings of the operator configuration resource instead of the Helm values", func() {
 		spec := OperatorConfigurationResourceDefaultSpec
 		spec.Components = &dash0v1alpha1.OperatorConfigurationComponents{
-			Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{
+			KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{
 				MaxConcurrentCommands: new(int32(5)),
 				EnablePprof:           new(true),
-				AllowedKubectlCommands: &dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+				AllowedKubectlCommands: &dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 					Logs: new(true),
 				},
 				WorkloadSettings: dash0v1alpha1.WorkloadSettings{
@@ -320,7 +380,7 @@ var _ = Describe("The agent0-connector manager", Ordered, func() {
 		operatorConfigurationResource = LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
 		Expect(operatorConfigurationResource.IsAvailable()).To(BeTrue())
 		Expect(operatorConfigurationResource.IsDegraded()).To(BeFalse())
-		Expect(operatorConfigurationResource.Status.Agent0Connector.Deployed).To(BeFalse())
+		Expect(operatorConfigurationResource.Status.KubectlConnector.Deployed).To(BeFalse())
 	})
 
 	It("queues no second event while the misconfiguration is unchanged", func() {
@@ -388,7 +448,7 @@ var _ = Describe("The agent0-connector manager", Ordered, func() {
 // for spec.agent0Connector.enabled.
 func operatorConfigurationSpecWithAgent0Connector(enabled bool) dash0v1alpha1.Dash0OperatorConfigurationSpec {
 	spec := OperatorConfigurationResourceDefaultSpec
-	spec.Agent0Connector = dash0v1alpha1.Agent0Connector{Enabled: &enabled}
+	spec.KubectlConnector = dash0v1alpha1.KubectlConnector{Enabled: &enabled}
 	return spec
 }
 
@@ -397,7 +457,7 @@ func operatorConfigurationSpecWithAgent0Connector(enabled bool) dash0v1alpha1.Da
 func disableAgent0ConnectorInOperatorConfigurationResource(ctx context.Context) {
 	GinkgoHelper()
 	operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
-	operatorConfigurationResource.Spec.Agent0Connector.Enabled = ptr.To(false)
+	operatorConfigurationResource.Spec.KubectlConnector.Enabled = ptr.To(false)
 	Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(Succeed())
 }
 

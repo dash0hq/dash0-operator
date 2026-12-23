@@ -11,6 +11,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -200,6 +201,20 @@ spec:
 						"",
 					),
 					Entry(
+						"accepts a numeric output with levels",
+						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{
+							Kind: "numeric",
+							Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{
+								Levels: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputNumericLevel{
+									{Value: 0, Label: "wrong"},
+									{Value: 0.5, Label: "partly right"},
+									{Value: 1, Label: "right"},
+								},
+							},
+						},
+						"",
+					),
+					Entry(
 						"accepts a boolean output",
 						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{Kind: "boolean"},
 						"",
@@ -245,7 +260,7 @@ spec:
 					Entry(
 						"rejects a categorical output without options",
 						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{Kind: "categorical"},
-						"spec.options must be set and spec.threshold must not be set when kind is 'categorical'",
+						"spec.options must be set, and spec.threshold and spec.levels must not be set when kind is 'categorical'",
 					),
 					Entry(
 						"rejects a threshold on a categorical output",
@@ -258,7 +273,48 @@ spec:
 								},
 							},
 						},
-						"spec.options must be set and spec.threshold must not be set when kind is 'categorical'",
+						"spec.options must be set, and spec.threshold and spec.levels must not be set when kind is 'categorical'",
+					),
+					Entry(
+						"rejects levels on a categorical output",
+						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{
+							Kind: "categorical",
+							Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{
+								Levels: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputNumericLevel{
+									{Value: 0, Label: "wrong"},
+									{Value: 1, Label: "right"},
+								},
+								Options: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputCategoricalOption{
+									{Label: "relevant"},
+								},
+							},
+						},
+						"spec.options must be set, and spec.threshold and spec.levels must not be set when kind is 'categorical'",
+					),
+					Entry(
+						"rejects a single level",
+						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{
+							Kind: "numeric",
+							Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{
+								Levels: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputNumericLevel{
+									{Value: 1, Label: "right"},
+								},
+							},
+						},
+						"levels must be empty or have at least 2 items",
+					),
+					Entry(
+						"rejects a level with an empty label",
+						dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{
+							Kind: "numeric",
+							Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{
+								Levels: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputNumericLevel{
+									{Value: 0, Label: "wrong"},
+									{Value: 1},
+								},
+							},
+						},
+						"spec.judge.output.spec.levels[1].label in body should be at least 1 chars long",
 					),
 					Entry(
 						"rejects a duplicate label",
@@ -282,6 +338,19 @@ spec:
 						"spec.judge.output.spec.threshold: Invalid value",
 					),
 				)
+
+				It("accepts an empty list of levels", func() {
+					// The typed client drops an empty list (omitempty), so the resource is sent unstructured.
+					resource, err := structToMap(createGenerativeAiEvaluationResource())
+					Expect(err).ToNot(HaveOccurred())
+					resource.SetAPIVersion("dash0.com/v1alpha1")
+					Expect(unstructured.SetNestedField(
+						resource.Object,
+						map[string]any{"kind": "numeric", "spec": map[string]any{"levels": []any{}}},
+						"spec", "judge", "output",
+					)).To(Succeed())
+					Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+				})
 
 				DescribeTable(
 					"requires an is_set filter for gen_ai.operation.name without a value",

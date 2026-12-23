@@ -1009,6 +1009,51 @@ spec:
                   and no Signal Control resources (e.g. Edge Proxy) are deployed, regardless of other settings in this resource. This
                   setting is optional, it defaults to true.
                 type: boolean
+              loadReporting:
+                description: |-
+                  Configuration for reporting the load of the Signal Control collector to its senders with ORCA (Open Request
+                  Cost Aggregation), so that a load balancer in front of the collector, such as Envoy with the
+                  client_side_weighted_round_robin policy, sends less telemetry to the busier collector pods. Only a sender
+                  that reads ORCA reports benefits: the operator's own collectors send through the Kubernetes service and ignore
+                  them. This setting is optional, load reporting is disabled by default.
+                properties:
+                  enabled:
+                    default: false
+                    description: |-
+                      Whether the OTLP gRPC receiver of the Signal Control collector reports its load with ORCA, in the
+                      endpoint-load-metrics-bin trailer of every response. This setting is optional, it defaults to false.
+                    type: boolean
+                  outOfBand:
+                    description: |-
+                      Configuration for the out-of-band ORCA stream (xds.service.orca.v3.OpenRcaService), which pushes the load
+                      to the load balancer every second, also while a pod receives no requests. Envoy reads it from version 1.39 on,
+                      with enable_oob_load_report and oob_reporting_config.port_value set to 4320.
+                    properties:
+                      enabled:
+                        default: false
+                        description: |-
+                          Whether the Signal Control collector serves the out-of-band ORCA stream on port 4320. This setting is
+                          optional, it defaults to false.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  targetItemsPerSecond:
+                    description: |-
+                      The number of spans, metric data points and log records per second that one Signal Control collector pod
+                      sustains. The reported application utilization is the received items per second divided by this target, or
+                      the heap usage relative to the memory limit, whichever is higher. Set it to the rate a pod handles at its
+                      resource limits, not its peak. Required when load reporting is enabled.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                required:
+                - enabled
+                type: object
+                x-kubernetes-validations:
+                - message: targetItemsPerSecond is required when load reporting is
+                    enabled
+                  rule: '!has(self.enabled) || !self.enabled || has(self.targetItemsPerSecond)'
               logEnrichment:
                 description: |-
                   Configuration for log enrichment, which applies centrally learned log patterns to this cluster's
@@ -1192,10 +1237,13 @@ spec:
                     type: boolean
                   fallbackSampleRatio:
                     description: |-
-                      The probability ratio for fallback sampling when the Decision Maker is unreachable. A value of
-                      "0.01" keeps 1% of spans. Set to "0.0" to block all spans until the Decision Maker is available,
-                      or "1.0" to keep all spans. This setting is optional, it defaults to "0.01". Must be a string
-                      representation of a float between 0.0 and 1.0.
+                      The ratio of traces kept by fallback sampling, which picks traces by a hash of their trace ID. The sampling
+                      processor applies fallback sampling to all spans instead of the sampling rules before it has received the first
+                      sampling rules from the Decision Maker, and while its connection to a Decision Maker instance is down. A value
+                      of "0.01" keeps 1% of traces, "1.0" keeps all traces. Set to "0.0" to turn fallback sampling off: the sampling
+                      processor then waits for the first sampling rules before it forwards any spans, and keeps applying the sampling
+                      rules it already has while the Decision Maker is unreachable. This setting is optional, it defaults to "0.01".
+                      Must be a string representation of a float between 0.0 and 1.0.
                     pattern: ^(0(\.\d+)?|1(\.0+)?)$
                     type: string
                   reservoir:

@@ -661,13 +661,13 @@ run_helm() {
   fi
   if [[ "${AGENT0_CONNECTOR_ENABLED:-}" = "true" ]]; then
     # Without a reachable server address, the agent0-connector keeps reconnecting, but its Deployment can be inspected.
-    helm_install_command+=" --set operator.agent0Connector.enabled=true"
+    helm_install_command+=" --set operator.kubectlConnector.enabled=true"
     local agent0_connector_server_address="${AGENT0_CONNECTOR_SERVER_ADDRESS:-agent0-connector.invalid:443}"
-    helm_install_command+=" --set operator.agent0Connector.serverAddress=$agent0_connector_server_address"
-    helm_install_command+=" --set operator.agent0Connector.secretRef.name=dash0-authorization-secret"
-    helm_install_command+=" --set operator.agent0Connector.secretRef.key=token"
+    helm_install_command+=" --set operator.kubectlConnector.serverAddress=$agent0_connector_server_address"
+    helm_install_command+=" --set operator.kubectlConnector.secretRef.name=dash0-authorization-secret"
+    helm_install_command+=" --set operator.kubectlConnector.secretRef.key=token"
     if [[ "${AGENT0_CONNECTOR_INSECURE:-}" = "true" ]]; then
-      helm_install_command+=" --set operator.agent0Connector.insecure=true"
+      helm_install_command+=" --set operator.kubectlConnector.insecure=true"
     fi
   fi
   if [[ "${EBPF_PROFILER_ENABLED:-}" = "true" ]]; then
@@ -692,7 +692,7 @@ run_helm() {
     helm_install_command+=" --set operator.signalControl.edgeProxy.enablePprof=true"
   fi
   if [[ "${AGENT0_CONNECTOR_ENABLE_PPROF:-}" = "true" ]]; then
-    helm_install_command+=" --set operator.agent0Connector.enablePprof=true"
+    helm_install_command+=" --set operator.kubectlConnector.enablePprof=true"
   fi
   if [[ -n "${OTEL_COLLECTOR_SEND_BATCH_SIZE:-}" ]]; then
     helm_install_command+=" --set operator.collectors.sendBatchSize=$OTEL_COLLECTOR_SEND_BATCH_SIZE"
@@ -805,16 +805,16 @@ run_helm() {
   fi
 
   if [[ -n "$agent0_connector_image_repository" ]]; then
-    helm_install_command+=" --set operator.agent0ConnectorImage.repository=$agent0_connector_image_repository"
+    helm_install_command+=" --set operator.kubectlConnectorImage.repository=$agent0_connector_image_repository"
   fi
   if [[ -n "$agent0_connector_image_tag" ]]; then
-    helm_install_command+=" --set operator.agent0ConnectorImage.tag=$agent0_connector_image_tag"
+    helm_install_command+=" --set operator.kubectlConnectorImage.tag=$agent0_connector_image_tag"
   fi
   if [[ -n "$agent0_connector_image_digest" ]]; then
-    helm_install_command+=" --set operator.agent0ConnectorImage.digest=$agent0_connector_image_digest"
+    helm_install_command+=" --set operator.kubectlConnectorImage.digest=$agent0_connector_image_digest"
   fi
   if [[ -n "$agent0_connector_image_pull_policy" ]]; then
-    helm_install_command+=" --set operator.agent0ConnectorImage.pullPolicy=$agent0_connector_image_pull_policy"
+    helm_install_command+=" --set operator.kubectlConnectorImage.pullPolicy=$agent0_connector_image_pull_policy"
   fi
 
   if [[ -n "$debuginfo_proxy_image_repository" ]]; then
@@ -897,6 +897,15 @@ run_helm() {
     fi
     if [[ "${AUTO_MONITOR_NAMESPACES_ENABLED:-}" = "true" ]]; then
       helm_install_command+=" --set operator.autoMonitorNamespaces.enabled=true"
+    fi
+    if [[ "${ENABLE_DOTNET_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableDotnetAutoInstrumentation=false"
+    fi
+    if [[ "${ENABLE_JVM_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableJvmAutoInstrumentation=false"
+    fi
+    if [[ "${ENABLE_NODEJS_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
+      helm_install_command+=" --set operator.instrumentation.enableNodeJsAutoInstrumentation=false"
     fi
     if [[ "${ENABLE_PYTHON_AUTO_INSTRUMENTATION:-}" = "false" ]]; then
       helm_install_command+=" --set operator.instrumentation.enablePythonAutoInstrumentation=false"
@@ -1294,7 +1303,7 @@ helm_install_test_application() {
 
 install_third_party_crds() {
   kubectl apply --server-side -f https://raw.githubusercontent.com/perses/perses-operator/refs/tags/v0.6.1/config/crd/bases/perses.dev_persesdashboards.yaml
-  kubectl apply --server-side -f https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml
+  kubectl apply --server-side -f https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.96.0/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml
   install_prometheus_crds
 }
 
@@ -1379,6 +1388,11 @@ deploy_dash0_api_sync_resources() {
   if [[ -n "${DEPLOY_TEAM:-}" ]]; then
     echo "STEP $step_counter: deploy a Dash0 team resource (${DEPLOY_TEAM}) to namespace ${target_namespace}"
     kubectl apply -n "$target_namespace" -f "test-resources/customresources/dash0team/${DEPLOY_TEAM}.yaml"
+    finish_step
+  fi
+  if [[ -n "${DEPLOY_DATASET:-}" ]]; then
+    echo "STEP $step_counter: deploy a Dash0 dataset resource (${DEPLOY_DATASET}) to namespace ${target_namespace}"
+    kubectl apply -n "$target_namespace" -f "test-resources/customresources/dash0dataset/${DEPLOY_DATASET}.yaml"
     finish_step
   fi
   if [[ -n "${DEPLOY_SIGNAL_TO_METRICS:-}" ]]; then

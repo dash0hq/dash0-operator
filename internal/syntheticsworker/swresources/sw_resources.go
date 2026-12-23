@@ -102,9 +102,19 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 
 	results := make([]InstanceResult, 0, len(instances))
 	var transientErrs []error
+	anyInstanceFailed := false
+	if len(instances) > 0 {
+		if err := m.createOrUpdateServiceAccount(ctx, operatorConfigurationResource, logger); err != nil {
+			for _, instance := range instances {
+				results = append(results, InstanceResult{LocationID: instance.LocationID, Err: err})
+			}
+			return results, err
+		}
+	}
 	for _, instance := range instances {
 		result := m.createOrUpdateInstance(ctx, operatorConfigurationResource, instance, selfMonitoring, logger)
 		results = append(results, result)
+		anyInstanceFailed = anyInstanceFailed || result.Err != nil
 		// A non-blocking per-instance error is already reflected in its InstanceResult; every other one must reach the
 		// feature-wide error too, or the instance is silently never retried.
 		if result.Err != nil && !IsNonBlockingError(result.Err) {
@@ -112,7 +122,7 @@ func (m *SyntheticsWorkerResourceManager) CreateOrUpdateSyntheticsWorkerResource
 		}
 	}
 
-	if err := m.deleteOrphanedResources(ctx, instances, logger); err != nil {
+	if err := m.deleteOrphanedResources(ctx, instances, !anyInstanceFailed, logger); err != nil {
 		transientErrs = append(transientErrs, err)
 	}
 
@@ -137,51 +147,57 @@ func (m *SyntheticsWorkerResourceManager) createOrUpdateInstance(
 		return result
 	}
 
-	desiredState, err := assembleDesiredState(
-		&m.syntheticsWorkerConfig,
-		instance,
-		&authTokenEnvVar,
-		selfMonitoring,
-	)
+	desiredDeployment, err := assembleDeployment(&m.syntheticsWorkerConfig, instance, &authTokenEnvVar, selfMonitoring)
 	if err != nil {
 		logger.Error(err, "cannot assemble the desired state of the synthetics-worker resources")
 		result.Err = err
 		return result
 	}
-
-	for _, wrapper := range desiredState {
-		if err = resources.SetOwnerReference(
-			m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, wrapper.object, logger,
-		); err != nil {
-			result.Err = err
-			return result
-		}
-		isNew, isChanged, err := m.createOrUpdateResource(ctx, wrapper.object, logger)
-		if err != nil {
-			logger.Error(err, "error while creating/updating synthetics-worker resource")
-			result.Err = err
-			return result
-		}
-		result.Created = result.Created || isNew
-		result.Updated = result.Updated || isChanged
-
-		if desiredDeployment, ok := wrapper.object.(*appsv1.Deployment); ok {
-			result.DesiredReplicas = ptr.Deref(desiredDeployment.Spec.Replicas, defaultReplicas)
-			// createOrUpdateResource's returned object reflects the Deployment as it was BEFORE the update, so its
-			// status can never show the rollout that was just applied; re-read it instead. A transient failure here
-			// is not this instance's failure to deploy - it is left not-ready (the safe default) rather than erroring.
-			deployment := &appsv1.Deployment{}
-			if err := m.Get(ctx, client.ObjectKeyFromObject(desiredDeployment), deployment); err != nil {
-				logger.Error(err, "cannot read back the synthetics-worker deployment's status")
-				continue
-			}
-			result.ReadyReplicas = deployment.Status.ReadyReplicas
-			result.UpdatedReplicas = deployment.Status.UpdatedReplicas
-			result.Replicas = deployment.Status.Replicas
-		}
+	deploymentObject := addCommonMetadata(desiredDeployment).object
+	if err = resources.SetOwnerReference(
+		m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, deploymentObject, logger,
+	); err != nil {
+		result.Err = err
+		return result
+	}
+	result.Created, result.Updated, err = m.createOrUpdateResource(ctx, deploymentObject, logger)
+	if err != nil {
+		logger.Error(err, "error while creating/updating synthetics-worker resource")
+		result.Err = err
+		return result
 	}
 
+	result.DesiredReplicas = ptr.Deref(desiredDeployment.Spec.Replicas, defaultReplicas)
+	// createOrUpdateResource's returned object reflects the Deployment as it was BEFORE the update, so its status can
+	// never show the rollout that was just applied; re-read it instead. A transient failure here is not this
+	// instance's failure to deploy - it is left not-ready (the safe default) rather than erroring.
+	deployment := &appsv1.Deployment{}
+	if err := m.Get(ctx, client.ObjectKeyFromObject(desiredDeployment), deployment); err != nil {
+		logger.Error(err, "cannot read back the synthetics-worker deployment's status")
+		return result
+	}
+	result.ReadyReplicas = deployment.Status.ReadyReplicas
+	result.UpdatedReplicas = deployment.Status.UpdatedReplicas
+	result.Replicas = deployment.Status.Replicas
 	return result
+}
+
+func (m *SyntheticsWorkerResourceManager) createOrUpdateServiceAccount(
+	ctx context.Context,
+	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
+	logger logd.Logger,
+) error {
+	serviceAccount := assembleServiceAccount(&m.syntheticsWorkerConfig).object
+	if err := resources.SetOwnerReference(
+		m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, serviceAccount, logger,
+	); err != nil {
+		return err
+	}
+	if _, _, err := m.createOrUpdateResource(ctx, serviceAccount, logger); err != nil {
+		logger.Error(err, "error while creating/updating the synthetics-worker service account")
+		return err
+	}
+	return nil
 }
 
 // createOrUpdateResource creates or updates desiredResource.
@@ -285,30 +301,35 @@ func (m *SyntheticsWorkerResourceManager) updateResource(
 	return true, nil
 }
 
-// deleteOrphanedResources removes any synthetics-worker Deployment/ServiceAccount that does not belong to one of the
-// given instances. Instance names are user-chosen and dynamic, so unlike the other resource managers' fixed-name
-// cleanup, this lists the actually existing resources by their shared feature label instead of reconstructing a fixed
-// set of names.
+// deleteOrphanedResources removes any synthetics-worker Deployment that does not belong to one of the given
+// instances, and the shared ServiceAccount when there is no instance left. Instance names are user-chosen and dynamic,
+// so unlike the other resource managers' fixed-name cleanup, this lists the actually existing resources by their
+// shared feature label instead of reconstructing a fixed set of names. With deleteServiceAccounts false, it keeps every
+// ServiceAccount: a Deployment that failed to update can still reference its own, and new pods need it to be admitted.
 func (m *SyntheticsWorkerResourceManager) deleteOrphanedResources(
 	ctx context.Context,
 	instances []dash0v1alpha1.SyntheticsWorkerInstance,
+	deleteServiceAccounts bool,
 	logger logd.Logger,
 ) error {
-	desiredNames := make(map[string]struct{}, 2*len(instances))
+	desiredNames := make(map[string]struct{}, len(instances)+1)
+	if len(instances) > 0 {
+		desiredNames[ServiceAccountName(m.syntheticsWorkerConfig.NamePrefix)] = struct{}{}
+	}
 	for _, instance := range instances {
-		desiredNames[ServiceAccountName(m.syntheticsWorkerConfig.NamePrefix, instance.LocationID)] = struct{}{}
 		desiredNames[DeploymentName(m.syntheticsWorkerConfig.NamePrefix, instance.LocationID)] = struct{}{}
 	}
-	_, err := m.deleteOrphaned(ctx, desiredNames, logger)
+	_, err := m.deleteOrphaned(ctx, desiredNames, deleteServiceAccounts, logger)
 	return err
 }
 
 // deleteOrphaned deletes every Deployment and ServiceAccount carrying the synthetics-worker feature label whose name
-// is not in desiredNames. An empty desiredNames set deletes every synthetics-worker resource of both kinds, which is
-// how DeleteResources removes the whole feature.
+// is not in desiredNames, or only such Deployments when deleteServiceAccounts is false. An empty desiredNames set
+// deletes every synthetics-worker resource of both kinds, which is how DeleteResources removes the whole feature.
 func (m *SyntheticsWorkerResourceManager) deleteOrphaned(
 	ctx context.Context,
 	desiredNames map[string]struct{},
+	deleteServiceAccounts bool,
 	logger logd.Logger,
 ) (bool, error) {
 	var deploymentList appsv1.DeploymentList
@@ -321,13 +342,15 @@ func (m *SyntheticsWorkerResourceManager) deleteOrphaned(
 		return false, err
 	}
 	var serviceAccountList corev1.ServiceAccountList
-	if err := m.List(
-		ctx,
-		&serviceAccountList,
-		client.InNamespace(m.syntheticsWorkerConfig.OperatorNamespace),
-		client.MatchingLabels(FeatureLabelSelector()),
-	); err != nil {
-		return false, err
+	if deleteServiceAccounts {
+		if err := m.List(
+			ctx,
+			&serviceAccountList,
+			client.InNamespace(m.syntheticsWorkerConfig.OperatorNamespace),
+			client.MatchingLabels(FeatureLabelSelector()),
+		); err != nil {
+			return false, err
+		}
 	}
 
 	items := make([]client.Object, 0, len(deploymentList.Items)+len(serviceAccountList.Items))
@@ -417,5 +440,5 @@ func (m *SyntheticsWorkerResourceManager) DeleteResources(
 			"Deleting the synthetics-worker Kubernetes resources in the Dash0 operator namespace %s (if existing).",
 			m.syntheticsWorkerConfig.OperatorNamespace,
 		))
-	return m.deleteOrphaned(ctx, map[string]struct{}{}, logger)
+	return m.deleteOrphaned(ctx, map[string]struct{}{}, true, logger)
 }

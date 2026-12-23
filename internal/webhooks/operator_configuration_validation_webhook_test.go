@@ -900,7 +900,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 		})
 	})
 
-	Describe("agent0-connector", func() {
+	Describe("kubectl connector", func() {
 		It("should reject enabling the agent0-connector when it is disabled via Helm", func() {
 			_, err := CreateOperatorConfigurationResource(
 				ctx,
@@ -909,18 +909,36 @@ var _ = Describe("The validation webhook for the operator configuration resource
 					ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
 					Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 						Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
-						Agent0Connector: dash0v1alpha1.Agent0Connector{
+						KubectlConnector: dash0v1alpha1.KubectlConnector{
 							Enabled: new(true),
 						},
 					},
 				})
 			Expect(err).To(MatchError(ContainSubstring(
-				"admission webhook \"validate-operator-configuration.dash0.com\" denied the request: The agent0-connector " +
-					"has been disabled via the Helm chart (operator.agent0Connector.enabled: false), but the provided Dash0 " +
-					"operator configuration resource has agent0Connector.enabled=true. The agent0-connector cannot be " +
-					"enabled via the operator configuration resource when it has been disabled via the Helm chart. Instead, " +
-					"run helm upgrade --install to set operator.agent0Connector.enabled: true via the Helm chart.")))
+				"admission webhook \"validate-operator-configuration.dash0.com\" denied the request: The kubectl connector " +
+					"has been disabled via the Helm chart (operator.kubectlConnector.enabled: false), but the provided Dash0 " +
+					"operator configuration resource has kubectlConnector.enabled=true (or the deprecated " +
+					"agent0Connector.enabled=true). The kubectl connector cannot be enabled via the operator configuration " +
+					"resource when it has been disabled via the Helm chart. Instead, run helm upgrade --install to set " +
+					"operator.kubectlConnector.enabled: true via the Helm chart.")))
 		})
+
+		It("should reject enabling the kubectl connector via the deprecated spec.agent0Connector when it is disabled via Helm",
+			func() {
+				_, err := CreateOperatorConfigurationResource(
+					ctx,
+					k8sClient,
+					&dash0v1alpha1.Dash0OperatorConfiguration{
+						ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+						Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+							Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+							Agent0Connector: dash0v1alpha1.KubectlConnector{
+								Enabled: new(true),
+							},
+						},
+					})
+				Expect(err).To(MatchError(ContainSubstring(ErrorMessageKubectlConnectorDisabledViaHelm)))
+			})
 
 		It("should allow disabling the agent0-connector when it is disabled via Helm", func() {
 			_, err := CreateOperatorConfigurationResource(
@@ -930,7 +948,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 					ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
 					Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 						Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
-						Agent0Connector: dash0v1alpha1.Agent0Connector{
+						KubectlConnector: dash0v1alpha1.KubectlConnector{
 							Enabled: new(false),
 						},
 					},
@@ -951,10 +969,10 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			Expect(err).ToNot(HaveOccurred())
 
 			operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
-			operatorConfigurationResource.Spec.Agent0Connector.Enabled = new(true)
+			operatorConfigurationResource.Spec.KubectlConnector.Enabled = new(true)
 
 			Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(
-				MatchError(ContainSubstring(ErrorMessageAgent0ConnectorDisabledViaHelm)))
+				MatchError(ContainSubstring(ErrorMessageKubectlConnectorDisabledViaHelm)))
 		})
 
 		It("should allow an unrelated update when the agent0-connector has been disabled via Helm after the fact", func() {
@@ -970,7 +988,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 					ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
 					Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 						Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
-						Agent0Connector: dash0v1alpha1.Agent0Connector{
+						KubectlConnector: dash0v1alpha1.KubectlConnector{
 							Enabled: new(true),
 						},
 					},
@@ -1002,7 +1020,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 						ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
 						Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 							Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
-							Agent0Connector: dash0v1alpha1.Agent0Connector{
+							KubectlConnector: dash0v1alpha1.KubectlConnector{
 								Enabled: new(true),
 							},
 						},
@@ -1018,7 +1036,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 						ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
 						Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 							Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
-							Agent0Connector: dash0v1alpha1.Agent0Connector{
+							KubectlConnector: dash0v1alpha1.KubectlConnector{
 								Enabled: new(false),
 							},
 						},
@@ -1161,11 +1179,78 @@ var _ = Describe("The validation webhook for the operator configuration resource
 		})
 	})
 
+	Describe("deprecated kubectl connector fields", func() {
+		const docsUrl = "https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/docs/" +
+			"kubectl-connector.md#renamed-helm-values-and-operator-configuration-fields"
+		const warningSpecField = "The field spec.agent0Connector of the Dash0 operator configuration resource is " +
+			"deprecated, it has been renamed to spec.kubectlConnector. The old name still works for now, and when a " +
+			"setting is provided under both names, the value from spec.kubectlConnector takes precedence. Please move " +
+			"your settings to spec.kubectlConnector and remove spec.agent0Connector. See " + docsUrl + "."
+		const warningComponentsField = "The field spec.components.agent0Connector of the Dash0 operator " +
+			"configuration resource is deprecated, it has been renamed to spec.components.kubectlConnector. The old " +
+			"name still works for now, and when a setting is provided under both names, the value from " +
+			"spec.components.kubectlConnector takes precedence. Please move your settings to " +
+			"spec.components.kubectlConnector and remove spec.components.agent0Connector. See " + docsUrl + "."
+
+		var handler *OperatorConfigurationValidationWebhookHandler
+
+		BeforeEach(func() {
+			handler = NewOperatorConfigurationValidationWebhookHandler(
+				k8sClient, true, true, false, false, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
+		})
+
+		specWith := func(
+			agent0Connector dash0v1alpha1.KubectlConnector,
+			components *dash0v1alpha1.OperatorConfigurationComponents,
+		) dash0v1alpha1.Dash0OperatorConfigurationSpec {
+			return dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports:         []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+				Agent0Connector: agent0Connector,
+				Components:      components,
+			}
+		}
+
+		It("should allow, with a warning, a resource that sets spec.agent0Connector", func() {
+			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(
+				specWith(dash0v1alpha1.KubectlConnector{Enabled: new(false)}, nil)))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(Equal([]string{warningSpecField}))
+		})
+
+		It("should allow, with a warning, a resource that sets spec.components.agent0Connector", func() {
+			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(
+				specWith(dash0v1alpha1.KubectlConnector{}, &dash0v1alpha1.OperatorConfigurationComponents{
+					Agent0Connector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+				})))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(Equal([]string{warningComponentsField}))
+		})
+
+		It("should return one warning per deprecated field", func() {
+			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(
+				specWith(dash0v1alpha1.KubectlConnector{Enabled: new(false)}, &dash0v1alpha1.OperatorConfigurationComponents{
+					Agent0Connector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+				})))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(ConsistOf(warningSpecField, warningComponentsField))
+		})
+
+		It("should not warn about the new fields", func() {
+			spec := specWith(dash0v1alpha1.KubectlConnector{}, &dash0v1alpha1.OperatorConfigurationComponents{
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+			})
+			spec.KubectlConnector = dash0v1alpha1.KubectlConnector{Enabled: new(false)}
+			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+	})
+
 	Describe("component settings", func() {
 		componentsSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
 			Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
 			Components: &dash0v1alpha1.OperatorConfigurationComponents{
-				Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{
 					MaxConcurrentCommands: new(int32(4)),
 				},
 			},
@@ -1187,8 +1272,8 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(componentsSpec))
 			Expect(response.Allowed).To(BeTrue())
 			Expect(response.Warnings).To(ConsistOf(
-				"spec.components.agent0Connector.maxConcurrentCommands overrides the custom Helm value " +
-					"operator.agent0Connector.maxConcurrentCommands: 4 instead of 3"))
+				"spec.components.kubectlConnector.maxConcurrentCommands overrides the custom Helm value " +
+					"operator.kubectlConnector.maxConcurrentCommands (or operator.agent0Connector.maxConcurrentCommands): 4 instead of 3"))
 		})
 
 		It("should use the extra configuration from the latest update", func() {
@@ -1234,8 +1319,8 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			spec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
 				Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
 				Components: &dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{
-						AllowedKubectlCommands: &dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{
+						AllowedKubectlCommands: &dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 							ApiResources: new(false),
 							ApiVersions:  new(false),
 							Auth:         new(false),
@@ -1251,7 +1336,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(spec))
 			Expect(response.Allowed).To(BeFalse())
 			Expect(response.Result.Message).To(ContainSubstring(
-				"spec.components.agent0Connector.allowedKubectlCommands: Forbidden: at least one kubectl command"))
+				"spec.components.kubectlConnector.allowedKubectlCommands: Forbidden: at least one kubectl command"))
 		})
 
 		Describe("updates that leave spec.components unchanged", func() {
@@ -1286,7 +1371,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 				handler := NewOperatorConfigurationValidationWebhookHandler(
 					k8sClient, true, true, false, false, extraConfig, util.ExtraConfigDefaults)
 				spec := *invalidSpec.DeepCopy()
-				spec.Components.Agent0Connector = &dash0v1alpha1.Agent0ConnectorSettings{MaxConcurrentCommands: new(int32(4))}
+				spec.Components.KubectlConnector = &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))}
 				updatedSpec := *spec.DeepCopy()
 				updatedSpec.ClusterName = "updated-cluster-name"
 				response := handler.Handle(ctx, updateRequest(spec, updatedSpec))
@@ -1298,8 +1383,8 @@ var _ = Describe("The validation webhook for the operator configuration resource
 				handler := NewOperatorConfigurationValidationWebhookHandler(
 					k8sClient, true, true, false, false, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
 				updatedSpec := *invalidSpec.DeepCopy()
-				updatedSpec.Components.Agent0Connector =
-					&dash0v1alpha1.Agent0ConnectorSettings{MaxConcurrentCommands: new(int32(4))}
+				updatedSpec.Components.KubectlConnector =
+					&dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))}
 				response := handler.Handle(ctx, updateRequest(invalidSpec, updatedSpec))
 				Expect(response.Allowed).To(BeFalse())
 				Expect(response.Result.Message).To(ContainSubstring(
@@ -1509,6 +1594,272 @@ var _ = Describe("The validation webhook for the operator configuration resource
 		})
 	})
 
+	Describe("when telemetry collection is disabled in the operator configuration resource", func() {
+		// A spec with telemetryCollection.enabled=false and automatic namespace monitoring, with all telemetry-related
+		// settings of the monitoring template turned off explicitly.
+		specWithTelemetryCollectionDisabled := func() dash0v1alpha1.Dash0OperatorConfigurationSpec {
+			return dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				SelfMonitoring: dash0v1alpha1.SelfMonitoring{Enabled: new(false)},
+				TelemetryCollection: dash0v1alpha1.TelemetryCollection{
+					Enabled: new(false),
+				},
+				KubernetesInfrastructureMetricsCollection: dash0v1alpha1.KubernetesInfrastructureMetricsCollection{
+					Enabled: new(false),
+				},
+				KubernetesInfrastructureMetricsCollectionEnabled: new(false),
+				CollectPodLabelsAndAnnotations: dash0v1alpha1.CollectPodLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				CollectNamespaceLabelsAndAnnotations: dash0v1alpha1.CollectNamespaceLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				CollectNodeLabelsAndAnnotations: dash0v1alpha1.CollectNodeLabelsAndAnnotations{
+					Enabled: new(false),
+				},
+				PrometheusCrdSupport: dash0v1alpha1.PrometheusCrdSupport{
+					Enabled: new(false),
+				},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{
+					Spec: dash0v1beta1.Dash0MonitoringSpec{
+						InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+							Mode:          dash0common.InstrumentWorkloadsModeNone,
+							LabelSelector: "dash0.com/enable!=false",
+						},
+						LogCollection:      dash0common.LogCollection{Enabled: new(false)},
+						EventCollection:    dash0common.EventCollection{Enabled: new(false)},
+						PrometheusScraping: dash0common.PrometheusScraping{Enabled: new(false)},
+					},
+				},
+			}
+		}
+
+		type templateSettingTestConfig struct {
+			apply      func(*dash0v1beta1.Dash0MonitoringSpec)
+			setting    string
+			resolution string
+		}
+
+		templateSettingEntries := []TableEntry{
+			Entry("instrumentWorkloads.mode", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeAll
+				},
+				setting:    "instrumentWorkloads.mode=all",
+				resolution: "set instrumentWorkloads.mode=none in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("logCollection.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.LogCollection.Enabled = new(true) },
+				setting:    "logCollection.enabled=true",
+				resolution: "set logCollection.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("eventCollection.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.EventCollection.Enabled = new(true) },
+				setting:    "eventCollection.enabled=true",
+				resolution: "set eventCollection.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("kubernetesObjectCollection.enabled", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.KubernetesObjectCollection.Enabled = new(true)
+				},
+				setting: "kubernetesObjectCollection.enabled=true",
+				resolution: "set kubernetesObjectCollection.enabled=false in the monitoring template (or leave it " +
+					"unspecified)",
+			}),
+			Entry("prometheusScraping.enabled", templateSettingTestConfig{
+				apply:      func(s *dash0v1beta1.Dash0MonitoringSpec) { s.PrometheusScraping.Enabled = new(true) },
+				setting:    "prometheusScraping.enabled=true",
+				resolution: "set prometheusScraping.enabled=false in the monitoring template (or leave it unspecified)",
+			}),
+			Entry("filter", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.Filter = &dash0common.Filter{
+						Traces: &dash0common.TraceFilter{SpanFilter: []string{"span filter"}},
+					}
+				},
+				setting:    "filter",
+				resolution: "remove the filter setting in the monitoring template",
+			}),
+			Entry("transform", templateSettingTestConfig{
+				apply: func(s *dash0v1beta1.Dash0MonitoringSpec) {
+					s.Transform = &dash0common.Transform{
+						Traces: []json.RawMessage{[]byte(`"truncate_all(span.attributes, 1024)"`)},
+					}
+				},
+				setting:    "transform",
+				resolution: "remove the transform setting in the monitoring template",
+			}),
+		}
+
+		newHandler := func() *OperatorConfigurationValidationWebhookHandler {
+			return NewOperatorConfigurationValidationWebhookHandler(
+				k8sClient, true, true, false, false, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
+		}
+
+		updateRequest := func(
+			oldSpec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+			spec dash0v1alpha1.Dash0OperatorConfigurationSpec,
+		) admission.Request {
+			request := operatorConfigurationAdmissionRequest(spec)
+			request.Operation = admissionv1.Update
+			request.OldObject = operatorConfigurationAdmissionRequest(oldSpec).Object
+			return request
+		}
+
+		It("should allow a monitoring template with all telemetry-related settings turned off", func() {
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(specWithTelemetryCollectionDisabled()))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		It("should allow a monitoring template that leaves the telemetry-related settings unspecified", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{
+				Spec: dash0v1beta1.Dash0MonitoringSpec{
+					InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+						LabelSelector: "myapp.com/monitored=true",
+					},
+				},
+			}
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		It("should allow an empty monitoring template", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{}
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		DescribeTable("should reject a monitoring template with a telemetry-related setting",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+				Expect(response.Allowed).To(BeFalse())
+				Expect(response.Result.Message).To(Equal(fmt.Sprintf(
+					ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)))
+			},
+			templateSettingEntries,
+		)
+
+		DescribeTable("should reject an update that sets a telemetry-related setting in the monitoring template",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, updateRequest(specWithTelemetryCollectionDisabled(), spec))
+				Expect(response.Allowed).To(BeFalse())
+				Expect(response.Result.Message).To(Equal(fmt.Sprintf(
+					ErrorMessageOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)))
+			},
+			templateSettingEntries,
+		)
+
+		DescribeTable("should allow an update that keeps a stored telemetry-related setting, with a warning",
+			func(testConfig templateSettingTestConfig) {
+				spec := specWithTelemetryCollectionDisabled()
+				testConfig.apply(&spec.MonitoringTemplate.Spec)
+				response := newHandler().Handle(ctx, updateRequest(spec, spec))
+				Expect(response.Allowed).To(BeTrue())
+				Expect(response.Warnings).To(Equal([]string{fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					testConfig.setting,
+					testConfig.resolution,
+				)}))
+			},
+			templateSettingEntries,
+		)
+
+		It("should allow disabling telemetry collection while the monitoring template keeps the stored defaults, "+
+			"with warnings", func() {
+			oldSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{
+					Spec: dash0v1beta1.Dash0MonitoringSpec{
+						InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
+							Mode:          dash0common.InstrumentWorkloadsModeCreatedAndUpdated,
+							LabelSelector: "dash0.com/enable!=false",
+						},
+						LogCollection:      dash0common.LogCollection{Enabled: new(true)},
+						EventCollection:    dash0common.EventCollection{Enabled: new(true)},
+						PrometheusScraping: dash0common.PrometheusScraping{Enabled: new(true)},
+					},
+				},
+			}
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = oldSpec.MonitoringTemplate.DeepCopy()
+
+			response := newHandler().Handle(ctx, updateRequest(oldSpec, spec))
+
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(ConsistOf(
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"instrumentWorkloads.mode=created-and-updated",
+					"set instrumentWorkloads.mode=none in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"logCollection.enabled=true",
+					"set logCollection.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"eventCollection.enabled=true",
+					"set eventCollection.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+				fmt.Sprintf(
+					WarningOperatorConfigurationMonitoringTemplateTelemetryCollectionDisabled,
+					"prometheusScraping.enabled=true",
+					"set prometheusScraping.enabled=false in the monitoring template (or leave it unspecified)",
+				),
+			))
+		})
+
+		It("should allow disabling telemetry collection without warnings if the monitoring template leaves the "+
+			"telemetry-related settings unspecified", func() {
+			oldSpec := dash0v1alpha1.Dash0OperatorConfigurationSpec{
+				Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+				AutoMonitorNamespaces: dash0v1alpha1.AutoMonitorNamespaces{
+					Enabled: new(true),
+				},
+				MonitoringTemplate: &dash0v1alpha1.MonitoringTemplate{},
+			}
+			spec := specWithTelemetryCollectionDisabled()
+			spec.MonitoringTemplate = &dash0v1alpha1.MonitoringTemplate{}
+
+			response := newHandler().Handle(ctx, updateRequest(oldSpec, spec))
+
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+
+		It("should allow telemetry-related settings in the monitoring template if telemetry collection is enabled", func() {
+			spec := specWithTelemetryCollectionDisabled()
+			spec.TelemetryCollection.Enabled = new(true)
+			spec.Exports = []dash0common.Export{*Dash0ExportWithEndpointAndToken()}
+			spec.MonitoringTemplate.Spec.LogCollection.Enabled = new(true)
+			spec.MonitoringTemplate.Spec.PrometheusScraping.Enabled = new(true)
+			response := newHandler().Handle(ctx, operatorConfigurationAdmissionRequest(spec))
+			Expect(response.Allowed).To(BeTrue())
+			Expect(response.Warnings).To(BeEmpty())
+		})
+	})
+
 	Describe("synthetics-worker", func() {
 		It("should reject enabling the synthetics-worker when it is disabled via Helm", func() {
 			_, err := CreateOperatorConfigurationResource(
@@ -1715,9 +2066,113 @@ var _ = Describe("The validation webhook for the operator configuration resource
 
 				Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(Succeed())
 			})
+
+			Describe("browser checks", func() {
+				AfterEach(func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+				})
+
+				It("should reject an instance with browser checks when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "test-location"))))
+				})
+
+				It("should allow an instance with browser checks disabled when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", false))
+					Expect(err).ToNot(HaveOccurred())
+				})
+
+				It("should allow an instance with browser checks when they are enabled via Helm", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).ToNot(HaveOccurred())
+				})
+
+				It("should reject enabling browser checks for an existing instance when they are disabled via Helm", func() {
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", false))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.SyntheticsWorker.Instances[0].BrowserChecks.Enabled = new(true)
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "test-location"))))
+				})
+
+				It("should allow an unrelated update when browser checks have been disabled via Helm after the fact", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("test-location", true))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.ClusterName = "cluster-name-set-after-the-fact"
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(Succeed())
+				})
+
+				It("should reject adding a second instance with browser checks when they are disabled via Helm", func() {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					_, err := CreateOperatorConfigurationResource(
+						ctx, k8sClient, operatorConfigurationWithBrowserInstance("location-a", true))
+					Expect(err).ToNot(HaveOccurred())
+
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = false
+					operatorConfigurationResource := LoadOperatorConfigurationResourceOrFail(ctx, k8sClient, Default)
+					operatorConfigurationResource.Spec.SyntheticsWorker.Instances = append(
+						operatorConfigurationResource.Spec.SyntheticsWorker.Instances,
+						dash0v1alpha1.SyntheticsWorkerInstance{
+							LocationID:    "location-b",
+							BrowserChecks: &dash0v1alpha1.SyntheticsWorkerBrowserChecks{Enabled: new(true)},
+						},
+					)
+
+					Expect(k8sClient.Update(ctx, operatorConfigurationResource)).To(MatchError(ContainSubstring(
+						fmt.Sprintf(ErrorMessageSyntheticsWorkerBrowserChecksDisabledViaHelm, "location-b"))))
+				})
+
+				DescribeTable("should only accept 1 to 63 slots", func(slots int32, expectedMessage string) {
+					operatorConfigurationValidationWebhookHandler.SyntheticsWorkerBrowserChecksEnabledViaHelm = true
+					resource := operatorConfigurationWithBrowserInstance("test-location", true)
+					resource.Spec.SyntheticsWorker.Instances[0].BrowserChecks.Slots = new(slots)
+					err := k8sClient.Create(ctx, resource, client.DryRunAll)
+					if expectedMessage == "" {
+						Expect(err).ToNot(HaveOccurred())
+					} else {
+						Expect(err).To(MatchError(ContainSubstring(expectedMessage)))
+					}
+				},
+					Entry("0", int32(0), "slots in body should be greater than or equal to 1"),
+					Entry("1", int32(1), ""),
+					Entry("63", int32(63), ""),
+					Entry("64", int32(64), "slots in body should be less than or equal to 63"),
+				)
+			})
 		})
 	})
 })
+
+func operatorConfigurationWithBrowserInstance(locationID string, browserChecks bool) *dash0v1alpha1.Dash0OperatorConfiguration {
+	return &dash0v1alpha1.Dash0OperatorConfiguration{
+		ObjectMeta: OperatorConfigurationResourceDefaultObjectMeta,
+		Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
+			Exports: []dash0common.Export{*Dash0ExportWithEndpointAndToken()},
+			SyntheticsWorker: dash0v1alpha1.SyntheticsWorker{
+				Enabled: new(true),
+				Instances: []dash0v1alpha1.SyntheticsWorkerInstance{{
+					LocationID:    locationID,
+					BrowserChecks: &dash0v1alpha1.SyntheticsWorkerBrowserChecks{Enabled: new(browserChecks)},
+				}},
+			},
+		},
+	}
+}
 
 func operatorConfigurationAdmissionRequest(spec dash0v1alpha1.Dash0OperatorConfigurationSpec) admission.Request {
 	rawJson, err := json.Marshal(dash0v1alpha1.Dash0OperatorConfiguration{Spec: spec})

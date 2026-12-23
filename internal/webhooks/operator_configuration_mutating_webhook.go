@@ -4,6 +4,7 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,43 +20,21 @@ import (
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 )
 
-var (
-	monitoringTemplateDefaults = dash0v1beta1.Dash0MonitoringSpec{
-		InstrumentWorkloads: dash0v1beta1.InstrumentWorkloads{
-			Mode:          dash0common.InstrumentWorkloadsModeCreatedAndUpdated,
-			LabelSelector: "dash0.com/enable!=false",
-		},
-		LogCollection: dash0common.LogCollection{
-			Enabled: new(true),
-		},
-		EventCollection: dash0common.EventCollection{
-			Enabled: new(true),
-		},
-		PrometheusScraping: dash0common.PrometheusScraping{
-			Enabled: new(true),
-		},
-	}
-)
-
 type OperatorConfigurationMutatingWebhookHandler struct {
-	Client                        client.Client
-	instrumentationEnabledViaHelm bool
+	Client client.Client
 }
 
 // NewOperatorConfigurationMutatingWebhookHandler creates the mutating webhook handler for operator configuration
-// resources, which sets defaults for unset fields. If instrumentationEnabledViaHelm is false, instrumentWorkloads.mode
-// of the monitoring template defaults to none.
+// resources, which sets defaults for unset fields. The fields of the monitoring template are not defaulted, their
+// defaults are applied when the monitoring template is applied.
 func NewOperatorConfigurationMutatingWebhookHandler(
 	k8sClient client.Client,
-	instrumentationEnabledViaHelm bool,
 ) *OperatorConfigurationMutatingWebhookHandler {
 	return &OperatorConfigurationMutatingWebhookHandler{
-		Client:                        k8sClient,
-		instrumentationEnabledViaHelm: instrumentationEnabledViaHelm,
+		Client: k8sClient,
 	}
 }
 
@@ -90,6 +69,11 @@ func (h *OperatorConfigurationMutatingWebhookHandler) Handle(ctx context.Context
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 
+	if err := rejectUnknownKeysInDeprecatedKubectlConnectorFields(request.Object.Raw); err != nil {
+		logger.Warn("rejecting invalid operator configuration resource", "error", err)
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+
 	patchRequired, errorResponse := h.normalizeOperatorConfigurationResourceSpec(
 		request,
 		&operatorConfigurationResource.Spec,
@@ -111,6 +95,45 @@ func (h *OperatorConfigurationMutatingWebhookHandler) Handle(ctx context.Context
 	}
 
 	return admission.PatchResponseFromRaw(request.Object.Raw, marshalled)
+}
+
+// rejectUnknownKeysInDeprecatedKubectlConnectorFields denies unknown keys in spec.agent0Connector and
+// spec.components.agent0Connector. The CRD schema of these deprecated fields does not describe their content, so the
+// API server neither prunes nor rejects a misspelled key; without this check, it would be dropped silently, like a
+// misspelled key in spec.kubectlConnector is rejected by strict decoding.
+func rejectUnknownKeysInDeprecatedKubectlConnectorFields(raw []byte) error {
+	var resource struct {
+		Spec struct {
+			Agent0Connector json.RawMessage `json:"agent0Connector"`
+			Components      struct {
+				Agent0Connector json.RawMessage `json:"agent0Connector"`
+			} `json:"components"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(raw, &resource); err != nil {
+		return err
+	}
+	if err := decodeStrictly(
+		resource.Spec.Agent0Connector, &dash0v1alpha1.KubectlConnector{}, "spec.agent0Connector"); err != nil {
+		return err
+	}
+	return decodeStrictly(
+		resource.Spec.Components.Agent0Connector,
+		&dash0v1alpha1.KubectlConnectorSettings{},
+		"spec.components.agent0Connector",
+	)
+}
+
+func decodeStrictly(raw json.RawMessage, target any, path string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigurationResourceSpec(
@@ -184,11 +207,11 @@ func (h *OperatorConfigurationMutatingWebhookHandler) normalizeOperatorConfigura
 		patchRequired = true
 	}
 
-	// spec.agent0Connector.enabled is deliberately not defaulted: an unset flag means "follow the Helm value", which
-	// Agent0Connector#IsEnabled resolves against the Helm value the operator holds for the lifetime of the process.
+	// spec.kubectlConnector.enabled is deliberately not defaulted: an unset flag means "follow the Helm value", which
+	// KubectlConnector#IsEnabled resolves against the Helm value the operator holds for the lifetime of the process.
 	// Persisting that Helm value here would keep a later helm upgrade from changing it.
 
-	patchRequiredForMonitoringTemplate := h.setMonitoringTemplateDefaults(spec)
+	patchRequiredForMonitoringTemplate := addMonitoringTemplate(spec)
 	patchRequired = patchRequired || patchRequiredForMonitoringTemplate
 
 	// Normalize spec.transform to the transform processors "advanced" config format.
@@ -253,48 +276,15 @@ func defaultSyntheticsWorkerNodeAffinity() *corev1.NodeAffinity {
 	}
 }
 
-func (h *OperatorConfigurationMutatingWebhookHandler) setMonitoringTemplateDefaults(
-	spec *dash0v1alpha1.Dash0OperatorConfigurationSpec,
-) bool {
-	if !spec.AutoMonitorNamespaces.IsEnabled() && spec.MonitoringTemplate == nil {
-		// If AutoMonitorNamespaces is not enabled and there is no monitoring template at all, we do not need to set
-		// defaults for the monitoring template. However, if at least a partial monitoring template has been provided,
-		// defaults should be set, hence the " && spec.MonitoringTemplate == nil" in the condition.
+// addMonitoringTemplate adds an empty monitoring template if automatic namespace monitoring is enabled and there is no
+// monitoring template. The fields of the monitoring template are deliberately not defaulted, since their defaults depend
+// on whether telemetry collection is enabled, see util.ApplyMonitoringTemplateDefaults.
+func addMonitoringTemplate(spec *dash0v1alpha1.Dash0OperatorConfigurationSpec) bool {
+	if !spec.AutoMonitorNamespaces.IsEnabled() || spec.MonitoringTemplate != nil {
 		return false
 	}
-
-	patchRequired := false
-
-	if spec.MonitoringTemplate == nil {
-		spec.MonitoringTemplate = new(dash0v1alpha1.MonitoringTemplate{})
-		patchRequired = true
-	}
-	monitoringTemplateSpec := &spec.MonitoringTemplate.Spec
-	if monitoringTemplateSpec.InstrumentWorkloads.Mode == "" {
-		if h.instrumentationEnabledViaHelm {
-			monitoringTemplateSpec.InstrumentWorkloads.Mode = monitoringTemplateDefaults.InstrumentWorkloads.Mode
-		} else {
-			monitoringTemplateSpec.InstrumentWorkloads.Mode = dash0common.InstrumentWorkloadsModeNone
-		}
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.InstrumentWorkloads.LabelSelector == "" {
-		monitoringTemplateSpec.InstrumentWorkloads.LabelSelector = monitoringTemplateDefaults.InstrumentWorkloads.LabelSelector
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.LogCollection.Enabled == nil {
-		monitoringTemplateSpec.LogCollection.Enabled = monitoringTemplateDefaults.LogCollection.Enabled
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.EventCollection.Enabled == nil {
-		monitoringTemplateSpec.EventCollection.Enabled = monitoringTemplateDefaults.EventCollection.Enabled
-		patchRequired = true
-	}
-	if monitoringTemplateSpec.PrometheusScraping.Enabled == nil {
-		monitoringTemplateSpec.PrometheusScraping.Enabled = monitoringTemplateDefaults.PrometheusScraping.Enabled
-		patchRequired = true
-	}
-	return patchRequired
+	spec.MonitoringTemplate = new(dash0v1alpha1.MonitoringTemplate{})
+	return true
 }
 
 // isExportsUnchangedFromOldOperatorConfigurationResource checks whether the incoming exports slice matches the

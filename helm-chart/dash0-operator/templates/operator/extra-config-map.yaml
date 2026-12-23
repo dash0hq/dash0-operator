@@ -1,3 +1,4 @@
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson -}}
 {{- $initContainerResources := .Values.operator.initContainerResources }}
 {{- if .Values.operator.gke.autopilot.enabled }}
   {{- if not $initContainerResources }}
@@ -269,37 +270,37 @@ data:
       {{- toYaml .Values.operator.signalControl.edgeProxy.podAnnotations | nindent 6 }}
 {{- end }}
 {{- end }}
-{{- if .Values.operator.agent0Connector.enabled }}
+{{- if $kubectlConnector.enabled }}
     agent0ConnectorContainerResources:
-      {{- toYaml .Values.operator.agent0Connector.containerResources | nindent 6 }}
-    agent0ConnectorMaxConcurrentCommands: {{ .Values.operator.agent0Connector.maxConcurrentCommands }}
-    agent0ConnectorEnablePprof: {{ .Values.operator.agent0Connector.enablePprof }}
+      {{- toYaml $kubectlConnector.containerResources | nindent 6 }}
+    agent0ConnectorMaxConcurrentCommands: {{ $kubectlConnector.maxConcurrentCommands }}
+    agent0ConnectorEnablePprof: {{ $kubectlConnector.enablePprof }}
     agent0ConnectorAllowedKubectlCommands:
-      {{- include "dash0-operator.agent0ConnectorAllowedKubectlCommands" . | nindent 6 }}
-{{- if or .Values.operator.agent0Connector.clusterRole.rules .Values.operator.agent0Connector.clusterRole.additionalRules }}
+      {{- include "dash0-operator.kubectlConnectorAllowedKubectlCommands" . | nindent 6 }}
+{{- if or $kubectlConnector.clusterRole.rules $kubectlConnector.clusterRole.additionalRules }}
     agent0ConnectorClusterRoleRules:
-      {{- include "dash0-operator.agent0ConnectorClusterRoleRules" . | nindent 6 }}
+      {{- include "dash0-operator.kubectlConnectorClusterRoleRules" . | nindent 6 }}
 {{- end }}
-{{- if .Values.operator.agent0Connector.labels }}
+{{- if $kubectlConnector.labels }}
     agent0ConnectorLabels:
-      {{- toYaml .Values.operator.agent0Connector.labels | nindent 6 }}
+      {{- toYaml $kubectlConnector.labels | nindent 6 }}
 {{- end }}
-{{- if .Values.operator.agent0Connector.annotations }}
+{{- if $kubectlConnector.annotations }}
     agent0ConnectorAnnotations:
-      {{- toYaml .Values.operator.agent0Connector.annotations | nindent 6 }}
+      {{- toYaml $kubectlConnector.annotations | nindent 6 }}
 {{- end }}
-{{- if .Values.operator.agent0Connector.podLabels }}
+{{- if $kubectlConnector.podLabels }}
     agent0ConnectorPodLabels:
-      {{- toYaml .Values.operator.agent0Connector.podLabels | nindent 6 }}
+      {{- toYaml $kubectlConnector.podLabels | nindent 6 }}
 {{- end }}
-{{- if .Values.operator.agent0Connector.podAnnotations }}
+{{- if $kubectlConnector.podAnnotations }}
     agent0ConnectorPodAnnotations:
-      {{- toYaml .Values.operator.agent0Connector.podAnnotations | nindent 6 }}
+      {{- toYaml $kubectlConnector.podAnnotations | nindent 6 }}
 {{- end }}
     agent0ConnectorTolerations:
-      {{- toYaml .Values.operator.agent0Connector.tolerations | nindent 6 }}
+      {{- toYaml $kubectlConnector.tolerations | nindent 6 }}
     agent0ConnectorNodeAffinity:
-      {{- toYaml .Values.operator.agent0Connector.nodeAffinity | nindent 6 }}
+      {{- toYaml $kubectlConnector.nodeAffinity | nindent 6 }}
 {{- end }}
 {{- if .Values.operator.ebpfProfilerEnabled }}
     ebpfProfilerContainerResources:
@@ -417,6 +418,23 @@ data:
     {{- if and (not (include "dash0-operator.instrumentationEnabled" .)) .Values.operator.monitoringTemplate.spec .Values.operator.monitoringTemplate.spec.instrumentWorkloads .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode (ne .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode "none") }}
     {{- fail (printf "Error: operator.monitoringTemplate.spec.instrumentWorkloads.mode is %q, but workload instrumentation is disabled via operator.instrumentation.enabled=false. Please set operator.monitoringTemplate.spec.instrumentWorkloads.mode to \"none\" or remove it." .Values.operator.monitoringTemplate.spec.instrumentWorkloads.mode) -}}
     {{- end }}
+    {{- if and (not .Values.operator.telemetryCollectionEnabled) .Values.operator.monitoringTemplate.spec }}
+    {{- $templateSpec := .Values.operator.monitoringTemplate.spec }}
+    {{- if and $templateSpec.instrumentWorkloads $templateSpec.instrumentWorkloads.mode (ne $templateSpec.instrumentWorkloads.mode "none") }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.instrumentWorkloads.mode is %q, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.instrumentWorkloads.mode to \"none\" or remove it." $templateSpec.instrumentWorkloads.mode) -}}
+    {{- end }}
+    {{- range $setting := list "logCollection" "eventCollection" "kubernetesObjectCollection" "prometheusScraping" }}
+    {{- $settingValue := get $templateSpec $setting }}
+    {{- if and (kindIs "map" $settingValue) (eq (toString (get $settingValue "enabled")) "true") }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.%s.enabled is true, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please set operator.monitoringTemplate.spec.%s.enabled to false or remove it." $setting $setting) -}}
+    {{- end }}
+    {{- end }}
+    {{- range $setting := list "filter" "transform" }}
+    {{- if get $templateSpec $setting }}
+    {{- fail (printf "Error: operator.monitoringTemplate.spec.%s is set, but telemetry collection is disabled via operator.telemetryCollectionEnabled=false. Please remove operator.monitoringTemplate.spec.%s." $setting $setting) -}}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     monitoringTemplate:
       {{- toYaml .Values.operator.monitoringTemplate | nindent 6 }}
     {{- end }}
@@ -434,6 +452,13 @@ data:
     {{- if include "dash0-operator.createOperatorConfigurationResource" . }}
     {{- if not .Values.operator.syntheticsWorker.instances }}
     {{- fail "Error: operator.syntheticsWorker.enabled is set to true and the operator configuration resource is managed via Helm (operator.dash0Export.enabled is true or operator.exports is not empty), but operator.syntheticsWorker.instances is empty. Please configure at least one instance (locationId and authorization) in operator.syntheticsWorker.instances." -}}
+    {{- end }}
+    {{- if not .Values.operator.syntheticsWorker.browserChecks.enabled }}
+    {{- range .Values.operator.syntheticsWorker.instances }}
+    {{- if and .browserChecks .browserChecks.enabled }}
+    {{- fail (printf "Error: operator.syntheticsWorker.instances[].browserChecks.enabled is set to true for the instance with locationId %s, but operator.syntheticsWorker.browserChecks.enabled is false. Please set operator.syntheticsWorker.browserChecks.enabled=true, or remove browserChecks.enabled from the instance." (toString .locationId)) -}}
+    {{- end }}
+    {{- end }}
     {{- end }}
     syntheticsWorkerInstances:
       {{- toYaml .Values.operator.syntheticsWorker.instances | nindent 6 }}

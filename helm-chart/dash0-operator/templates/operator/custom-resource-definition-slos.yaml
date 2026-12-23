@@ -51,10 +51,14 @@ spec:
             properties:
               budgetingMethod:
                 description: |-
-                  BudgetingMethod is the error-budget accounting method. Only Occurrences (a ratio of good events to total
-                  events) is supported by Dash0.
+                  BudgetingMethod is the error-budget accounting method, Occurrences or Timeslices, and works with both kinds of
+                  indicator. With a ratioMetric indicator, Occurrences counts good events against all events, and Timeslices counts
+                  good 1m time slices against all time slices, where a time slice is good when its ratio reaches timeSliceTarget.
+                  With a thresholdMetric indicator, both methods judge every 1m time slice by comparing the query result with op
+                  and value of the objective.
                 enum:
                 - Occurrences
+                - Timeslices
                 type: string
               description:
                 description: Description is an optional human-readable description
@@ -63,8 +67,8 @@ spec:
                 type: string
               indicator:
                 description: |-
-                  Indicator is the inline service level indicator (SLI) for the SLO. Only an inline indicator with a ratioMetric
-                  is supported; indicatorRef and thresholdMetric are not supported.
+                  Indicator is the inline service level indicator (SLI) for the SLO. Only an inline indicator is supported;
+                  indicatorRef is not supported.
                 properties:
                   metadata:
                     description: Metadata holds optional metadata for the inline SLI.
@@ -84,7 +88,9 @@ spec:
                         maxLength: 1050
                         type: string
                       ratioMetric:
-                        description: RatioMetric is a ratio-based SLI metric.
+                        description: |-
+                          RatioMetric is a ratio-based SLI metric, for budgetingMethod Occurrences or Timeslices. With Timeslices, Dash0
+                          computes the ratio once per 1m time slice and compares it with timeSliceTarget of the objective.
                         properties:
                           bad:
                             description: SLOMetricSourceWrapper wraps a metric source
@@ -238,9 +244,45 @@ spec:
                           rule: '!has(self.rawType) || has(self.raw)'
                         - message: rawType is required when raw is set
                           rule: '!has(self.raw) || has(self.rawType)'
-                    required:
-                    - ratioMetric
+                      thresholdMetric:
+                        description: |-
+                          ThresholdMetric is a threshold-based SLI metric, for budgetingMethod Timeslices or Occurrences. With both, Dash0
+                          evaluates its query once per 1m time slice and compares the result with op and value of the objective.
+                        properties:
+                          metricSource:
+                            description: MetricSource is the metric source whose query
+                              returns the value of a time slice.
+                            properties:
+                              spec:
+                                description: Spec holds the data-source-specific query
+                                  parameters (for Prometheus, a PromQL query).
+                                properties:
+                                  query:
+                                    description: Query is the PromQL query used to
+                                      compute the metric.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - query
+                                type: object
+                              type:
+                                description: Type is the metric source type. Only
+                                  "Prometheus" is supported.
+                                enum:
+                                - Prometheus
+                                type: string
+                            required:
+                            - spec
+                            - type
+                            type: object
+                        required:
+                        - metricSource
+                        type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: exactly one of ratioMetric or thresholdMetric must
+                        be set
+                      rule: has(self.ratioMetric) != has(self.thresholdMetric)
                 required:
                 - spec
                 type: object
@@ -254,6 +296,16 @@ spec:
                   properties:
                     displayName:
                       description: DisplayName is a human-readable name for this objective.
+                      type: string
+                    op:
+                      description: |-
+                        Op is the comparison operator that the value of a time slice must satisfy against value for the slice to be
+                        good. Required with a thresholdMetric indicator, not allowed with a ratioMetric indicator.
+                      enum:
+                      - lt
+                      - lte
+                      - gt
+                      - gte
                       type: string
                     target:
                       description: |-
@@ -271,10 +323,36 @@ spec:
                       maximum: 100
                       minimum: 0
                       type: number
+                    timeSliceTarget:
+                      description: |-
+                        TimeSliceTarget is the fraction of a time slice that must be good for the slice to count as good, in the range
+                        (0.0, 1.0]. With budgetingMethod Timeslices, it is required for a ratioMetric indicator, where a time slice is
+                        good when its ratio is at least timeSliceTarget, and optional for a thresholdMetric indicator, where 1, the
+                        default, is the only supported value. Not allowed with Occurrences.
+                      exclusiveMinimum: true
+                      maximum: 1
+                      minimum: 0
+                      type: number
+                    timeSliceWindow:
+                      description: |-
+                        TimeSliceWindow is the size of a time slice. Optional with budgetingMethod Timeslices, where 1m, the default, is
+                        the only supported size. Not allowed with Occurrences.
+                      enum:
+                      - 1m
+                      type: string
+                    value:
+                      description: |-
+                        Value is the threshold that the value of a time slice is compared against, in the unit of the query result. It
+                        has to fit in a 32-bit float. Required with a thresholdMetric indicator, not allowed with a ratioMetric
+                        indicator.
+                      type: number
                   type: object
                   x-kubernetes-validations:
                   - message: exactly one of target or targetPercent must be set
                     rule: has(self.target) != has(self.targetPercent)
+                  - message: value must fit in a 32-bit float
+                    rule: '!has(self.value) || (self.value >= -3.4028234663852886e+38
+                      && self.value <= 3.4028234663852886e+38)'
                 maxItems: 1
                 minItems: 1
                 type: array
@@ -318,6 +396,24 @@ spec:
             - indicator
             - objectives
             type: object
+            x-kubernetes-validations:
+            - message: the objective of a thresholdMetric SLO must set op and value
+              rule: '!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o,
+                has(o.op) && has(o.value))'
+            - message: op and value can only be set with a thresholdMetric indicator
+              rule: '!has(self.indicator.spec.ratioMetric) || self.objectives.all(o,
+                !has(o.op) && !has(o.value))'
+            - message: timeSliceWindow and timeSliceTarget can only be set with budgetingMethod
+                Timeslices
+              rule: self.budgetingMethod == 'Timeslices' || self.objectives.all(o,
+                !has(o.timeSliceWindow) && !has(o.timeSliceTarget))
+            - message: the objective of a ratioMetric SLO with budgetingMethod Timeslices
+                must set timeSliceTarget
+              rule: self.budgetingMethod != 'Timeslices' || !has(self.indicator.spec.ratioMetric)
+                || self.objectives.all(o, has(o.timeSliceTarget))
+            - message: the timeSliceTarget of a thresholdMetric SLO must be 1
+              rule: '!has(self.indicator.spec.thresholdMetric) || self.objectives.all(o,
+                !has(o.timeSliceTarget) || o.timeSliceTarget == 1.0)'
           status:
             description: SLOStatus defines the observed state of an SLO, in the same
               shape as Dash0SyntheticCheckStatus.

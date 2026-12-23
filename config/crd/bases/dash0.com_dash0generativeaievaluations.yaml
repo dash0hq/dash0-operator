@@ -96,6 +96,35 @@ spec:
                         description: The configuration of the output kind. Not allowed
                           for boolean, required for categorical.
                         properties:
+                          levels:
+                            description: |-
+                              For numeric outputs: score levels that describe what each score means. The judge receives them as its scoring
+                              rubric. There are 2 to 9 levels in ascending order, and their values go from 0 to 1 in equal steps, for
+                              example 0, 0.5, 1 or 0, 0.333, 0.667, 1. A value may be up to 0.001 off its exact step. Leave them out when the
+                              system prompt holds the rubric; an empty list counts as no levels.
+                            items:
+                              description: Dash0GenerativeAiEvaluationJudgeOutputNumericLevel
+                                is one score level of a numeric output.
+                              properties:
+                                label:
+                                  description: What a result at this level looks like.
+                                  minLength: 1
+                                  type: string
+                                value:
+                                  description: The score this level stands for, between
+                                    0 and 1.
+                                  maximum: 1
+                                  minimum: 0
+                                  type: number
+                              required:
+                              - label
+                              - value
+                              type: object
+                            maxItems: 9
+                            type: array
+                            x-kubernetes-validations:
+                            - message: levels must be empty or have at least 2 items
+                              rule: size(self) == 0 || size(self) >= 2
                           options:
                             description: 'For categorical outputs: the labels the
                               judge can choose from.'
@@ -144,10 +173,10 @@ spec:
                       rule: self.kind != 'boolean' || !has(self.spec)
                     - message: spec.options must not be set when kind is 'numeric'
                       rule: self.kind != 'numeric' || !has(self.spec) || !has(self.spec.options)
-                    - message: spec.options must be set and spec.threshold must not
-                        be set when kind is 'categorical'
+                    - message: spec.options must be set, and spec.threshold and spec.levels
+                        must not be set when kind is 'categorical'
                       rule: self.kind != 'categorical' || (has(self.spec) && has(self.spec.options)
-                        && !has(self.spec.threshold))
+                        && !has(self.spec.threshold) && !has(self.spec.levels))
                   systemPrompt:
                     description: The system prompt of the judge.
                     minLength: 1

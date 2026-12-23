@@ -8,10 +8,10 @@ This file applies when the update changes one of these pins:
 | OpenTelemetry Java agent | `images/instrumentation/jvm/pom.xml` | Dependabot (maven) | `open-telemetry/opentelemetry-java-instrumentation` |
 | Dash0 Node.js distribution | `images/instrumentation/node.js/package.json` and `package-lock.json` | Dependabot (npm) | npm `@dash0/opentelemetry` (`@dash0hq/opentelemetry` before July 2025), `dash0hq/opentelemetry-js-distribution`; transitive `@opentelemetry/*` packages from `open-telemetry/opentelemetry-js` and `opentelemetry-js-contrib` |
 | Dash0 .NET distribution | `images/instrumentation/dotnet/dash0-dotnet-distribution-version` | `update-dotnet-distribution.yaml` | `dash0hq/opentelemetry-dotnet-distribution` |
-| Dash0 Python distribution | `images/instrumentation/python/dash0-python-distribution-version` | `update-python-distribution.yaml` | `dash0hq/opentelemetry-python-distribution` |
+| Dash0 Python distribution | `images/instrumentation/python/dash0-python-distribution-version` | `update-python-distribution.yaml` | PyPI `dash0-opentelemetry`, `dash0hq/opentelemetry-python-distribution` |
 | Dash0 Ruby distribution | `images/instrumentation/ruby/dash0-ruby-distribution-version` | `update-ruby-distribution.yaml` | `dash0hq/opentelemetry-ruby-distribution` |
 
-The `update.sh` scripts of the four version-file pins take the latest release, including pre-releases.
+The `update.sh` scripts of the four version-file pins take the latest release, including pre-releases, except the Python one, which takes the latest version PyPI reports for `dash0-opentelemetry`.
 
 ## Node.js packages
 
@@ -31,14 +31,16 @@ Extract the sections of the version range, and of the newer releases (step 3 of 
 
 ## Python and Ruby packages
 
-The PR of a Python or Ruby distribution update only changes the git ref in the version file.
-The Dockerfile builds from the source archive of that ref, and the distribution pins the OpenTelemetry packages there:
+The PR of a Python or Ruby distribution update only changes the version in the version file.
+The Dockerfile installs the Python distribution from PyPI with its `[pinned]` extra and builds the Ruby one from the source archive of that ref.
+The distribution pins the OpenTelemetry packages in its repository, at the release tag:
 
 * Python: the `pyproject.toml` files under `packages/`.
-  The one of `packages/dash0-opentelemetry` pins the whole dependency tree with exact versions.
+  The one of `packages/dash0-opentelemetry` pins the OpenTelemetry packages with exact versions, and the support libraries it shares with applications only in its `[pinned]` extra.
+  The release tag of version `X.Y.Z` is `vX.Y.Z`.
 * Ruby: `packaging/Gemfile.lock`
 
-Compare these files between the old and the new ref, and treat the changed and added packages like the Node.js ones: the SDK and the instrumentation base package are tier A, the individual instrumentations are tier B.
+Compare these files between the old and the new release tag, and treat the changed and added packages like the Node.js ones: the SDK and the instrumentation base package are tier A, the individual instrumentations are tier B.
 The release notes of the tier A packages are in `open-telemetry/opentelemetry-python` and `opentelemetry-python-contrib`, and in `open-telemetry/opentelemetry-ruby` and `opentelemetry-ruby-contrib`.
 
 ## Usage inventory
@@ -52,7 +54,8 @@ Every hand-over between these pieces is an interface:
   * the env vars the operator sets: `LD_PRELOAD`, `OTEL_INJECTOR_*`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_PROPAGATORS`, `OTEL_LOGS_EXPORTER`, `DASH0_OTEL_COLLECTOR_BASE_URL`, `DASH0_NODE_IP`, and the runtime-specific flags such as the SQL query parameter capture flags
   * the init container, volume and mount paths
   * the `subPath` for image volume delivery, which makes the `/dash0-instrumentation` layout of the instrumentation image an interface as well
-* `images/instrumentation/opentelemetry-injector/injector*.conf`: the config keys, the agent paths, and `auto_instrumentation_disabled`.
+* `images/instrumentation/opentelemetry-injector/injector.conf`: the config keys and the agent paths.
+  The runtimes that are disabled in the whole cluster are not part of this file, the operator merges them into the env var `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED` of each container.
 * `images/instrumentation/Dockerfile`:
   * release asset names and digest verification
   * the source layout that the build stages assume (the paths they copy or run)
@@ -70,7 +73,7 @@ Check every item of the usage inventory against the new version.
 Every path, entry point, asset name, env var and config key that the operator, the Dockerfile, the build scripts, the injector configuration or the tests reference has to exist in the new artifact and mean the same as before.
 
 * **Injector:**
-  * the env vars and config keys that the operator sets and that `injector*.conf` uses: still read, same meaning
+  * the env vars and config keys that the operator sets and that `injector.conf` uses: still read, same meaning
   * how it composes the runtime-specific variables
   * the directory suffixes it appends to the agent path prefixes (libc flavor, architecture)
   * how it builds `OTEL_RESOURCE_ATTRIBUTES` from the `OTEL_INJECTOR_*` variables
@@ -96,7 +99,7 @@ Every path, entry point, asset name, env var and config key that the operator, t
   * the env vars that the injector sets for it
   * the minimum .NET version
 * **Python distribution:**
-  * the source paths the Dockerfile builds from: the packages it installs, the `sitecustomize.py` and the `all-dependencies.txt` it copies
+  * the `[pinned]` extra the Dockerfile installs, and the `sitecustomize.py` and `all-dependencies.txt` it copies
   * dependency pins that can conflict with applications (for example `protobuf`, `opentelemetry-api`): the ranges in `dash0/opentelemetry/injector/all-dependencies.txt`, against which `sitecustomize.py` checks the application
   * the minimum Python version, and the self-deactivation behavior
 * **Ruby distribution:**

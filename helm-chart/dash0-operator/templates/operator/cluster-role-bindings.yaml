@@ -1,3 +1,4 @@
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson -}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -78,7 +79,7 @@ subjects:
 {{ end }}
 
 ---
-{{ if .Values.operator.agent0Connector.enabled }}
+{{ if $kubectlConnector.enabled }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
