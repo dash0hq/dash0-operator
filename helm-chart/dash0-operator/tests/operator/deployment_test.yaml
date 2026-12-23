@@ -3105,7 +3105,7 @@ tests:
             name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
             value: "true"
 
-  - it: should reject browser checks on GKE Autopilot
+  - it: should allow browser checks on GKE Autopilot
     set:
       operator:
         gke:
@@ -3113,8 +3113,15 @@ tests:
             enabled: true
         syntheticsWorker:
           enabled: true
+          serverAddress: synthetics.example.com:443
           browserChecks:
             enabled: true
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
     asserts:
-      - failedTemplate:
-          errorMessage: "Error: operator.syntheticsWorker.browserChecks.enabled cannot be combined with operator.gke.autopilot.enabled=true. Browser checks are not supported on GKE Autopilot yet."
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+            value: "true"
