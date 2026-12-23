@@ -44,7 +44,7 @@ func hiddenLogVerbosityNotAllowed(level string) string {
 
 func hiddenKubercNotAllowed(argument string) string {
 	return fmt.Sprintf(
-		"the kubectl arguments select a kuberc file, since kubectl reads \"--kuberc\" anywhere in an argument; "+
+		"the kubectl arguments must not contain \"--kuberc\", since kubectl also reads it from flag values; "+
 			"change the argument %q",
 		argument,
 	)
