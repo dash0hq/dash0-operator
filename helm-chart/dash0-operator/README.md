@@ -45,6 +45,17 @@ helm repo add dash0-operator https://dash0hq.github.io/dash0-operator
 helm repo update dash0-operator
 ```
 
+Create a file `dash0-operator-values.yaml` with the following content:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    token: REPLACE THIS WITH YOUR DASH0 AUTH TOKEN
+```
+
 Install the operator:
 
 ```console
@@ -52,10 +63,7 @@ helm install \
   --wait \
   --namespace dash0-system \
   --create-namespace \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.token=REPLACE THIS WITH YOUR DASH0 AUTH TOKEN \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -92,7 +100,7 @@ Detailed documentation is organized by topic:
 * **[Platform Specific](docs/platform-specific.md)** - Notes for AWS EKS, GKE Autopilot, OpenShift, SELinux-enforcing clusters, Azure AKS, Docker Desktop, Minikube, Apple Silicon, and compatibility with OPA and Kyverno
 * **[SignalControl Edge](docs/signal-control-edge.md)** - How to configure SignalControl, which offers in-cluster tail-sampling, RED metrics, signal-to-metrics, and spam filters to reduce egress costs, as well as transformation rules, log enrichment and cardholder data redaction.
 * **[Synthetics Worker](docs/synthetics-worker.md)** - How to run Dash0 synthetic checks against private locations from inside your own cluster.
-* **[Agent0 Kubernetes Integration](docs/agent0-integration.md)** - Letting Agent0, Dash0's observability and SRE assistant, run read-only `kubectl` commands in your cluster, and the security mechanisms around it
+* **[Kubectl Connector](docs/kubectl-connector.md)** - Letting Dash0, for example its observability and SRE assistant Agent0, run read-only `kubectl` commands in your cluster, and the security mechanisms around it
 
 ### Operations
 

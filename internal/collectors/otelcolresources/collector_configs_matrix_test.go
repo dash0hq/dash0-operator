@@ -47,6 +47,19 @@ type collectorConfigMatrixEntry struct {
 	targetAllocatorMtlsConfig                TargetAllocatorMtlsConfig
 }
 
+// matrixCustomResources are a namespaced and a cluster-scoped custom resource kind, one of them with updates.
+var matrixCustomResources = []CollectedCustomResource{
+	{Group: "cert-manager.io", Resource: "certificates", Namespaced: true},
+	{Group: "cert-manager.io", Resource: "clusterissuers", IncludeUpdates: true},
+}
+
+func toggleMatrixCustomResources(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.KubernetesObjectCollectionCustomResources = nil
+	if enabled {
+		e.config.KubernetesObjectCollectionCustomResources = matrixCustomResources
+	}
+}
+
 // renderedCollectorConfig represents a rendered collector configuration together with the name of its matrix entry and
 // the collector type it belongs to.
 type renderedCollectorConfig struct {
@@ -108,6 +121,8 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 			CollectNamespaceLabelsAndAnnotationsEnabled:      true,
 			CollectNodeLabelsAndAnnotationsEnabled:           true,
 			CollectClusterScopedObjects:                      true,
+			CollectConfigMapData:                             true,
+			KubernetesObjectCollectionCustomResources:        matrixCustomResources,
 			K8sAttributesDisableReplicasetInformer:           true,
 			K8sAttributesDisableJobInformer:                  true,
 			K8sAttributesWaitForMetadata:                     true,
@@ -264,6 +279,23 @@ func matrixTransforms() []NamespacedTransform {
 	}
 }
 
+// toggleBatchMinSizeOnly switches to item-sized batches without max_size, by setting only sendBatchSize.
+func toggleBatchMinSizeOnly(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendBatchSize = nil
+	e.config.SendBatchMaxSize = nil
+	if enabled {
+		e.config.SendBatchSize = ptr.To(uint32(512))
+	}
+}
+
+// toggleSmallSendingQueue sets a sending queue capacity below the default min_size of byte-sized batches.
+func toggleSmallSendingQueue(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendingQueueSizeMiB = nil
+	if enabled {
+		e.config.SendingQueueSizeMiB = ptr.To(uint32(1))
+	}
+}
+
 // matrixSettings lists the configuration options that the collector configuration templates branch on. Every setting is
 // flipped in isolation against both baselines.
 func matrixSettings() []matrixSetting {
@@ -417,6 +449,14 @@ func matrixSettings() []matrixSetting {
 			},
 		},
 		{
+			name:   "batch-min-size-only",
+			toggle: toggleBatchMinSizeOnly,
+		},
+		{
+			name:   "small-sending-queue",
+			toggle: toggleSmallSendingQueue,
+		},
+		{
 			name: "self-monitoring",
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				if enabled {
@@ -506,6 +546,16 @@ func matrixSettings() []matrixSetting {
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				e.config.CollectClusterScopedObjects = enabled
 			},
+		},
+		{
+			name: "collect-config-map-data",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.CollectConfigMapData = enabled
+			},
+		},
+		{
+			name:   "kubernetes-object-collection-custom-resources",
+			toggle: toggleMatrixCustomResources,
 		},
 		{
 			name: "prometheus-scraping",

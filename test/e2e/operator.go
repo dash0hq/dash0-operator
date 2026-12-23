@@ -400,10 +400,10 @@ func addHelmParametersForImages(arguments []string, images Images) []string {
 	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.digest", images.edgeProxy.digest)
 	arguments = setIfNotEmpty(arguments, "operator.edgeProxyImage.pullPolicy", images.edgeProxy.pullPolicy)
 
-	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.repository", images.agent0Connector.repository)
-	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.tag", images.agent0Connector.tag)
-	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.digest", images.agent0Connector.digest)
-	arguments = setIfNotEmpty(arguments, "operator.agent0ConnectorImage.pullPolicy", images.agent0Connector.pullPolicy)
+	arguments = setIfNotEmpty(arguments, "operator.kubectlConnectorImage.repository", images.agent0Connector.repository)
+	arguments = setIfNotEmpty(arguments, "operator.kubectlConnectorImage.tag", images.agent0Connector.tag)
+	arguments = setIfNotEmpty(arguments, "operator.kubectlConnectorImage.digest", images.agent0Connector.digest)
+	arguments = setIfNotEmpty(arguments, "operator.kubectlConnectorImage.pullPolicy", images.agent0Connector.pullPolicy)
 
 	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.repository", images.syntheticsWorker.repository)
 	arguments = setIfNotEmpty(arguments, "operator.syntheticsWorkerImage.tag", images.syntheticsWorker.tag)

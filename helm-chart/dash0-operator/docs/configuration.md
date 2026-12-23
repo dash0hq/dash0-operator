@@ -6,7 +6,7 @@ This guide covers all configuration options for the Dash0 operator, including ba
 
 ### Configuring the Dash0 Backend Connection
 
-**You can skip this step if you provided `--set operator.dash0Export.enabled=true` together with the endpoint and either a token or a secret reference when running `helm install`.**
+**You can skip this step if you set the Helm value `operator.dash0Export.enabled` to `true` together with the endpoint and either a token or a secret reference when installing the operator.**
 In that case, proceed to the next section, [Enable Dash0 Monitoring For a Namespace](#enable-dash0-monitoring-for-a-namespace).
 
 Otherwise, configure the backend connection now by creating a file `dash0-operator-configuration.yaml` with the following content:
@@ -98,17 +98,38 @@ Here is a list of configuration options for this resource:
   It is a validation error to set `telemetryCollection.enabled=false` and `kubernetesInfrastructureMetricsCollection.enabled=true` at the same time.
 
 * <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.enabled"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.enabled">**`spec.kubernetesObjectCollection.enabled`**</span></a>: The cluster-wide switch for collecting the manifests of Kubernetes objects.
-  If enabled, the operator will collect the manifests of pods, deployments, replica sets, stateful sets and daemon sets as log records in every namespace whose Dash0Monitoring resource has `kubernetesObjectCollection.enabled=true` (see [below](#monitoringresource.spec.kubernetesObjectCollection.enabled)), as well as the manifests of nodes and persistent volumes.
+  If enabled, the operator will collect the manifests of pods, deployments, replica sets, stateful sets, daemon sets, services, ingresses, network policies, persistent volume claims, service accounts and config maps as log records in every namespace whose Dash0Monitoring resource has `kubernetesObjectCollection.enabled=true` (see [below](#monitoringresource.spec.kubernetesObjectCollection.enabled)), as well as the manifests of nodes and persistent volumes.
   Values of environment variables and the annotations in which well-known deploy tools (kubectl, kapp, Rancher) store a serialized copy of the whole manifest are removed from the manifests before they leave the cluster.
+  Config maps are collected when they are created or deleted, not when they change, and without their `data` and `binaryData` unless [`collectConfigMapData`](#operatorconfigurationresource.spec.kubernetesObjectCollection.collectConfigMapData) is `true`.
+  Secrets are never collected.
+  Changes of a pod are sent at most once every 30 seconds; changes of all other kinds are sent as they happen, so a rollout sends one record per status change of the deployment and its replica sets.
+  A manifest that is larger than 1,000,000 bytes after these removals is reduced to its `apiVersion`, `kind` and `metadata`, and its log record gets the attribute `k8s.object.truncated=true`.
   Annotations of other tools that embed manifest copies are not recognized and leave the cluster unredacted.
   Manifests from the operator's own namespace are never collected.
   This setting is optional, it defaults to `false`.
   It is a validation error to set `telemetryCollection.enabled=false` and `kubernetesObjectCollection.enabled=true` at the same time.
   See [Kubernetes Object Collection](#kubernetes-object-collection) for the supported cluster size and for sizing the collector beyond it.
 
-* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects">**`spec.kubernetesObjectCollection.collectClusterScopedObjects`**</span></a>: An opt-out for collecting the manifests of cluster-scoped objects (nodes and persistent volumes).
+* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.collectClusterScopedObjects">**`spec.kubernetesObjectCollection.collectClusterScopedObjects`**</span></a>: An opt-out for collecting the manifests of cluster-scoped objects (nodes, persistent volumes and [cluster-scoped custom resources](#operatorconfigurationresource.spec.kubernetesObjectCollection.customResources)).
   It does not enable Kubernetes object collection on its own: cluster-scoped objects are only collected when `kubernetesObjectCollection.enabled` is `true` and at least one namespace has opted into Kubernetes object collection via its Dash0Monitoring resource.
   This setting is optional, it defaults to `true`.
+
+* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.collectConfigMapData"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.collectConfigMapData">**`spec.kubernetesObjectCollection.collectConfigMapData`**</span></a>: An opt-in for collecting the `data` and `binaryData` of config maps.
+  Config maps can contain credentials, which then leave the cluster unredacted; read the [limitations and recommendations](#kubernetes-object-collection) before enabling it.
+  The collected data is the state when a config map was created or when the collector last started; later changes are not collected.
+  It does not enable Kubernetes object collection on its own.
+  If the operator configuration resource is created by the Helm chart, the Helm value `operator.kubernetesObjectCollection.collectConfigMapData` sets this field.
+  This setting is optional, it defaults to `false`.
+
+* <a href="#operatorconfigurationresource.spec.kubernetesObjectCollection.customResources"><span id="operatorconfigurationresource.spec.kubernetesObjectCollection.customResources">**`spec.kubernetesObjectCollection.customResources`**</span></a>: Custom resource kinds whose manifests are collected in addition to the built-in kinds, under the same conditions: objects of namespaced kinds in every namespace that has opted into Kubernetes object collection, objects of cluster-scoped kinds cluster-wide.
+  Each entry has the API group (`group`, for example `cert-manager.io`) and the plural resource name (`resource`, for example `certificates`) of a kind.
+  Custom resources leave the cluster unredacted except for literal environment variable values and the manifest copies described [above](#operatorconfigurationresource.spec.kubernetesObjectCollection.enabled); read the [limitations and recommendations](#kubernetes-object-collection) before listing a kind.
+  Objects are collected when they are created or deleted, and once on every collector start; set `includeUpdates: true` on an entry to collect their updates as well.
+  Many controllers update the status of their objects on a timer, which turns every update into a log record.
+  The operator needs read access to every listed kind, which the Helm chart grants for the kinds in `operator.kubernetesObjectCollection.customResources`.
+  If the operator configuration resource is created by the Helm chart, that Helm value also fills this list.
+  Kinds that the operator cannot read, or whose custom resource definition is not installed, are skipped with a warning in the operator manager's log, as are the Dash0 operator's own resources, which hold credentials such as the Dash0 auth token.
+  This setting is optional, no custom resources are collected by default.
 
 * <a href="#operatorconfigurationresource.spec.collectPodLabelsAndAnnotations.enabled"><span id="operatorconfigurationresource.spec.collectPodLabelsAndAnnotations.enabled">**`spec.collectPodLabelsAndAnnotations.enabled`**</span></a>: If enabled, the operator will collect all Kubernetes pod labels and annotations and convert them to resource attributes for all spans, log records and metrics.
   The resulting resource attributes are prefixed with `k8s.pod.label.` or `k8s.pod.annotation.` respectively.
@@ -198,8 +219,9 @@ Here is a list of configuration options for this resource:
   If enabled, the operator will:
     * automatically add monitoring to all existing namespaces at startup, and
     * automatically add monitoring to new namespaces, as they are created.
-      Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Even when enabled, individual namespaces can opt out of automatic monitoring via [label selectors](#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector).
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector"><span id="operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector">**`operatorconfigurationresource.spec.autoMonitorNamespaces.labelSelector`**</span></a>: An optional configurable label selector for controlling which namespaces are automatically monitored.
   Namespaces which match this label selector will be monitored automatically (if `autoMonitorNamespaces.enabled` is set to `true`).
@@ -207,7 +229,8 @@ Here is a list of configuration options for this resource:
   By default, this label selector has the value `"dash0.com/enable!=false"` - that is, the following namespaces will be monitored:
     * namespaces which do not have the label dash0.com/enable at all, and
     * namespaces which have the label dash0.com/enable with a value other than "false".
-      Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
+
+  Namespaces which are subject to automatic namespace monitoring will be monitored according to the settings of the [monitoringTemplate](#operatorconfigurationresource.spec.monitoringTemplate).
 
 * <a href="#operatorconfigurationresource.spec.monitoringTemplate"><span id="operatorconfigurationresource.spec.monitoringTemplate">**`operatorconfigurationresource.spec.monitoringTemplate`**</span></a>: Specification of the desired settings for automatically monitoring namespaces.
   Settings that are not specified get their default values when the operator creates or updates Dash0 monitoring resources from the template, see [Automatic Namespace Monitoring](#automatic-namespace-monitoring).
@@ -364,7 +387,8 @@ The Dash0 monitoring resource supports additional configuration settings:
       Instead, it will only:
         * instrument new workloads in the target namespace when they are deployed, and
         * instrument changed workloads in the target namespace when changes are applied to them.
-          This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
+
+      This setting is useful if you want to avoid pod restarts as a side effect of deploying the Dash0 monitoring resource or restarting the Dash0 operator.
 
     * **`pods`**: If set to `pods`, the operator will not instrument workload resources (deployments, daemon sets, stateful sets, replica sets, jobs and cron jobs).
       Instead, it instruments each pod when it is created.
@@ -433,11 +457,13 @@ The Dash0 monitoring resource supports additional configuration settings:
 
 * <a href="#monitoringresource.spec.logCollection.enabled"><span id="monitoringresource.spec.logCollection.enabled">**`spec.logCollection.enabled`**</span></a>: A namespace-wide opt-out for collecting pod logs via the `filelog` receiver.
   If enabled, the operator will configure its OpenTelemetry collector to watch the log output of all pods in the namespace and send the resulting log records to Dash0.
+  This includes the log output that the pods wrote before log collection was enabled for the namespace, as far as it is still in a log file that has neither been rotated nor removed.
+  A backend may drop log records with a timestamp too far in the past (for Dash0, see its [ingestion limits](https://www.dash0.com/docs/dash0/cost-control/quotas-and-limits#log-records-and-log-events)).
   This setting is optional, it defaults to `true`; unless there is an operator configuration resource with `telemetryCollection.enabled=false`, then log collection is off by default.
   It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and `logCollection.enabled=true` in any monitoring resource at the same time.
 
 * <a href="#monitoringresource.spec.kubernetesObjectCollection.enabled"><span id="monitoringresource.spec.kubernetesObjectCollection.enabled">**`spec.kubernetesObjectCollection.enabled`**</span></a>: A namespace-wide opt-in for collecting the manifests of Kubernetes objects.
-  If enabled, the operator will collect the manifests of pods, deployments, replica sets, stateful sets and daemon sets in the target namespace and send them to Dash0 as log records.
+  If enabled, the operator will collect the manifests of pods, deployments, replica sets, stateful sets, daemon sets, services, ingresses, network policies, persistent volume claims, service accounts, config maps and the [custom resource kinds](#operatorconfigurationresource.spec.kubernetesObjectCollection.customResources) listed in the operator configuration resource in the target namespace and send them to Dash0 as log records.
   Manifests are only collected when the operator configuration resource also has `kubernetesObjectCollection.enabled=true` (see [above](#operatorconfigurationresource.spec.kubernetesObjectCollection.enabled)); that setting also describes which parts of the manifests are redacted before they leave the cluster.
   This setting is optional, it defaults to `false`.
   See [Kubernetes Object Collection](#kubernetes-object-collection) for the supported cluster size and for sizing the collector beyond it.
@@ -476,8 +502,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       The key `spec.filter.logs.log_records` (plural) is deprecated but still supported; if both keys are set, the conditions of both lists are applied.
     * **`spec.filter.profiles.profile`**: A list of OTTL conditions for filtering profiles.
       All profiles where at least one condition evaluates to true will be dropped.
-      This setting is optional, by default, no filters are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
+
+  This setting is optional, by default, no filters are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set filters in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the filter conditions will be aggregated into one single filter processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
@@ -512,8 +539,9 @@ The Dash0 monitoring resource supports additional configuration settings:
       Add the check as a separate condition only if the group has no other conditions.
       In a group with an explicit `context: log`, use the path without prefix: `attributes["k8s.event.name"] == nil`.
     * **`spec.transform.profile_statements`**: A list of OTTL statements (or a list of groups in the advanced config style) for transforming profile telemetry.
-      This setting is optional, by default, no transformations are applied.
-      It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
+
+  This setting is optional, by default, no transformations are applied.
+  It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and set transforms in any monitoring resource at the same time.
 
   Note that although `error_mode` can be specified per namespace, the transform statements will be aggregated into one single transform processor in the resulting OpenTelemetry collector configuration; if different error modes are specified in different namespaces, or in the operator configuration resource, the "most severe" error mode will be used (propagate > ignore > silent).
 
@@ -598,20 +626,43 @@ Collecting the manifests of Kubernetes objects is off by default and needs two o
 
 #### Limitations
 
-The cluster-metrics-collector holds the manifests of the watched objects in memory.
-The resulting limit on cluster size is the collector's rather than this feature's: with Kubernetes infrastructure metrics collection enabled, which is the default, its `k8s_cluster` receiver already watches every pod and replica set in the cluster.
-
-Pods and replica sets are collected without an initial snapshot, because a snapshot of those two kinds does not fit the default memory limit on larger clusters.
-A pod or replica set that existed before collection was enabled therefore only shows up once it changes.
-Deployments, stateful sets, daemon sets, nodes and persistent volumes are collected in full when the collector starts.
+* **Memory:** The cluster-metrics-collector holds the manifests of the watched objects in memory.
+  The resulting limit on cluster size is the collector's rather than this feature's: with Kubernetes infrastructure metrics collection enabled, which is the default, its `k8s_cluster` receiver already watches every pod and replica set in the cluster.
+* **Config maps at startup:** The collector reads every config map in the monitored namespaces whole when it starts, also when their data is not collected.
+  With the default memory limit, roughly 100 MB of config maps is the most it can handle; beyond that, the collector's memory limiter refuses records during startup, and the manifests of those objects are not collected until the collector restarts.
+* **Pods and replica sets:** They are collected without an initial snapshot, because a snapshot of those two kinds does not fit the default memory limit on larger clusters.
+  A pod or replica set that existed before collection was enabled therefore only shows up once it changes.
+  All other kinds are collected in full when the collector starts.
+* **Config map changes:** Config maps are collected when they are created or deleted.
+  Changes to their labels, annotations or data only show up after the collector restarts.
+  The same applies to custom resources without `includeUpdates: true`.
+* **Config map data:** With `collectConfigMapData` enabled, credentials in config maps leave the cluster unredacted.
+  The setting applies to every namespace that has opted into Kubernetes object collection.
+  A config map whose manifest is larger than 1,000,000 bytes is reduced to its metadata.
+  Changing the setting takes effect once the collector has reloaded its configuration, which can take a minute or two; config maps created or deleted until then are collected with the previous setting.
+  Disabling it does not remove data that was already sent.
+* **Secrets:** Secrets are never collected.
+* **Custom resource content:** Custom resources are not redacted beyond literal environment variable values and the known manifest-copy annotations.
+  Some kinds embed credentials, for example the Helm values in Argo CD applications (`spec.source.helm.values`) or Flux Helm releases (`spec.values`), and these leave the cluster as they are.
+* **Many namespaces:** Every collected kind, including every listed custom resource kind, opens one watch per monitored namespace.
+  The more kinds and namespaces, the longer it takes after a collector start until all objects are sent: in a test with 300 monitored namespaces, about 9 minutes.
+  At around 450 monitored namespaces, the collector is expected to run out of memory at its default limits.
+* **New custom resource definitions:** A listed custom resource kind whose definition is installed later is only collected once the operator updates the collector configuration again, for example when a Dash0 monitoring or operator configuration resource changes, or when the operator restarts.
+  The same applies to a listed kind that the operator could not read at that time, for example because the permissions for it were granted afterwards.
+* **Connection interruptions:** If the connection to the Kubernetes API server is interrupted for several minutes on a busy cluster, changes made in that time can be missing until the collector restarts.
 
 #### Recommendations
 
+* Leave `collectConfigMapData` disabled unless you know that no config map in the monitored namespaces contains credentials.
+  Keep credentials in secrets, which are never collected.
+* List only custom resource kinds whose objects hold no credentials.
 * Start below roughly 10,000 objects across the monitored namespaces, and scale up gradually while watching the memory usage of the cluster-metrics-collector pod.
   Replica sets usually dominate that count: Kubernetes keeps ten old replica sets per deployment by default (`revisionHistoryLimit`), so about 500 deployments at typical pod counts already reach 10,000 objects.
 * If the collector runs out of memory, raise the requests and limits of `operator.collectors.deploymentCollectorContainerResources`.
-  About 256 MiB per additional 10,000 objects is a reasonable starting point.
+  About 256 MiB per additional 10,000 objects is a reasonable starting point, and a limit of 1 GiB handled 120 MB of config maps in our tests.
   See [Tuning Resource Requests and Limits](advanced-configuration.md#tuning-resource-requests-and-limits).
+* Enable Kubernetes object collection only in the namespaces whose objects you need, and stay well below a few hundred monitored namespaces.
+* Set `includeUpdates: true` only for custom resource kinds whose objects do not change on a timer; many controllers update the status of their objects every few minutes, and every update becomes a log record.
 
 ### Namespace-specific Exports and API-sync Overrides
 
@@ -935,6 +986,12 @@ Because the Dash0 Ruby distribution is loaded before the application's own libra
 This only matters for applications that use protobuf themselves and depend on behavior that changed between the bundled version and their own.
 Set `DISALLOWED_LIB_PATH=google-protobuf` on the container to make the distribution defer to the application's copy instead; if that copy is outside the range the OTLP exporter supports, the distribution deactivates itself safely rather than break the application.
 
+### Disabling Auto-Instrumentation for a Runtime
+
+Auto-instrumentation is enabled for all [supported runtimes](../README.md#supported-runtimes) by default.
+To disable it for one or more runtimes in the whole cluster, set the matching Helm values to `false`: `operator.instrumentation.enableDotnetAutoInstrumentation`, `operator.instrumentation.enableJvmAutoInstrumentation`, `operator.instrumentation.enableNodeJsAutoInstrumentation`, `operator.instrumentation.enablePythonAutoInstrumentation` or `operator.instrumentation.enableRubyAutoInstrumentation`.
+See [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster) for details.
+
 ### Using a Kubernetes Secret for the Dash0 Authorization Token
 
 If you want to provide the Dash0 authorization token via a Kubernetes secret instead of providing the token as a string, create the secret in the namespace where the Dash0 operator is installed.
@@ -957,17 +1014,26 @@ If you installed (or plan to install) the operator into a different namespace, r
 
 The name of the secret as well as the key of the token value within the secret must be provided when referencing the secret during `helm install`, or in the YAML file for the Dash0 operator configuration resource (in the `secretRef` property).
 
-For creating the operator configuration resource with `helm install`, the command would look like this, assuming the secret has been created as shown above:
+For creating the operator configuration resource with `helm install`, the Helm values would look like this, assuming the secret has been created as shown above:
+
+```yaml
+operator:
+  dash0Export:
+    enabled: true
+    endpoint: REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT
+    apiEndpoint: REPLACE THIS WITH YOUR DASH0 API ENDPOINT
+    secretRef:
+      name: dash0-authorization-secret
+      key: token
+```
+
+With these values in a file `dash0-operator-values.yaml`, the operator can be installed as follows:
 
 ```console
 helm install \
   --wait \
   --namespace dash0-system \
-  --set operator.dash0Export.enabled=true \
-  --set operator.dash0Export.endpoint=REPLACE THIS WITH YOUR DASH0 INGRESS ENDPOINT \
-  --set operator.dash0Export.apiEndpoint=REPLACE THIS WITH YOUR DASH0 API ENDPOINT \
-  --set operator.dash0Export.secretRef.name=dash0-authorization-secret \
-  --set operator.dash0Export.secretRef.key=token \
+  --values dash0-operator-values.yaml \
   dash0-operator \
   dash0-operator/dash0-operator
 ```
@@ -1022,7 +1088,7 @@ spec:
         secretRef: {}
 ```
 
-> **Note:** There are no defaults when using `--set operator.dash0Export.secretRef.name` and `--set operator.dash0Export.secretRef.key` with `helm install`, so for that approach the values must always be provided explicitly.
+> **Note:** There are no defaults for the Helm values `operator.dash0Export.secretRef.name` and `operator.dash0Export.secretRef.key`, so when creating the operator configuration resource via Helm, both values must always be provided explicitly.
 
 Note that by default, Kubernetes secrets are stored unencrypted, and anyone with API access to the Kubernetes cluster will be able to read the value.
 Additional steps are required to make sure secret values are encrypted, if that is desired.

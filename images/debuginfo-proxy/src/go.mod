@@ -9,7 +9,7 @@ require (
 	go.opentelemetry.io/collector/confmap v1.73.0
 	go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.0
 	go.opentelemetry.io/collector/confmap/provider/fileprovider v1.73.0
-	google.golang.org/grpc v1.85.1
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
 

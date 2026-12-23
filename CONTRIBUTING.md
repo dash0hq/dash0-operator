@@ -214,7 +214,7 @@ Moving beyond the quickstart instructions, here are more details on the test scr
   operator creates for the target allocator grant access to secrets. Secrets are only granted via the
   `dash0-operator-target-allocator-secrets` role binding in the target namespace.
 * `test-resources/bin/test-scenario-16-kyverno.sh`: Installs Kyverno with restrictive policies in Enforce mode and
-  deploys the operator with the target-allocator, the agent0-connector and SignalControl enabled. The script fails
+  deploys the operator with the target-allocator, the kubectl connector and SignalControl enabled. The script fails
   unless Kyverno admits all of the operator's workloads (see [Testing with Kyverno](#testing-with-kyverno)).
 * `test-resources/bin/test-cleanup.sh`: This script removes all resources created by the other scripts. **You should
   always run this script after running any of the scenario scripts, when you are done with your tests, otherwise the
@@ -228,17 +228,17 @@ Moving beyond the quickstart instructions, here are more details on the test scr
 * Additional parameterization can be achieved via environment variables. Here is a full list of all available variables.
     * `ADDITIONAL_NAMESPACES`: Create two more test namespaces (in addition to the usual one test namespace) and deploy
       workloads there as well.
-    * `AGENT0_CONNECTOR_ENABLED`: Set this to "true" to enable the agent0-connector. The agent0-connector connects to
+    * `AGENT0_CONNECTOR_ENABLED`: Set this to "true" to enable the kubectl connector. The kubectl connector connects to
       `AGENT0_CONNECTOR_SERVER_ADDRESS` and authenticates with the token from the secret `dash0-authorization-secret`.
       This defaults to "false", except in test scenario 12, and it is always enabled in scenario 13.
-    * `AGENT0_CONNECTOR_ENABLE_PPROF`: Set to "true" to enable pprof for the agent0-connector pod (only relevant with
+    * `AGENT0_CONNECTOR_ENABLE_PPROF`: Set to "true" to enable pprof for the kubectl connector pod (only relevant with
       `AGENT0_CONNECTOR_ENABLED=true`).
       See [Create Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for
       instructions on creating heap profiles.
-    * `AGENT0_CONNECTOR_INSECURE`: Set this to "true" to have the agent0-connector use a plaintext connection instead of
+    * `AGENT0_CONNECTOR_INSECURE`: Set this to "true" to have the kubectl connector use a plaintext connection instead of
       TLS, for example for an outbound connector running locally.
       This defaults to "false".
-    * `AGENT0_CONNECTOR_SERVER_ADDRESS`: The server address of the agent0-connector, used with
+    * `AGENT0_CONNECTOR_SERVER_ADDRESS`: The server address of the kubectl connector, used with
       `AGENT0_CONNECTOR_ENABLED=true`. It defaults to an unreachable address.
       Use the Outbound Connector endpoint of your Dash0 organization, see https://app.dash0.com/goto/settings/endpoints?endpoint_type=outbound_connector.
     * `ALLOWED_KUBECTXS`: A comma separated lists of Kubernetes contexts that the script are allowed to use. The scripts
@@ -317,6 +317,13 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       `FEATURE_SIGNAL_CONTROL_ENABLED=true`, since the sampling rule CRD is only installed when SignalControl is
       enabled.
       This defaults to being empty, which means no resource will be deployed.
+    * `ENABLE_DOTNET_AUTO_INSTRUMENTATION`: Set this to "false" to disable .NET auto-instrumentation. This corresponds
+      to the Helm setting `operator.instrumentation.enableDotnetAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_JVM_AUTO_INSTRUMENTATION`: Set this to "false" to disable JVM auto-instrumentation. This corresponds to
+      the Helm setting `operator.instrumentation.enableJvmAutoInstrumentation=false`. This defaults to "true".
+    * `ENABLE_NODEJS_AUTO_INSTRUMENTATION`: Set this to "false" to disable Node.js auto-instrumentation. This
+      corresponds to the Helm setting `operator.instrumentation.enableNodeJsAutoInstrumentation=false`. This defaults
+      to "true".
     * `ENABLE_PYTHON_AUTO_INSTRUMENTATION`: Set this to "false" to disable Python auto-instrumentation. This
       corresponds to the Helm setting `operator.instrumentation.enablePythonAutoInstrumentation=false`. This defaults
       to "true".
@@ -376,10 +383,12 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       See [Creating Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for instructions on creating heap profiles.
     * `OTEL_COLLECTOR_DEBUG_VERBOSITY_DETAILED`: Add a debug exporter to the OTel collectors with `verbosity: detailed`.
     * `OTEL_COLLECTOR_SEND_BATCH_SIZE`: Set the `sending_queue::batch::min_size` parameter of the exporters of the
-      collectors managed by the operator. There is usually no need to configure this. The default value is 8192.
+      collectors managed by the operator, in items. There is usually no need to configure this. By default, batches are
+      sized in bytes (2 MiB to 32 MiB); setting this or `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE` switches to batches sized in
+      items.
     * `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE`: Set the `sending_queue::batch::max_size` parameter of the exporters of the
-      collectors managed by the operator. There is usually no need to configure this. The value must be greater than or
-      equal to 8192, which is the default value for `min_size`.
+      collectors managed by the operator, in items. There is usually no need to configure this. The value must be greater
+      than or equal to `OTEL_COLLECTOR_SEND_BATCH_SIZE`, which defaults to 8192 if only the maximum is set.
     * `OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB`: Set the capacity (in MiB of protobuf-encoded telemetry) of the
       `sending_queue` of the exporters of the collectors managed by the operator. By default, the operator derives it
       from the memory limit of the respective collector container.
@@ -845,7 +854,7 @@ The script also creates the `PolicyException` for the collector DaemonSet that i
 unless `DEPLOY_KYVERNO_POLICY_EXCEPTION=false` is set.
 The exception lives in the Kyverno namespace, since the test scenario scripts delete the operator namespace.
 [test-resources/bin/test-scenario-16-kyverno.sh](test-resources/bin/test-scenario-16-kyverno.sh) runs
-`deploy-kyverno.sh`, then deploys the operator with the target-allocator, the agent0-connector and SignalControl
+`deploy-kyverno.sh`, then deploys the operator with the target-allocator, the kubectl connector and SignalControl
 enabled, and fails unless all of the operator's workloads are admitted and become ready.
 Kyverno rejects workloads like Deployments and DaemonSets when they are created or updated, which shows up as an error
 in the Helm output or in the operator manager's log, and it rejects pods, which shows up as events with the reason

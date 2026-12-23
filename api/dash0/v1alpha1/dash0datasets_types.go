@@ -198,9 +198,9 @@ type Dash0DatasetProcessing struct {
 	SpanEventsToLogs *bool `json:"spanEventsToLogs,omitempty"`
 }
 
-// Dash0DatasetDarkplane defines Darkplane-specific opt-ins for a dataset.
+// Dash0DatasetDarkplane defines AI SDLC opt-ins for a dataset.
 type Dash0DatasetDarkplane struct {
-	// Darkplane processing of OpenTelemetry telemetry natively emitted by coding agents.
+	// AI SDLC Insights processing of OpenTelemetry telemetry natively emitted by coding agents.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Enum=disabled;enabled
 	RespectNativeCodingAgentTelemetry *string `json:"respectNativeCodingAgentTelemetry,omitempty"`

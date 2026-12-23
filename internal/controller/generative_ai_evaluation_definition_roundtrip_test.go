@@ -32,7 +32,14 @@ var _ = Describe("Converting a Dash0GenerativeAiEvaluation to the API client's G
 	It("loses no field of the generative AI evaluation spec", func() {
 		roundTripped := roundTrip(dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutput{
 			Kind: "numeric",
-			Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{Threshold: ptr.To(0.75)},
+			Spec: &dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputSpec{
+				Threshold: ptr.To(0.75),
+				Levels: []dash0dashv1alpha1.Dash0GenerativeAiEvaluationJudgeOutputNumericLevel{
+					{Value: 0, Label: "off-topic"},
+					{Value: 0.5, Label: "partly answers the question"},
+					{Value: 1, Label: "answers the question"},
+				},
+			},
 		})
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0GenerativeAiEvaluation"))
@@ -70,7 +77,14 @@ var _ = Describe("Converting a Dash0GenerativeAiEvaluation to the API client's G
 				"allowPartialPrompt": true,
 				"output": map[string]any{
 					"kind": "numeric",
-					"spec": map[string]any{"threshold": 0.75},
+					"spec": map[string]any{
+						"threshold": 0.75,
+						"levels": []any{
+							map[string]any{"value": 0.0, "label": "off-topic"},
+							map[string]any{"value": 0.5, "label": "partly answers the question"},
+							map[string]any{"value": 1.0, "label": "answers the question"},
+						},
+					},
 				},
 			},
 		}))

@@ -5,12 +5,15 @@ package v1alpha1
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -160,10 +163,22 @@ type Dash0OperatorConfigurationSpec struct {
 	// +kubebuilder:validation:Optional
 	Profiling *Profiling `json:"profiling,omitempty"`
 
-	// Settings for the agent0-connector.
+	// Settings for the kubectl connector.
 	//
 	// +kubebuilder:validation:Optional
-	Agent0Connector Agent0Connector `json:"agent0Connector,omitempty"`
+	KubectlConnector KubectlConnector `json:"kubectlConnector,omitempty"`
+
+	// The schema of agent0Connector deliberately does not repeat the fields of kubectlConnector: the CRD is at the size
+	// limit a client-side kubectl apply can handle, and the validating webhook rejects values of the wrong type.
+	// spec.kubectlConnector takes precedence when both are set.
+
+	// Deprecated: use spec.kubectlConnector.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Agent0Connector KubectlConnector `json:"agent0Connector,omitempty"`
 
 	// Settings for the synthetics-worker.
 	//
@@ -211,35 +226,70 @@ type PrometheusCrdSupport struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// Agent0Connector contains settings for the agent0-connector.
-type Agent0Connector struct {
-	// An opt-out switch for the agent0-connector deployment. This setting is optional. Setting it to `false` prevents the
-	// operator from deploying the agent0-connector, even when the agent0-connector is enabled via the Helm chart. It is a
-	// validation error to set it to `true` when the agent0-connector is disabled via the Helm chart.
-	//
-	// Using this setting to disable agent0-connector when it is enabled via Helm and the Helm chart manages the
-	// Dash0OperatorConfiguration resource (operator.dash0Export.enabled=true) is not supported.
+// KubectlConnector contains settings for the kubectl connector, the component that runs read-only kubectl commands in
+// the cluster on demand, for Agent0 and for reading the YAML of Kubernetes resources in the Dash0 UI.
+type KubectlConnector struct {
+	// An opt-out switch for the kubectl connector deployment. Optional. `false` prevents the operator from deploying
+	// it even when it is enabled via the Helm chart. `true` is a validation error when it is disabled via the Helm
+	// chart. Not supported when the Helm chart manages this resource (operator.dash0Export.enabled=true).
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// IsEnabled reports whether the operator deploys the agent0-connector. The parameter enabledViaHelm is the value of the
-// Helm value operator.agent0Connector.enabled, which the operator holds for the lifetime of the process. The
-// agent0-connector requires that Helm value; this resource can only opt out of it, which is why an unset Enabled flag
-// follows the Helm value.
-func (a Agent0Connector) IsEnabled(enabledViaHelm bool) bool {
+// IsEnabled reports whether the operator deploys the kubectl connector. The parameter enabledViaHelm is the value of
+// the Helm value operator.kubectlConnector.enabled (or its deprecated predecessor operator.agent0Connector.enabled),
+// which the operator holds for the lifetime of the process. The kubectl connector requires that Helm value; this
+// resource can only opt out of it, which is why an unset Enabled flag follows the Helm value.
+func (a KubectlConnector) IsEnabled(enabledViaHelm bool) bool {
 	return enabledViaHelm && pointers.ReadBoolPointerWithDefault(a.Enabled, true)
+}
+
+// EffectiveKubectlConnector returns the kubectl connector settings that take effect: spec.kubectlConnector if its
+// enabled flag is set, otherwise the deprecated spec.agent0Connector, which the operator reads as a fallback so that an
+// opt-out in an existing resource survives the rename.
+func (s *Dash0OperatorConfigurationSpec) EffectiveKubectlConnector() KubectlConnector {
+	if s.KubectlConnector.Enabled == nil && s.Agent0Connector.Enabled != nil {
+		return s.Agent0Connector
+	}
+	return s.KubectlConnector
+}
+
+// KubectlConnectorRenameDocsUrl is the documentation of the rename of the agent0Connector fields to kubectlConnector.
+const KubectlConnectorRenameDocsUrl = "https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/" +
+	"docs/kubectl-connector.md#renamed-helm-values-and-operator-configuration-fields"
+
+// DeprecatedKubectlConnectorFields returns the paths of the deprecated agent0Connector fields that this resource
+// sets: spec.agent0Connector if it sets an enabled flag, and spec.components.agent0Connector if it is present.
+func (s *Dash0OperatorConfigurationSpec) DeprecatedKubectlConnectorFields() []string {
+	var fields []string
+	if s.Agent0Connector.Enabled != nil {
+		fields = append(fields, "spec.agent0Connector")
+	}
+	if s.Components != nil && s.Components.Agent0Connector != nil {
+		fields = append(fields, "spec.components.agent0Connector")
+	}
+	return fields
+}
+
+// DeprecatedKubectlConnectorFieldMessage explains that the given deprecated field (one of the paths returned by
+// DeprecatedKubectlConnectorFields) has been renamed, and names the field to use instead.
+func DeprecatedKubectlConnectorFieldMessage(deprecatedField string) string {
+	replacement := strings.Replace(deprecatedField, "agent0Connector", "kubectlConnector", 1)
+	return fmt.Sprintf(
+		"The field %s of the Dash0 operator configuration resource is deprecated, it has been renamed to %s. The old "+
+			"name still works for now, and when a setting is provided under both names, the value from %s takes "+
+			"precedence. Please move your settings to %s and remove %s. See %s.",
+		deprecatedField, replacement, replacement, replacement, deprecatedField, KubectlConnectorRenameDocsUrl,
+	)
 }
 
 // SyntheticsWorker contains settings for the synthetics-worker feature, the private-location runner that dials
 // outbound to Dash0 and executes synthetic checks. A cluster can shard checks across multiple Dash0 private
 // locations by configuring multiple Instances, each running as its own Kubernetes Deployment.
 type SyntheticsWorker struct {
-	// An opt-out switch for the synthetics-worker feature. This setting is optional. Setting it to `false` prevents
-	// the operator from deploying any synthetics-worker instance, even when the synthetics-worker is enabled via the
-	// Helm chart. It is a validation error to set it to `true` when the synthetics-worker is disabled via the Helm
-	// chart.
+	// An opt-out switch: `false` prevents the operator from deploying any synthetics-worker instance, even when the
+	// synthetics-worker is enabled via the Helm chart. `true` is rejected when it is disabled via the Helm chart.
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
@@ -255,8 +305,8 @@ type SyntheticsWorker struct {
 
 // SyntheticsWorkerInstance describes a single synthetics-worker Deployment, pinned to one Dash0 private location.
 type SyntheticsWorkerInstance struct {
-	// The identifier of the private location that this instance executes checks for. It must be unique within
-	// spec.syntheticsWorker.instances, and is used to derive the names of this instance's Kubernetes resources.
+	// The private location this instance executes checks for. Unique within spec.syntheticsWorker.instances, and part of
+	// the names of this instance's Kubernetes resources.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
@@ -275,22 +325,61 @@ type SyntheticsWorkerInstance struct {
 	// +kubebuilder:validation:Minimum=0
 	Replicas *int32 `json:"replicas,omitempty"`
 
-	// Resources describes the compute resource requirements for this instance's container. This setting is optional.
+	// The compute resource requirements of this instance's container.
 	//
 	// +kubebuilder:validation:Optional
 	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 
-	// NodeAffinity constrains which nodes this instance's pods can be scheduled on, e.g. to pin a private location's
-	// worker to nodes in a particular region or zone. This setting is optional.
+	// Constrains which nodes this instance's pods can be scheduled on, e.g. nodes in one region.
 	//
 	// +kubebuilder:validation:Optional
 	NodeAffinity *corev1.NodeAffinity `json:"nodeAffinity,omitempty"`
 
-	// Tolerations allow this instance's pods to be scheduled on nodes with matching taints. This setting is optional.
+	// Allow this instance's pods to be scheduled on nodes with matching taints.
 	//
 	// +kubebuilder:validation:Optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+
+	// Requires the Helm value operator.syntheticsWorker.browserChecks.enabled.
+	//
+	// +kubebuilder:validation:Optional
+	BrowserChecks *SyntheticsWorkerBrowserChecks `json:"browserChecks,omitempty"`
 }
+
+// SyntheticsWorkerBrowserChecks configures the browser checks of one synthetics-worker instance. An instance with
+// browser checks gets the capabilities SETUID, SETGID and KILL, so that the worker can run the browser and every
+// concurrent check as a Linux user of its own, and memory-backed volumes for /tmp and /dev/shm.
+type SyntheticsWorkerBrowserChecks struct {
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=false
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Concurrent browser checks per pod. Defaults to 2.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=2
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=63
+	Slots *int32 `json:"slots,omitempty"`
+}
+
+// RunsBrowserChecks reports whether the instance runs browser checks.
+func (i SyntheticsWorkerInstance) RunsBrowserChecks() bool {
+	return i.BrowserChecks != nil && pointers.ReadBoolPointerWithDefault(i.BrowserChecks.Enabled, false)
+}
+
+// BrowserSlots returns how many browser checks one pod of the instance runs at the same time. The value is only
+// meaningful when RunsBrowserChecks is true.
+func (i SyntheticsWorkerInstance) BrowserSlots() int32 {
+	if i.BrowserChecks == nil {
+		return defaultBrowserSlots
+	}
+	return ptr.Deref(i.BrowserChecks.Slots, defaultBrowserSlots)
+}
+
+// defaultBrowserSlots matches the kubebuilder default of SyntheticsWorkerBrowserChecks.Slots, and the default of the
+// synthetics-worker itself.
+const defaultBrowserSlots int32 = 2
 
 // IsEnabled reports whether the operator deploys the synthetics-worker. The parameter enabledViaHelm is the value of
 // the Helm value operator.syntheticsWorker.enabled, which the operator holds for the lifetime of the process. The
@@ -369,20 +458,55 @@ type CollectNodeLabelsAndAnnotations struct {
 
 type KubernetesObjectCollection struct {
 	// Cluster-wide opt-in for collecting Kubernetes object manifests. Defaults to `false`. If enabled, the operator
-	// collects the manifests of pods and workloads in every namespace whose Dash0Monitoring resource has
-	// `kubernetesObjectCollection.enabled=true`, as well as those of nodes and persistent volumes. If disabled, no
-	// manifests are collected. It is a validation error to set it to `true` together with
-	// `telemetryCollection.enabled=false`.
+	// collects them in every namespace whose Dash0Monitoring resource has `kubernetesObjectCollection.enabled=true`,
+	// as well as the manifests of nodes and persistent volumes. It is a validation error to set it to `true` together
+	// with `telemetryCollection.enabled=false`.
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Opt-out for collecting the manifests of nodes and persistent volumes. Defaults to `true`. They are only collected
-	// if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring resource has opted into
-	// Kubernetes object collection.
+	// Opt-out for collecting the manifests of nodes, persistent volumes and cluster-scoped custom resources. Defaults to
+	// `true`. They are only collected if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring
+	// resource has opted into Kubernetes object collection.
 	//
 	// +kubebuilder:validation:Optional
 	CollectClusterScopedObjects *bool `json:"collectClusterScopedObjects,omitempty"`
+
+	// Opt-in for collecting config map data, see the docs before enabling it. Defaults to `false`.
+	//
+	// +kubebuilder:validation:Optional
+	CollectConfigMapData *bool `json:"collectConfigMapData,omitempty"`
+
+	// Custom resource kinds to collect in addition to the built-in kinds.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=100
+	// +listType=map
+	// +listMapKey=group
+	// +listMapKey=resource
+	CustomResources []KubernetesObjectCollectionCustomResource `json:"customResources,omitempty"`
+}
+
+// KubernetesObjectCollectionCustomResource is a custom resource kind to collect.
+type KubernetesObjectCollectionCustomResource struct {
+	// The API group, for example `cert-manager.io`.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Group string `json:"group"`
+
+	// The plural resource name, for example `certificates`.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Resource string `json:"resource"`
+
+	// Opt-in for collecting updates of objects. Defaults to `false`.
+	//
+	// +kubebuilder:validation:Optional
+	IncludeUpdates *bool `json:"includeUpdates,omitempty"`
 }
 
 type TelemetryCollection struct {
@@ -580,12 +704,23 @@ type Dash0OperatorConfigurationStatus struct {
 	// +kubebuilder:validation:Optional
 	PreviousMonitoringTemplate *MonitoringTemplate `json:"previousMonitoringTemplate,omitempty"`
 
-	// Whether the operator has deployed the agent0-connector, and why not if it hasn't. A disabled agent0-connector
-	// has deployed=false and reason=Disabled. Absent until the operator reconciles the agent0-connector for the first
-	// time, which it only does when it is enabled via the Helm value operator.agent0Connector.enabled.
+	// Whether the operator has deployed the kubectl connector, and why not if it hasn't (a disabled one reports
+	// deployed=false and reason=Disabled). Absent until the first reconciliation, which only happens when it is enabled
+	// via the Helm value operator.kubectlConnector.enabled.
 	//
 	// +kubebuilder:validation:Optional
-	Agent0Connector *Agent0ConnectorStatus `json:"agent0Connector,omitempty"`
+	KubectlConnector *KubectlConnectorStatus `json:"kubectlConnector,omitempty"`
+
+	// The schema of agent0Connector deliberately does not repeat the fields of kubectlConnector, see
+	// Dash0OperatorConfigurationSpec#Agent0Connector. The operator writes both fields with the same content.
+
+	// Deprecated: use status.kubectlConnector.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Agent0Connector *KubectlConnectorStatus `json:"agent0Connector,omitempty"`
 
 	// Whether the operator has deployed the synthetics-worker, and why not if it hasn't. A disabled synthetics-worker
 	// has deployed=false and reason=Disabled. Absent until the operator reconciles the synthetics-worker for the first
@@ -855,16 +990,15 @@ func (d *Dash0OperatorConfiguration) cloneAndRedact() Dash0OperatorConfiguration
 	return redactedResource
 }
 
-// Agent0ConnectorStatus reports whether the operator has deployed the agent0-connector, that is, whether it has
-// successfully created or updated the agent0-connector's service account, cluster role, cluster role binding and
-// deployment. It does not report whether the agent0-connector's pod is up: a successful deployment can still fail to
+// KubectlConnectorStatus reports whether the operator has deployed the kubectl connector, that is, whether it has
+// successfully created or updated the kubectl connector's service account, cluster role, cluster role binding and
+// deployment. It does not report whether the kubectl connector's pod is up: a successful deployment can still fail to
 // start, which the deployment resource itself reports.
 //
-// This is deliberately not a status condition: the agent0-connector is an optional feature, and an issue with it
+// This is deliberately not a status condition: the kubectl connector is an optional feature, and an issue with it
 // neither makes the operator configuration resource unavailable nor degraded.
-type Agent0ConnectorStatus struct {
-	// Deployed reports whether the operator has successfully created or updated the agent0-connector resources the
-	// last time it tried.
+type KubectlConnectorStatus struct {
+	// Deployed reports whether the operator created or updated the kubectl connector resources the last time it tried.
 	Deployed bool `json:"deployed"`
 
 	// Reason is a programmatic identifier for the last negative outcome, e.g. "InvalidClusterRoleRules".
@@ -883,16 +1017,22 @@ type Agent0ConnectorStatus struct {
 	LastTransitionTime metav1.Time `json:"lastTransitionTime,omitempty"`
 }
 
-// SetAgent0ConnectorStatus records the outcome of the last attempt to create or update the agent0-connector resources.
-// It reports whether the recorded state changed, so that the caller only queues a Kubernetes event on a transition
-// instead of on every reconciliation.
+// SetKubectlConnectorStatus records the outcome of the last attempt to create or update the kubectl connector
+// resources, in status.kubectlConnector and, for tooling that has not been updated yet, in the deprecated
+// status.agent0Connector. It reports whether the recorded state changed, so that the caller only queues a Kubernetes
+// event on a transition instead of on every reconciliation. A status that an older operator version has written to
+// status.agent0Connector counts as the previous state when status.kubectlConnector is absent, so that upgrading the
+// operator does not look like a transition.
 //
 // A change is the value of Deployed flipping, the status appearing for the first time, or the reason changing while
-// the agent0-connector is not deployed - an operator who fixes one misconfiguration and runs into the next one has to
+// the kubectl connector is not deployed - an operator who fixes one misconfiguration and runs into the next one has to
 // learn about the second one as well. LastTransitionTime only advances when Deployed flips, mirroring the semantics of
 // a status condition.
-func (d *Dash0OperatorConfiguration) SetAgent0ConnectorStatus(deployed bool, reason string, message string) bool {
-	previous := d.Status.Agent0Connector
+func (d *Dash0OperatorConfiguration) SetKubectlConnectorStatus(deployed bool, reason string, message string) bool {
+	previous := d.Status.KubectlConnector
+	if previous == nil {
+		previous = d.Status.Agent0Connector
+	}
 	changed := previous == nil ||
 		previous.Deployed != deployed ||
 		(!deployed && previous.Reason != reason)
@@ -901,13 +1041,20 @@ func (d *Dash0OperatorConfiguration) SetAgent0ConnectorStatus(deployed bool, rea
 	if previous != nil && previous.Deployed == deployed {
 		lastTransitionTime = previous.LastTransitionTime
 	}
-	d.Status.Agent0Connector = &Agent0ConnectorStatus{
+	d.Status.KubectlConnector = &KubectlConnectorStatus{
 		Deployed:           deployed,
 		Reason:             reason,
 		Message:            message,
 		LastTransitionTime: lastTransitionTime,
 	}
+	d.Status.Agent0Connector = d.Status.KubectlConnector.DeepCopy()
 	return changed
+}
+
+// KubectlConnectorStatusNeedsMirroring reports whether status.kubectlConnector and the deprecated
+// status.agent0Connector are not both set, which is the case for a status that an older operator version has written.
+func (s *Dash0OperatorConfigurationStatus) KubectlConnectorStatusNeedsMirroring() bool {
+	return s.KubectlConnector == nil || s.Agent0Connector == nil
 }
 
 // SyntheticsWorkerStatus reports the aggregate and per-instance state of the synthetics-worker feature: whether the

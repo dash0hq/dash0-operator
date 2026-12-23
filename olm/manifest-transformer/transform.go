@@ -509,7 +509,7 @@ func parseArg(flags *flag.FlagSet, arg string) (string, string, error) {
 // its RBAC rules. It is switched on via the Subscription.
 func disableAgent0Connector(container *corev1.Container, log io.Writer) error {
 	if err := setEnvVar(container, agent0ConnectorEnabledEnvVarName, "false"); err != nil {
-		return fmt.Errorf("%w, render the chart with operator.agent0Connector.enabled=true", err)
+		return fmt.Errorf("%w, render the chart with operator.kubectlConnector.enabled=true", err)
 	}
 	container.Env = slices.DeleteFunc(container.Env, func(envVar corev1.EnvVar) bool {
 		return slices.Contains(agent0ConnectorSettingEnvVarNames, envVar.Name)

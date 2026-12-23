@@ -36,15 +36,15 @@ func flagNotAllowedWithLongNameAndShorthand(flag string, shorthand string) strin
 
 func hiddenLogVerbosityNotAllowed(level string) string {
 	return fmt.Sprintf(
-		"the kubectl arguments set the log verbosity to %q, since kubectl reads \"-v=\" anywhere in an argument; "+
-			"change the argument that contains \"-v=\" or \"--v=\"",
+		"the kubectl arguments set the log verbosity to %q, since kubectl also reads \"-v\" and \"--v\" from flag values; "+
+			"change the argument that starts with \"-v\" or \"--v\"",
 		level,
 	)
 }
 
 func hiddenKubercNotAllowed(argument string) string {
 	return fmt.Sprintf(
-		"the kubectl arguments select a kuberc file, since kubectl reads \"--kuberc\" anywhere in an argument; "+
+		"the kubectl arguments must not contain \"--kuberc\", since kubectl also reads it from flag values; "+
 			"change the argument %q",
 		argument,
 	)
@@ -259,20 +259,26 @@ func TestValidateCommandRequest(t *testing.T) {
 			rejectionReason: flagNotAllowedWithLongNameAndShorthand("--v", "-v")},
 		{name: "long verbosity flag is rejected", command: "kubectl", arguments: []string{"get", "pods", "--v=9"}, allowed: false,
 			rejectionReason: flagNotAllowedWithLongNameAndShorthand("--v", "-v")},
-		// The kubectl binary takes the log verbosity from any argument that contains "-v=", before it parses any flags.
-		{name: "verbosity hidden in a label selector is rejected", command: "kubectl", arguments: []string{"get", "secrets", "-o", "name", "-l", "x-v=10"}, allowed: false,
+		// The kubectl binary takes the log verbosity from any argument that starts with "-v=" or "--v=", or that follows an
+		// argument equal to "-v" or "--v", before it parses any flags.
+		{name: "verbosity hidden in a label selector is rejected", command: "kubectl", arguments: []string{"get", "secrets", "-o", "name", "-l", "--v=10"}, allowed: false,
 			rejectionReason: hiddenLogVerbosityNotAllowed("10")},
-		{name: "verbosity hidden in a label selector with the default output is rejected", command: "kubectl", arguments: []string{"get", "configmaps", "-l", "x-v=8"}, allowed: false,
+		{name: "verbosity hidden in a label selector with the default output is rejected", command: "kubectl", arguments: []string{"get", "configmaps", "-l", "-v=8"}, allowed: false,
 			rejectionReason: hiddenLogVerbosityNotAllowed("8")},
-		{name: "verbosity hidden in a label selector with json output is rejected", command: "kubectl", arguments: []string{"get", "pods", "-o", "json", "-l", "app-v=9"}, allowed: false,
+		{name: "verbosity hidden in a label selector with json output is rejected", command: "kubectl", arguments: []string{"get", "pods", "-o", "json", "-l", "--v=9"}, allowed: false,
 			rejectionReason: hiddenLogVerbosityNotAllowed("9")},
-		{name: "verbosity hidden in a positional argument is rejected", command: "kubectl", arguments: []string{"get", "configmaps", "x-v=10", "-o", "name"}, allowed: false,
+		{name: "verbosity hidden in a label selector with a separate value is rejected", command: "kubectl", arguments: []string{"get", "configmaps", "-l", "-v", "10"}, allowed: false,
 			rejectionReason: hiddenLogVerbosityNotAllowed("10")},
-		{name: "verbosity hidden in a container name is rejected", command: "kubectl", arguments: []string{"logs", "p", "-c", "c-v=10"}, allowed: false,
+		{name: "verbosity hidden in a container name is rejected", command: "kubectl", arguments: []string{"logs", "p", "-c", "--v=10"}, allowed: false,
 			rejectionReason: hiddenLogVerbosityNotAllowed("10")},
-		{name: "a hidden verbosity of zero is allowed", command: "kubectl", arguments: []string{"get", "pods", "-l", "x-v=0"}, allowed: true},
-		// The kubectl binary takes the kuberc file from any argument that contains "--kuberc=" or equals "--kuberc", before
-		// it parses any flags.
+		{name: "a hidden verbosity of zero is allowed", command: "kubectl", arguments: []string{"get", "pods", "-l", "--v=0"}, allowed: true},
+		{name: "a label selector that contains -v= is allowed", command: "kubectl", arguments: []string{"get", "secrets", "-o", "name", "-l", "x-v=10"}, allowed: true},
+		{name: "a label selector that contains -v= with the default output is allowed", command: "kubectl", arguments: []string{"get", "configmaps", "-l", "x-v=8"}, allowed: true},
+		{name: "a label selector that contains -v= with json output is allowed", command: "kubectl", arguments: []string{"get", "pods", "-o", "json", "-l", "app-v=9"}, allowed: true},
+		{name: "a positional argument that contains -v= is allowed", command: "kubectl", arguments: []string{"get", "configmaps", "x-v=10", "-o", "name"}, allowed: true},
+		{name: "a container name that contains -v= is allowed", command: "kubectl", arguments: []string{"logs", "p", "-c", "c-v=10"}, allowed: true},
+		// The kubectl binary takes the kuberc file from any argument that starts with "--kuberc=" or equals "--kuberc", before
+		// it parses any flags. The connector is stricter and rejects any argument that contains "--kuberc=".
 		{name: "kuberc hidden in a label selector is rejected", command: "kubectl", arguments: []string{"get", "secrets", "-o", "name", "-l", "--kuberc=/x"}, allowed: false,
 			rejectionReason: hiddenKubercNotAllowed("--kuberc=/x")},
 		{name: "kuberc hidden in a label selector with a separate value is rejected", command: "kubectl", arguments: []string{"get", "-l", "--kuberc", "pods"}, allowed: false,
@@ -879,8 +885,8 @@ func TestValidateCommandRequest(t *testing.T) {
 }
 
 // viaAllowedKubectlCommands is the part of the rejection reasons that names the settings for the allowed commands.
-const viaAllowedKubectlCommands = `(via the Helm value operator.agent0Connector.allowedKubectlCommands, or ` +
-	`spec.components.agent0Connector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)`
+const viaAllowedKubectlCommands = `(via the Helm value operator.kubectlConnector.allowedKubectlCommands, or ` +
+	`spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration resource)`
 
 // getEventsDisabled is the reason with which "kubectl get events" is rejected while "kubectl events" is disabled.
 const getEventsDisabled = `reading events via "kubectl get" is not allowed, because the kubectl command "events" has ` +
@@ -1110,14 +1116,14 @@ var kubectlCommandRedactionRationale = map[string]string{
 	"events": "Renders Event objects, whose messages are emitted by the kubelet and by controllers rather than " +
 		"copied from the content of a resource. Allowing access to events is a judgement: an admission webhook is free " +
 		"to quote what was submitted to it into a rejection message, which the connector cannot reliably redact. Events " +
-		"are supported, but disabled by default (see operator.agent0Connector.allowedKubectlCommands in the Helm " +
+		"are supported, but disabled by default (see operator.kubectlConnector.allowedKubectlCommands in the Helm " +
 		"chart's values.yaml). Users have to explicitly opt-in.",
 	"top": "prints a CPU/memory usage table only",
 	"auth": "restricted to \"can-i\", see allowedSubcommandsPerKubectlCommand; it answers with yes/no or with the rule " +
 		"list of the agent0-connector's own service account, never with the content of a resource",
 	"version": "prints the client and server version only",
 	"logs": "Streams the raw log output of a container. Logs cannot be reliably redacted. Logs are supported, but " +
-		"disabled by default (see operator.agent0Connector.allowedKubectlCommands in the Helm chart's values.yaml). " +
+		"disabled by default (see operator.kubectlConnector.allowedKubectlCommands in the Helm chart's values.yaml). " +
 		"Users have to explicitly opt-in.",
 }
 

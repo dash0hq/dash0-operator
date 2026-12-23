@@ -40,7 +40,7 @@ When the collector daemonset stores the offsets on a volume (the `hostPath` volu
 It runs after the volume ownership init container and restores the offsets of its node from the config map into the volume, like `--mode=init`, but only if the offset directory on the volume holds no offset files that are at least as recent as the ones in the config map, so it never overwrites offsets that a collector has written to the volume after the config map was last updated for this node.
 Offset files that are older than the ones in the config map, which a collector left behind on the volume before the daemonset was switched from the volume to the config map, are replaced.
 The comparison uses the most recent modification time on each side; both stem from collectors on the same node, and restored files keep the modification time from the archive, so a repeated migration finds the volume up to date.
-This way, the collector continues where it left off, instead of losing or re-sending log records after the switch.
+This way, the collector continues where it left off, instead of re-sending log records after the switch.
 The operator deletes the config map once the daemonset has been rolled out completely with the volume.
 From then on, the migrate container finds no config map and does nothing.
 
@@ -57,4 +57,4 @@ It ignores both directories when inspecting the offset directory, so an attempt 
 Errors reading the config map from the Kubernetes API and errors writing to the volume (for example a full disk or missing permissions) make the migrate container fail, so that it is retried, unless the volume already holds offset files: then the migrate container logs a warning and keeps them.
 Offset files in the config map that cannot be restored, because the node's archive is corrupt or contains no offset files, would fail on every retry and keep the collector from starting on that node.
 Instead, the migrate container logs an error naming the config map and the node, discards what it has restored so far, and exits successfully.
-The collector then starts without these offsets (or with the offset files already in the volume), as it would on a new node, so log records written while switching to the volume may be missed or emitted again.
+The collector then starts without these offsets (or with the offset files already in the volume), as it would on a new node, so log records may be emitted again.

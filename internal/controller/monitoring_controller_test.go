@@ -95,14 +95,14 @@ var _ = Describe(
 						dash0v1alpha1.InstrumentationDeliveryInitContainer,
 						nil,
 						false,
-						false,
-						false,
+						nil,
 						true,
 						true,
 					),
 				)
 				oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 					k8sClient,
+					nil,
 					k8sClient.Scheme(),
 					OperatorManagerDeployment,
 					util.CollectorConfig{

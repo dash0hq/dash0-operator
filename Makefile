@@ -385,27 +385,18 @@ shellcheck-lint: shellcheck-check-installed ## Run static code analysis for all 
 	  -not -path ./images/collector/opentelemetry-collector-contrib/\* \
 	  | xargs shellcheck -x
 
-JACTIONLINT = $(shell pwd)/bin/jactionlint
-JACTIONLINT_VERSION ?= v2.1.0
-.PHONY: jactionlint-install
-jactionlint-install:
-	@if test -x $(JACTIONLINT) && [ "$$($(JACTIONLINT) --version | sed -n 1p)" != "$(JACTIONLINT_VERSION)" ]; then \
-		echo "$(JACTIONLINT) version is not expected $(JACTIONLINT_VERSION). Removing it before installing."; \
-		rm -f $(JACTIONLINT); \
-	fi
-	@[ -f $(JACTIONLINT) ] || GOBIN=$(shell dirname $(JACTIONLINT)) go install github.com/jdx/jactionlint/v2/cmd/jactionlint@$(JACTIONLINT_VERSION)
-
-# Without arguments, jactionlint also lints action.yml files in any other directory, including ignored ones like
-# node_modules, so the files are passed explicitly.
-JACTIONLINT_FILES = $(wildcard .github/dependabot.y*ml .github/actions/*/action.y*ml .github/workflows/*.y*ml)
-
-.PHONY: jactionlint
-jactionlint: jactionlint-install shellcheck-check-installed ## Run static code analysis for GitHub Actions workflows.
+# Locally, the lint is skipped when arbitre is not installed. CI installs it via mise, a missing arbitre fails there.
+.PHONY: arbitre
+arbitre: shellcheck-check-installed ## Run static code analysis for GitHub Actions workflows.
 	@echo "-------------------------------- (linting GitHub Actions workflows)"
 ifeq ("${CI}","true")
-	$(JACTIONLINT) --format=github $(JACTIONLINT_FILES)
+	arbitre --format=github
 else
-	$(JACTIONLINT) $(JACTIONLINT_FILES)
+	@if command -v arbitre > /dev/null; then \
+		arbitre; \
+	else \
+		echo "warning: arbitre is not installed, skipping the lint of the GitHub Actions workflows."; \
+	fi
 endif
 
 RUMDL = $(shell pwd)/bin/rumdl
@@ -486,7 +477,7 @@ perses-crd-version-check: ## Check whether all references to the PersesDashboard
 	./test-resources/bin/perses-crd-version-check.sh
 
 .PHONY: lint
-lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint jactionlint markdown-lint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown, OLM bundle, etc.).
+lint: go-version-check golangci-lint ginkgo-suite-check internal-config-map-lint helm-chart-lint shellcheck-lint arbitre markdown-lint instrumentation-test-lint perses-crd-version-check prometheus-crd-version-check olm-bundle-check olm-bundle-validate ## Run all static code analysis checks (Go, Helm, shell scripts, GitHub Actions workflows, markdown, OLM bundle, etc.).
 
 .PHONY: lint-fix
 lint-fix: golangci-lint-fix markdown-reflow
@@ -849,9 +840,9 @@ HELM_BUILT_IMAGE_SETTINGS = \
 	--set operator.targetAllocatorImage.repository=$(TARGET_ALLOCATOR_IMAGE_REPOSITORY) \
 	--set operator.targetAllocatorImage.tag=$(TARGET_ALLOCATOR_IMAGE_TAG) \
 	--set operator.targetAllocatorImage.pullPolicy=$(TARGET_ALLOCATOR_IMAGE_PULL_POLICY) \
-	--set operator.agent0ConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
-	--set operator.agent0ConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
-	--set operator.agent0ConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
+	--set operator.kubectlConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
+	--set operator.kubectlConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
+	--set operator.kubectlConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
 	--set operator.debuginfoProxyImage.repository=$(DEBUGINFO_PROXY_IMAGE_REPOSITORY) \
 	--set operator.debuginfoProxyImage.tag=$(DEBUGINFO_PROXY_IMAGE_TAG) \
 	--set operator.debuginfoProxyImage.pullPolicy=$(DEBUGINFO_PROXY_IMAGE_PULL_POLICY)

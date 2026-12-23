@@ -1231,10 +1231,13 @@ spec:
                     type: boolean
                   fallbackSampleRatio:
                     description: |-
-                      The probability ratio for fallback sampling when the Decision Maker is unreachable. A value of
-                      "0.01" keeps 1% of spans. Set to "0.0" to block all spans until the Decision Maker is available,
-                      or "1.0" to keep all spans. This setting is optional, it defaults to "0.01". Must be a string
-                      representation of a float between 0.0 and 1.0.
+                      The ratio of traces kept by fallback sampling, which picks traces by a hash of their trace ID. The sampling
+                      processor applies fallback sampling to all spans instead of the sampling rules before it has received the first
+                      sampling rules from the Decision Maker, and while its connection to a Decision Maker instance is down. A value
+                      of "0.01" keeps 1% of traces, "1.0" keeps all traces. Set to "0.0" to turn fallback sampling off: the sampling
+                      processor then waits for the first sampling rules before it forwards any spans, and keeps applying the sampling
+                      rules it already has while the Decision Maker is unreachable. This setting is optional, it defaults to "0.01".
+                      Must be a string representation of a float between 0.0 and 1.0.
                     pattern: ^(0(\.\d+)?|1(\.0+)?)$
                     type: string
                   reservoir:

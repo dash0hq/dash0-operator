@@ -69,6 +69,7 @@ var _ = Describe("The SignalControl controller", Ordered, func() {
 			k8sClient, scResourceManager, nodeMetadataClient, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
 		oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 			k8sClient,
+			nil,
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			util.CollectorConfig{

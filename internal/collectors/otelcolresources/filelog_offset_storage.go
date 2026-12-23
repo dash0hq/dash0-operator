@@ -137,7 +137,7 @@ func (m *OTelColResourceManager) resolveFilelogOffsetStorage(
 	} else if live.usesVolume() {
 		logger.Warn(fmt.Sprintf("The collector daemonset is switched from a volume to the config map %s for the "+
 			"filelog receiver offsets. The offsets are not carried over from the volume to the config map, so log "+
-			"records may be lost or sent twice while the collector pods are replaced.",
+			"records may be sent twice while the collector pods are replaced.",
 			FilelogReceiverOffsetsConfigMapName(config.NamePrefix)))
 	}
 	m.logFilelogOffsetStorageDecision(decision, logger)

@@ -57,7 +57,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: "operator-configuration"},
 			Spec: dash0v1alpha1.Dash0OperatorConfigurationSpec{
 				Components: &dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
 				},
 			},
 		}
@@ -135,8 +135,8 @@ var _ = Describe("The component settings conflict reporter", func() {
 		reporter.Report(ctx, logger)
 		Expect(countMessages(conflictMessage)).To(Equal(1))
 		Expect(logged[0]).To(ContainSubstring(
-			"Dash0OperatorConfiguration spec.components.agent0Connector.maxConcurrentCommands overrides the custom Helm " +
-				"value operator.agent0Connector.maxConcurrentCommands."))
+			"Dash0OperatorConfiguration spec.components.kubectlConnector.maxConcurrentCommands overrides the custom Helm " +
+				"value operator.kubectlConnector.maxConcurrentCommands (or operator.agent0Connector.maxConcurrentCommands)."))
 
 		reporter.Report(ctx, logger)
 		Expect(logged).To(HaveLen(1))

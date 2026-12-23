@@ -21,7 +21,7 @@ const (
 )
 
 // defaultKubectlCommands are the kubectl commands the Helm chart allows by default, read from
-// operator.agent0Connector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml.
+// operator.kubectlConnector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml.
 var defaultKubectlCommands = mustParseAllowedKubectlCommands(strings.Join(helmChartDefaultKubectlCommands(true), ","))
 
 func TestParseAllowedKubectlCommands(t *testing.T) {
@@ -109,7 +109,7 @@ func TestRenderAllowedKubectlCommandsHumanReadable(t *testing.T) {
 }
 
 // TestHelmChartListsEverySupportedKubectlCommand guards against drift between the kubectl commands the connector
-// supports and the ones the Helm chart lists and accepts in operator.agent0Connector.allowedKubectlCommands. A command
+// supports and the ones the Helm chart lists and accepts in operator.kubectlConnector.allowedKubectlCommands. A command
 // that the Helm chart accepts but the connector does not support makes the connector terminate on startup.
 func TestHelmChartListsEverySupportedKubectlCommand(t *testing.T) {
 	configurable := configurableKubectlCommands()
@@ -117,7 +117,7 @@ func TestHelmChartListsEverySupportedKubectlCommand(t *testing.T) {
 	t.Run("the default values", func(t *testing.T) {
 		if listed := helmChartDefaultKubectlCommands(false); !slices.Equal(listed, configurable) {
 			t.Errorf(
-				"operator.agent0Connector.allowedKubectlCommands in %s lists %v, but the configurable kubectl commands are %v",
+				"operator.kubectlConnector.allowedKubectlCommands in %s lists %v, but the configurable kubectl commands are %v",
 				helmChartValuesFile,
 				listed,
 				configurable,
@@ -142,7 +142,7 @@ func TestHelmChartListsEverySupportedKubectlCommand(t *testing.T) {
 		slices.Sort(listed)
 		if !slices.Equal(listed, configurable) {
 			t.Errorf(
-				"the Helm chart accepts the kubectl commands %v in operator.agent0Connector.allowedKubectlCommands (see "+
+				"the Helm chart accepts the kubectl commands %v in operator.kubectlConnector.allowedKubectlCommands (see "+
 					"%s), but the configurable kubectl commands are %v",
 				listed,
 				helmChartHelpersFile,
@@ -209,7 +209,7 @@ func mustParseAllowedKubectlCommands(value string) AllowedKubectlCommands {
 	return allowed
 }
 
-// helmChartDefaultKubectlCommands returns the sorted keys of operator.agent0Connector.allowedKubectlCommands in the
+// helmChartDefaultKubectlCommands returns the sorted keys of operator.kubectlConnector.allowedKubectlCommands in the
 // default values of the Helm chart. With onlyEnabled, only the kubectl commands that are enabled by default are
 // returned.
 func helmChartDefaultKubectlCommands(onlyEnabled bool) []string {
@@ -219,16 +219,16 @@ func helmChartDefaultKubectlCommands(onlyEnabled bool) []string {
 	}
 	var values struct {
 		Operator struct {
-			Agent0Connector struct {
+			KubectlConnector struct {
 				AllowedKubectlCommands map[string]bool `json:"allowedKubectlCommands"`
-			} `json:"agent0Connector"`
+			} `json:"kubectlConnector"`
 		} `json:"operator"`
 	}
 	if err := yaml.Unmarshal(content, &values); err != nil {
 		panic(fmt.Sprintf("cannot parse %s: %v", helmChartValuesFile, err))
 	}
 	var kubectlCommands []string
-	for kubectlCmd, enabled := range values.Operator.Agent0Connector.AllowedKubectlCommands {
+	for kubectlCmd, enabled := range values.Operator.KubectlConnector.AllowedKubectlCommands {
 		if enabled || !onlyEnabled {
 			kubectlCommands = append(kubectlCommands, kubectlCmd)
 		}

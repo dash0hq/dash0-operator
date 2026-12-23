@@ -306,12 +306,12 @@ helm_command+=" --set operator.signalControlCollectorImage.pullPolicy=IfNotPrese
 helm_command+=" --set operator.edgeProxyImage.pullPolicy=IfNotPresent"
 # agent0-connector: insecure adds the optional env var DASH0_AGENT0_CONNECTOR_INSECURE to the operator manager and the
 # agent0-connector, enablePprof adds the optional env var DASH0_PPROF_PORT to the agent0-connector.
-helm_command+=" --set operator.agent0Connector.enabled=true"
-helm_command+=" --set operator.agent0Connector.enablePprof=true"
-helm_command+=" --set operator.agent0Connector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"
-helm_command+=" --set operator.agent0Connector.secretRef.name=dash0-authorization-secret"
-helm_command+=" --set operator.agent0Connector.secretRef.key=token"
-helm_command+=" --set operator.agent0Connector.insecure=true"
+helm_command+=" --set operator.kubectlConnector.enabled=true"
+helm_command+=" --set operator.kubectlConnector.enablePprof=true"
+helm_command+=" --set operator.kubectlConnector.serverAddress=agent0.dummy-url.aws.dash0.com:4317"
+helm_command+=" --set operator.kubectlConnector.secretRef.name=dash0-authorization-secret"
+helm_command+=" --set operator.kubectlConnector.secretRef.key=token"
+helm_command+=" --set operator.kubectlConnector.insecure=true"
 # eBPF profiler: the v1.0.5 WorkloadAllowlist does not cover the NVIDIA_* env vars of the profiler, so the operator
 # configuration resource only enables the profiling pipelines until v1.0.6 is published. Neither the profiler nor the
 # debuginfo-proxy is deployed, the Helm value still adds the profiler env vars to the operator manager.
@@ -346,9 +346,9 @@ if [[ "$use_local_chart" = "true" ]]; then
   helm_command+=" --set operator.targetAllocatorImage.repository=${image_repository_prefix}target-allocator"
   helm_command+=" --set operator.targetAllocatorImage.tag=$image_tag"
   helm_command+=" --set operator.targetAllocatorImage.pullPolicy=Always"
-  helm_command+=" --set operator.agent0ConnectorImage.repository=${image_repository_prefix}agent0-connector"
-  helm_command+=" --set operator.agent0ConnectorImage.tag=$image_tag"
-  helm_command+=" --set operator.agent0ConnectorImage.pullPolicy=Always"
+  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}agent0-connector"
+  helm_command+=" --set operator.kubectlConnectorImage.tag=$image_tag"
+  helm_command+=" --set operator.kubectlConnectorImage.pullPolicy=Always"
   helm_command+=" --set operator.debuginfoProxyImage.repository=${image_repository_prefix}debuginfo-proxy"
   helm_command+=" --set operator.debuginfoProxyImage.tag=$image_tag"
   helm_command+=" --set operator.debuginfoProxyImage.pullPolicy=Always"

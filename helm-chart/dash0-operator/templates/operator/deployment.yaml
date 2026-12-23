@@ -1,9 +1,14 @@
+{{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson -}}
+{{- $kubectlConnectorImage := include "dash0-operator.kubectlConnectorImageValues" . | fromJson -}}
 {{- $selfManagedCertificates := include "dash0-operator.selfManagedCertificates" . }}
 {{- if and .Values.operator.ebpfProfilerEnabled (not .Values.operator.telemetryCollectionEnabled) }}
 {{- fail "Error: operator.ebpfProfilerEnabled requires operator.telemetryCollectionEnabled=true." }}
 {{- end }}
 {{- if and .Values.operator.ebpfProfilerEnabled (eq (toString .Values.operator.profilingEnabled) "false") }}
 {{- fail "Error: operator.ebpfProfilerEnabled cannot be combined with operator.profilingEnabled=false. Set operator.profilingEnabled to true or leave it unset." }}
+{{- end }}
+{{- if and .Values.operator.syntheticsWorker.enabled .Values.operator.syntheticsWorker.browserChecks.enabled .Values.operator.gke.autopilot.enabled }}
+{{- fail "Error: operator.syntheticsWorker.browserChecks.enabled cannot be combined with operator.gke.autopilot.enabled=true. Browser checks are not supported on GKE Autopilot yet." }}
 {{- end }}
 {{- if and (include "dash0-operator.globalImageRegistry" .) .Values.operator.gke.autopilot.enabled }}
 {{- fail "Error: global.image.registry cannot be combined with operator.gke.autopilot.enabled=true. Remove global.image.registry when installing the operator on GKE Autopilot." }}
@@ -116,6 +121,9 @@ spec:
         - --operator-configuration-kubernetes-infrastructure-metrics-collection-enabled={{ .Values.operator.kubernetesInfrastructureMetricsCollectionEnabled }}
         - --operator-configuration-kubernetes-object-collection-enabled={{ .Values.operator.kubernetesObjectCollection.enabled }}
         - --operator-configuration-kubernetes-object-collection-collect-cluster-scoped-objects={{ .Values.operator.kubernetesObjectCollection.collectClusterScopedObjects }}
+{{- if .Values.operator.kubernetesObjectCollection.collectConfigMapData }}
+        - --operator-configuration-kubernetes-object-collection-collect-config-map-data=true
+{{- end }}
         - --operator-configuration-collect-pod-labels-and-annotations-enabled={{ .Values.operator.collectPodLabelsAndAnnotationsEnabled }}
         - --operator-configuration-collect-namespace-labels-and-annotations-enabled={{ .Values.operator.collectNamespaceLabelsAndAnnotationsEnabled }}
         - --operator-configuration-collect-node-labels-and-annotations-enabled={{ .Values.operator.collectNodeLabelsAndAnnotationsEnabled }}
@@ -275,35 +283,35 @@ spec:
         {{- end }}
         {{- end }}
         - name: DASH0_AGENT0_CONNECTOR_IMAGE
-          value: {{ include "dash0-operator.agent0ConnectorImage" . | quote }}
-        {{- if .Values.operator.agent0ConnectorImage.pullPolicy }}
+          value: {{ include "dash0-operator.kubectlConnectorImage" . | quote }}
+        {{- if $kubectlConnectorImage.pullPolicy }}
         - name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
-          value: {{ .Values.operator.agent0ConnectorImage.pullPolicy }}
+          value: {{ $kubectlConnectorImage.pullPolicy }}
         {{- end }}
-        {{- if .Values.operator.agent0Connector.enabled }}
-        {{- if not .Values.operator.agent0Connector.serverAddress }}
-        {{- fail "Error: operator.agent0Connector.enabled is set to true, but you did not provide a value for operator.agent0Connector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
-        {{- end }}{{/* closes "not .Values.operator.agent0Connector.serverAddress" */}}
+        {{- if $kubectlConnector.enabled }}
+        {{- if not $kubectlConnector.serverAddress }}
+        {{- fail "Error: operator.kubectlConnector.enabled is set to true, but you did not provide a value for operator.kubectlConnector.serverAddress. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
+        {{- end }}{{/* closes "not $kubectlConnector.serverAddress" */}}
         - name: DASH0_AGENT0_CONNECTOR_ENABLED
           value: "true"
         - name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
-          value: {{ .Values.operator.agent0Connector.serverAddress | quote }}
-        {{- if .Values.operator.agent0Connector.token }}
+          value: {{ $kubectlConnector.serverAddress | quote }}
+        {{- if $kubectlConnector.token }}
         - name: DASH0_AGENT0_CONNECTOR_TOKEN
-          value: {{ .Values.operator.agent0Connector.token | quote }}
-        {{- else if (and .Values.operator.agent0Connector.secretRef.name .Values.operator.agent0Connector.secretRef.key) }}
+          value: {{ $kubectlConnector.token | quote }}
+        {{- else if (and $kubectlConnector.secretRef.name $kubectlConnector.secretRef.key) }}
         - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
-          value: {{ .Values.operator.agent0Connector.secretRef.name | quote }}
+          value: {{ $kubectlConnector.secretRef.name | quote }}
         - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY
-          value: {{ .Values.operator.agent0Connector.secretRef.key | quote }}
-        {{- else }}{{/* else for "Values.operator.agent0Connector.token" / "else if (and .Values.operator.agent0Connector.secretRef.name .Values.operator.agent0Connector.secretRef.key)" */}}
-        {{- fail "Error: operator.agent0Connector.enabled is set to true, but neither operator.agent0Connector.token nor operator.agent0Connector.secretRef.name & operator.agent0Connector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.token" */}}
-        {{- if .Values.operator.agent0Connector.insecure }}
+          value: {{ $kubectlConnector.secretRef.key | quote }}
+        {{- else }}{{/* else for "Values.operator.kubectlConnector.token" / "else if (and $kubectlConnector.secretRef.name $kubectlConnector.secretRef.key)" */}}
+        {{- fail "Error: operator.kubectlConnector.enabled is set to true, but neither operator.kubectlConnector.token nor operator.kubectlConnector.secretRef.name & operator.kubectlConnector.secretRef.key have been provided. Please refer to the installation instructions at https://github.com/dash0hq/dash0-operator/tree/main/helm-chart/dash0-operator." -}}
+        {{- end }}{{/* closes "if $kubectlConnector.token" */}}
+        {{- if $kubectlConnector.insecure }}
         - name: DASH0_AGENT0_CONNECTOR_INSECURE
           value: "true"
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.insecure" */}}
-        {{- end }}{{/* closes "if .Values.operator.agent0Connector.enabled" */}}
+        {{- end }}{{/* closes "if $kubectlConnector.insecure" */}}
+        {{- end }}{{/* closes "if $kubectlConnector.enabled" */}}
         - name: DASH0_SYNTHETICS_WORKER_IMAGE
           value: {{ include "dash0-operator.syntheticsWorkerImage" . | quote }}
         {{- if .Values.operator.syntheticsWorkerImage.pullPolicy }}
@@ -326,6 +334,10 @@ spec:
         - name: DASH0_SYNTHETICS_WORKER_PRIORITY_CLASS_NAME
           value: {{ .Values.operator.syntheticsWorker.priorityClassName | quote }}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.priorityClassName" */}}
+        {{- if .Values.operator.syntheticsWorker.browserChecks.enabled }}
+        - name: DASH0_SYNTHETICS_WORKER_BROWSER_CHECKS_ENABLED
+          value: "true"
+        {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.browserChecks.enabled" */}}
         {{- end }}{{/* closes "if .Values.operator.syntheticsWorker.enabled" */}}
         {{- if .Values.operator.developmentMode }}
         - name: DASH0_DEVELOPMENT_MODE
@@ -339,6 +351,12 @@ spec:
         - name: DASH0_INSTRUMENTATION_DEBUG
           value: {{ .Values.operator.instrumentation.debug | toString | quote }}
         {{- end }}
+        - name: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableDotnetAutoInstrumentation | toString | quote }}
+        - name: DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableJvmAutoInstrumentation | toString | quote }}
+        - name: DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION
+          value: {{ .Values.operator.instrumentation.enableNodeJsAutoInstrumentation | toString | quote }}
         - name: DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION
           value: {{ .Values.operator.instrumentation.enablePythonAutoInstrumentation | toString | quote }}
         - name: DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION

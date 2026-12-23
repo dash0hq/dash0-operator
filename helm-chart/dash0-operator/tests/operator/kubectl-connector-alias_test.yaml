@@ -1,0 +1,417 @@
+suite: test the deprecated operator.agent0Connector alias of operator.kubectlConnector
+templates:
+  - operator/deployment.yaml
+  - operator/extra-config-map.yaml
+  - operator/cluster-roles.yaml
+  - NOTES.txt
+release:
+  name: test-release
+tests:
+  # old values only
+
+  - it: should apply the settings from operator.agent0Connector when only the old name is used
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          serverAddress: "old.example.com:443"
+          token: "old-token"
+          insecure: true
+          maxConcurrentCommands: 5
+          enablePprof: true
+          labels:
+            old-label: old-value
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            value: "true"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            value: "old.example.com:443"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            value: "old-token"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_INSECURE
+            value: "true"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorMaxConcurrentCommands: 5'
+        template: operator/extra-config-map.yaml
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorEnablePprof: true'
+        template: operator/extra-config-map.yaml
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'old-label: old-value'
+        template: operator/extra-config-map.yaml
+      - containsDocument:
+          kind: ClusterRole
+          apiVersion: rbac.authorization.k8s.io/v1
+          name: dash0-operator-manager-agent0-connector-ro
+        template: operator/cluster-roles.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-agent0-connector-ro
+
+  - it: should keep the defaults of operator.kubectlConnector for settings that are not set under the old name
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          serverAddress: "old.example.com:443"
+          token: "old-token"
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorMaxConcurrentCommands: 2'
+        template: operator/extra-config-map.yaml
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorEnablePprof: false'
+        template: operator/extra-config-map.yaml
+
+  - it: should merge allowedKubectlCommands of the old name with the defaults
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          serverAddress: "old.example.com:443"
+          token: "old-token"
+          allowedKubectlCommands:
+            logs: true
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: '(?s)agent0ConnectorAllowedKubectlCommands:.*get: true.*logs: true'
+        template: operator/extra-config-map.yaml
+
+  - it: should apply custom cluster role rules from the old name
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          serverAddress: "old.example.com:443"
+          token: "old-token"
+          clusterRole:
+            rules:
+              - apiGroups: [""]
+                resources: ["pods"]
+                verbs: ["get"]
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: ["pods"]
+              verbs: ["get"]
+        template: operator/cluster-roles.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-agent0-connector-ro
+
+  - it: should still fail when the old name enables the connector without a server address
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          token: "old-token"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'operator.kubectlConnector.enabled is set to true, but you did not provide a value for operator.kubectlConnector.serverAddress'
+        template: operator/deployment.yaml
+
+  - it: should print a deprecation notice when operator.agent0Connector is set
+    set:
+      operator:
+        agent0Connector:
+          enabled: true
+          serverAddress: "old.example.com:443"
+          token: "old-token"
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: 'The Helm value operator.agent0Connector is deprecated, it has been renamed to operator.kubectlConnector'
+        template: NOTES.txt
+      - notMatchRegex:
+          path: raw
+          pattern: 'operator.agent0ConnectorImage is deprecated'
+        template: NOTES.txt
+
+  # new values only
+
+  - it: should apply the settings from operator.kubectlConnector when only the new name is used
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          secretRef:
+            name: new-secret
+            key: new-key
+          maxConcurrentCommands: 3
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            value: "new.example.com:443"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+            value: "new-secret"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorMaxConcurrentCommands: 3'
+        template: operator/extra-config-map.yaml
+
+  - it: should not print a deprecation notice when only the new names are used
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          token: "new-token"
+        kubectlConnectorImage:
+          tag: "1.2.3"
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: 'deprecated'
+        template: NOTES.txt
+
+  - it: should not print a deprecation notice with the default values
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: 'agent0Connector'
+        template: NOTES.txt
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            value: "true"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+
+  # old and new values both set
+
+  - it: should let operator.agent0Connector win over operator.kubectlConnector when both set the same value
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          token: "new-token"
+          maxConcurrentCommands: 3
+        agent0Connector:
+          serverAddress: "old.example.com:443"
+          maxConcurrentCommands: 7
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            value: "old.example.com:443"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            value: "new-token"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorMaxConcurrentCommands: 7'
+        template: operator/extra-config-map.yaml
+      - matchRegex:
+          path: raw
+          pattern: 'when a setting is provided under both names, the value from operator.agent0Connector takes precedence'
+        template: NOTES.txt
+
+  - it: should let an old false win over a new true instead of falling back to the new value
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          token: "new-token"
+          enablePprof: true
+        agent0Connector:
+          enabled: false
+          enablePprof: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            value: "true"
+        template: operator/deployment.yaml
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-controller
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorEnablePprof'
+        template: operator/extra-config-map.yaml
+      - containsDocument:
+          kind: ClusterRole
+          apiVersion: rbac.authorization.k8s.io/v1
+          name: dash0-operator-manager-agent0-connector-ro
+        template: operator/cluster-roles.yaml
+        not: true
+
+  - it: should let an old false win over a new true for enablePprof while the connector stays enabled
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          token: "new-token"
+          enablePprof: true
+        agent0Connector:
+          enablePprof: false
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorEnablePprof: false'
+        template: operator/extra-config-map.yaml
+
+  - it: should let an old 0 win over a new non-default number
+    set:
+      operator:
+        kubectlConnector:
+          enabled: true
+          serverAddress: "new.example.com:443"
+          token: "new-token"
+          maxConcurrentCommands: 3
+        agent0Connector:
+          maxConcurrentCommands: 0
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: 'agent0ConnectorMaxConcurrentCommands: 0'
+        template: operator/extra-config-map.yaml
+
+  # image
+
+  - it: should use operator.kubectlConnectorImage when only the new name is used
+    set:
+      operator:
+        kubectlConnectorImage:
+          repository: new-repo
+          tag: "1.2.3"
+          pullPolicy: Never
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            value: "new-repo:1.2.3"
+        template: operator/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
+            value: Never
+        template: operator/deployment.yaml
+
+  - it: should use operator.agent0ConnectorImage when only the old name is used, and keep the new defaults for the rest
+    chart:
+      appVersion: 99.100.101
+    set:
+      operator:
+        agent0ConnectorImage:
+          repository: old-repo
+          pullPolicy: Always
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            value: "old-repo:99.100.101"
+        template: operator/deployment.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
+            value: Always
+        template: operator/deployment.yaml
+
+  - it: should print a deprecation notice when operator.agent0ConnectorImage is set
+    set:
+      operator:
+        agent0ConnectorImage:
+          tag: "1.2.3"
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: 'The Helm value operator.agent0ConnectorImage is deprecated, it has been renamed to operator.kubectlConnectorImage'
+        template: NOTES.txt
+
+  - it: should let operator.agent0ConnectorImage win over operator.kubectlConnectorImage
+    set:
+      operator:
+        kubectlConnectorImage:
+          repository: new-repo
+          tag: "1.2.3"
+        agent0ConnectorImage:
+          repository: old-repo
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            value: "old-repo:1.2.3"
+        template: operator/deployment.yaml

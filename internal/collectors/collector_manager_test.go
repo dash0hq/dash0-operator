@@ -57,6 +57,7 @@ var _ = Describe("The collector manager", Ordered, func() {
 		leaderElectionAware = NewLeaderElectionAwareMock(true)
 		oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 			k8sClient,
+			nil,
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			util.CollectorConfig{
@@ -1151,6 +1152,7 @@ func newCollectorManagerWithSceOnlyMode() *CollectorManager {
 func newSignalControlCollectorManager(sceOnlyMode bool) *CollectorManager {
 	oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 		k8sClient,
+		nil,
 		k8sClient.Scheme(),
 		OperatorManagerDeployment,
 		util.CollectorConfig{

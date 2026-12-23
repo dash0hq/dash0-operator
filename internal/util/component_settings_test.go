@@ -108,8 +108,8 @@ var _ = Describe("component settings", func() {
 					DeploymentCollector: &dash0v1alpha1.DeploymentCollectorSettings{
 						CollectorPodSettings: dash0v1alpha1.CollectorPodSettings{Sysctls: []corev1.Sysctl{}},
 					},
-					TargetAllocator: &dash0v1alpha1.TargetAllocatorSettings{},
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{},
+					TargetAllocator:  &dash0v1alpha1.TargetAllocatorSettings{},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{},
 				},
 				&dash0v1alpha1.SignalControlComponents{
 					Collector: &dash0v1alpha1.SignalControlCollectorSettings{},
@@ -235,7 +235,7 @@ var _ = Describe("component settings", func() {
 
 	Describe("scalar values", func() {
 		components := &dash0v1alpha1.OperatorConfigurationComponents{
-			Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+			KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
 		}
 
 		It("should apply the value without a conflict if the Helm chart uses the default", func() {
@@ -258,22 +258,24 @@ var _ = Describe("component settings", func() {
 			effective, conflicts := resolveOperatorConfiguration(fileConfig, components)
 			Expect(effective.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(4)))
 			Expect(conflicts).To(ConsistOf(ComponentSettingConflict{
-				Resource:        "Dash0OperatorConfiguration",
-				Path:            "spec.components.agent0Connector.maxConcurrentCommands",
-				HelmValue:       "operator.agent0Connector.maxConcurrentCommands",
-				HelmSetting:     "3",
-				ResourceSetting: "4",
+				Resource:            "Dash0OperatorConfiguration",
+				Path:                "spec.components.kubectlConnector.maxConcurrentCommands",
+				HelmValue:           "operator.kubectlConnector.maxConcurrentCommands",
+				DeprecatedHelmValue: "operator.agent0Connector.maxConcurrentCommands",
+				HelmSetting:         "3",
+				ResourceSetting:     "4",
 			}))
 			Expect(conflicts[0].String()).To(Equal(
-				"spec.components.agent0Connector.maxConcurrentCommands overrides the custom Helm value " +
-					"operator.agent0Connector.maxConcurrentCommands: 4 instead of 3"))
+				"spec.components.kubectlConnector.maxConcurrentCommands overrides the custom Helm value " +
+					"operator.kubectlConnector.maxConcurrentCommands (or operator.agent0Connector.maxConcurrentCommands): " +
+					"4 instead of 3"))
 		})
 
 		It("should keep the value from the Helm chart if the setting is not provided", func() {
 			fileConfig := ExtraConfigDefaults
 			fileConfig.Agent0ConnectorMaxConcurrentCommands = 3
 			effective, conflicts := resolveOperatorConfiguration(fileConfig, &dash0v1alpha1.OperatorConfigurationComponents{
-				Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{},
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{},
 			})
 			Expect(effective.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(3)))
 			Expect(conflicts).To(BeEmpty())
@@ -663,16 +665,16 @@ var _ = Describe("component settings", func() {
 				},
 				func(c *ExtraConfig) *ResourceRequirementsWithGoMemLimit { return &c.TargetAllocatorContainerResources },
 				"spec.components.targetAllocator.containerResources"),
-			Entry("agent0-connector",
+			Entry("kubectl connector",
 				func(r *dash0v1alpha1.ContainerResourcesWithGoMemLimit) (
 					*dash0v1alpha1.OperatorConfigurationComponents, *dash0v1alpha1.SignalControlComponents,
 				) {
 					return &dash0v1alpha1.OperatorConfigurationComponents{
-						Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{ContainerResources: r},
+						KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{ContainerResources: r},
 					}, nil
 				},
 				func(c *ExtraConfig) *ResourceRequirementsWithGoMemLimit { return &c.Agent0ConnectorContainerResources },
-				"spec.components.agent0Connector.containerResources"),
+				"spec.components.kubectlConnector.containerResources"),
 			Entry("SignalControl collector",
 				func(r *dash0v1alpha1.ContainerResourcesWithGoMemLimit) (
 					*dash0v1alpha1.OperatorConfigurationComponents, *dash0v1alpha1.SignalControlComponents,
@@ -1013,7 +1015,7 @@ var _ = Describe("component settings", func() {
 					TargetAllocator: &dash0v1alpha1.TargetAllocatorSettings{
 						WorkloadSettings: dash0v1alpha1.WorkloadSettings{Labels: map[string]string{"in valid": "value"}},
 					},
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{
 						WorkloadSettings: dash0v1alpha1.WorkloadSettings{
 							Annotations: map[string]string{"in valid": "value"},
 						},
@@ -1031,7 +1033,7 @@ var _ = Describe("component settings", func() {
 					`Invalid value: "-64Mi"`),
 				ContainSubstring(`spec.components.deploymentCollector.priorityClassName: Invalid value: "High_Priority"`),
 				ContainSubstring(`spec.components.targetAllocator.labels: Invalid value: "in valid"`),
-				ContainSubstring(`spec.components.agent0Connector.annotations: Invalid value: "in valid"`),
+				ContainSubstring(`spec.components.kubectlConnector.annotations: Invalid value: "in valid"`),
 				ContainSubstring(`spec.components.collector.sysctls[0].name: Invalid value: "net.core.Somaxconn"`),
 			))
 		})
@@ -1066,11 +1068,11 @@ var _ = Describe("component settings", func() {
 		})
 	})
 
-	Describe("agent0-connector pprof", func() {
-		It("should enable pprof for the agent0-connector", func() {
+	Describe("kubectl connector pprof", func() {
+		It("should enable pprof for the kubectl connector", func() {
 			effective, conflicts := resolveOperatorConfiguration(ExtraConfigDefaults,
 				&dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{EnablePprof: new(true)},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{EnablePprof: new(true)},
 				})
 			Expect(effective.Agent0ConnectorEnablePprof).To(BeTrue())
 			Expect(conflicts).To(BeEmpty())
@@ -1081,15 +1083,16 @@ var _ = Describe("component settings", func() {
 			fileConfig.Agent0ConnectorEnablePprof = true
 			effective, conflicts := resolveOperatorConfiguration(fileConfig,
 				&dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{EnablePprof: new(false)},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{EnablePprof: new(false)},
 				})
 			Expect(effective.Agent0ConnectorEnablePprof).To(BeFalse())
 			Expect(conflicts).To(ConsistOf(ComponentSettingConflict{
-				Resource:        "Dash0OperatorConfiguration",
-				Path:            "spec.components.agent0Connector.enablePprof",
-				HelmValue:       "operator.agent0Connector.enablePprof",
-				HelmSetting:     "true",
-				ResourceSetting: "false",
+				Resource:            "Dash0OperatorConfiguration",
+				Path:                "spec.components.kubectlConnector.enablePprof",
+				HelmValue:           "operator.kubectlConnector.enablePprof",
+				DeprecatedHelmValue: "operator.agent0Connector.enablePprof",
+				HelmSetting:         "true",
+				ResourceSetting:     "false",
 			}))
 		})
 
@@ -1098,25 +1101,74 @@ var _ = Describe("component settings", func() {
 			fileConfig.Agent0ConnectorEnablePprof = true
 			effective, conflicts := resolveOperatorConfiguration(fileConfig,
 				&dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{},
 				})
 			Expect(effective.Agent0ConnectorEnablePprof).To(BeTrue())
 			Expect(conflicts).To(BeEmpty())
 		})
 	})
 
+	Describe("the deprecated spec.components.agent0Connector", func() {
+		legacy := &dash0v1alpha1.KubectlConnectorSettings{
+			MaxConcurrentCommands: new(int32(4)),
+			EnablePprof:           new(true),
+		}
+
+		It("should be read as a fallback and reported under its own path", func() {
+			fileConfig := ExtraConfigDefaults
+			fileConfig.Agent0ConnectorMaxConcurrentCommands = 3
+			effective, conflicts := resolveOperatorConfiguration(fileConfig,
+				&dash0v1alpha1.OperatorConfigurationComponents{Agent0Connector: legacy})
+			Expect(effective.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(4)))
+			Expect(effective.Agent0ConnectorEnablePprof).To(BeTrue())
+			Expect(conflicts).To(ConsistOf(ComponentSettingConflict{
+				Resource:            "Dash0OperatorConfiguration",
+				Path:                "spec.components.agent0Connector.maxConcurrentCommands",
+				HelmValue:           "operator.kubectlConnector.maxConcurrentCommands",
+				DeprecatedHelmValue: "operator.agent0Connector.maxConcurrentCommands",
+				HelmSetting:         "3",
+				ResourceSetting:     "4",
+			}))
+		})
+
+		It("should be ignored as a whole if spec.components.kubectlConnector is set", func() {
+			effective, conflicts := resolveOperatorConfiguration(ExtraConfigDefaults,
+				&dash0v1alpha1.OperatorConfigurationComponents{
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(5))},
+					Agent0Connector:  legacy,
+				})
+			Expect(effective.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(5)))
+			Expect(effective.Agent0ConnectorEnablePprof).To(BeFalse())
+			Expect(conflicts).To(BeEmpty())
+		})
+
+		It("should be validated like spec.components.kubectlConnector", func() {
+			Expect(invalidSettings(&dash0v1alpha1.OperatorConfigurationComponents{
+				Agent0Connector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(0))},
+			}, nil)).To(ConsistOf(
+				"spec.components.agent0Connector.maxConcurrentCommands: Invalid value: 0: " +
+					"must be greater than or equal to 1"))
+			Expect(invalidSettings(&dash0v1alpha1.OperatorConfigurationComponents{
+				Agent0Connector: &dash0v1alpha1.KubectlConnectorSettings{
+					WorkloadSettings: dash0v1alpha1.WorkloadSettings{Annotations: map[string]string{"in valid": "v"}},
+				},
+			}, nil)).To(ConsistOf(
+				ContainSubstring(`spec.components.agent0Connector.annotations: Invalid value: "in valid"`)))
+		})
+	})
+
 	Describe("allowed kubectl commands", func() {
 		allowedKubectlCommands := func(
-			settings dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands,
+			settings dash0v1alpha1.KubectlConnectorAllowedKubectlCommands,
 		) *dash0v1alpha1.OperatorConfigurationComponents {
 			return &dash0v1alpha1.OperatorConfigurationComponents{
-				Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{AllowedKubectlCommands: &settings},
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{AllowedKubectlCommands: &settings},
 			}
 		}
 
 		It("should merge the commands with the defaults per command", func() {
 			effective, conflicts := resolveOperatorConfiguration(ExtraConfigDefaults, allowedKubectlCommands(
-				dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{Logs: new(true), Top: new(false)}))
+				dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{Logs: new(true), Top: new(false)}))
 			expected := maps.Clone(ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands)
 			expected["logs"] = true
 			expected["top"] = false
@@ -1128,7 +1180,7 @@ var _ = Describe("component settings", func() {
 			fileConfig := ExtraConfigDefaults
 			fileConfig.Agent0ConnectorAllowedKubectlCommands = map[string]bool{"get": true}
 			effective, conflicts := resolveOperatorConfiguration(
-				fileConfig, allowedKubectlCommands(dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{}))
+				fileConfig, allowedKubectlCommands(dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{}))
 			Expect(effective.Agent0ConnectorAllowedKubectlCommands).To(
 				Equal(ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands))
 			Expect(conflicts).To(HaveLen(1))
@@ -1140,17 +1192,17 @@ var _ = Describe("component settings", func() {
 				ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands)
 			fileConfig.Agent0ConnectorAllowedKubectlCommands["top"] = false
 			effective, conflicts := resolveOperatorConfiguration(fileConfig, allowedKubectlCommands(
-				dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{Explain: new(false)}))
+				dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{Explain: new(false)}))
 			Expect(effective.Agent0ConnectorAllowedKubectlCommands).To(HaveKeyWithValue("top", true))
 			Expect(effective.Agent0ConnectorAllowedKubectlCommands).To(HaveKeyWithValue("explain", false))
 			Expect(conflicts).To(HaveLen(1))
-			Expect(conflicts[0].Path).To(Equal("spec.components.agent0Connector.allowedKubectlCommands"))
-			Expect(conflicts[0].HelmValue).To(Equal("operator.agent0Connector.allowedKubectlCommands"))
+			Expect(conflicts[0].Path).To(Equal("spec.components.kubectlConnector.allowedKubectlCommands"))
+			Expect(conflicts[0].HelmValue).To(Equal("operator.kubectlConnector.allowedKubectlCommands"))
 		})
 
 		It("should have a field for every kubectl command of the defaults", func() {
 			merged := mergeAllowedKubectlCommands(ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands,
-				&dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+				&dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 					ApiResources: new(false),
 					ApiVersions:  new(false),
 					Auth:         new(false),
@@ -1169,7 +1221,7 @@ var _ = Describe("component settings", func() {
 		})
 
 		It("should report settings that disable every kubectl command as invalid", func() {
-			Expect(invalidSettings(allowedKubectlCommands(dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+			Expect(invalidSettings(allowedKubectlCommands(dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 				ApiResources: new(false),
 				ApiVersions:  new(false),
 				Auth:         new(false),
@@ -1179,14 +1231,14 @@ var _ = Describe("component settings", func() {
 				Top:          new(false),
 				Version:      new(false),
 			}), nil)).To(ConsistOf(
-				"spec.components.agent0Connector.allowedKubectlCommands: Forbidden: at least one kubectl command needs " +
-					"to be enabled, set spec.agent0Connector.enabled to false instead if Agent0 should not execute any " +
+				"spec.components.kubectlConnector.allowedKubectlCommands: Forbidden: at least one kubectl command needs " +
+					"to be enabled, set spec.kubectlConnector.enabled to false instead if the kubectl connector should not execute any " +
 					"kubectl command",
 			))
 		})
 
 		It("should accept settings that keep one kubectl command enabled", func() {
-			Expect(invalidSettings(allowedKubectlCommands(dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+			Expect(invalidSettings(allowedKubectlCommands(dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 				ApiResources: new(false),
 				ApiVersions:  new(false),
 				Auth:         new(false),
@@ -1605,7 +1657,7 @@ var _ = Describe("component settings", func() {
 				ExtraConfigDefaults,
 				ExtraConfigDefaults,
 				&dash0v1alpha1.OperatorConfigurationComponents{
-					Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{MaxConcurrentCommands: new(int32(4))},
+					KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{MaxConcurrentCommands: new(int32(4))},
 				},
 				&dash0v1alpha1.SignalControlComponents{
 					EdgeProxy: &dash0v1alpha1.EdgeProxySettings{Replicas: new(int32(3))},
@@ -1663,8 +1715,8 @@ var _ = Describe("component settings", func() {
 						},
 					},
 				},
-				Agent0Connector: &dash0v1alpha1.Agent0ConnectorSettings{
-					AllowedKubectlCommands: &dash0v1alpha1.Agent0ConnectorAllowedKubectlCommands{
+				KubectlConnector: &dash0v1alpha1.KubectlConnectorSettings{
+					AllowedKubectlCommands: &dash0v1alpha1.KubectlConnectorAllowedKubectlCommands{
 						Get:  new(false),
 						Logs: new(true),
 					},
@@ -1764,6 +1816,8 @@ var helmOnlyExtraConfigKeys = map[string]string{
 		"which has spec.transform",
 	"syntheticsWorkerInstances": "only used for the operator configuration resource that the operator creates from the " +
 		"Helm values, which has spec.syntheticsWorker.instances",
+	"kubernetesObjectCollectionCustomResources": "only used for the operator configuration resource that the operator " +
+		"creates from the Helm values, which has spec.kubernetesObjectCollection.customResources",
 }
 
 // componentSettingPrerequisites are the settings in spec.components that only take effect if other settings are set to

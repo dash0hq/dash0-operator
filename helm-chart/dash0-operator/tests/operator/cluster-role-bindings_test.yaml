@@ -71,7 +71,7 @@ tests:
         name: dash0-operator-manager-instrument
       not: true
 
-  - it: should not bind agent0-connector permissions by default
+  - it: should not bind kubectl connector permissions by default
     asserts:
       - containsDocument:
           kind: ClusterRoleBinding
@@ -84,10 +84,10 @@ tests:
           name: dash0-operator-manager-agent0-connector
         not: true
 
-  - it: should bind agent0-connector permissions if Agent0 connector is enabled
+  - it: should bind kubectl connector permissions if kubectl connector is enabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - containsDocument:
@@ -101,11 +101,11 @@ tests:
           name: dash0-operator-manager-agent0-connector
         documentIndex: 5
 
-  - it: should bind agent0-connector management permissions independently of telemetry collection
+  - it: should bind kubectl connector management permissions independently of telemetry collection
     set:
       operator:
         telemetryCollectionEnabled: false
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - hasDocuments:

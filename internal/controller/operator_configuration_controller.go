@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 
 	otelmetric "go.opentelemetry.io/otel/metric"
@@ -62,6 +64,9 @@ type OperatorConfigurationReconciler struct {
 	// exportTlsReferences holds the secret and config map keys that the tls settings of the exports of the operator
 	// configuration resource reference, as of the most recent reconciliation.
 	exportTlsReferences atomic.Pointer[exporters.TlsReferences]
+	// deprecatedFieldsReportedGenerations maps the name of an operator configuration resource to the generation for
+	// which the use of deprecated fields has been logged, so that it is logged once per generation.
+	deprecatedFieldsReportedGenerations sync.Map
 }
 
 const (
@@ -202,6 +207,29 @@ func (r *OperatorConfigurationReconciler) exportTlsReferenceRequests(
 	return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(operatorConfigurationResource.Get())}}
 }
 
+// reportDeprecatedFields logs a warning when the resource uses deprecated fields, once per generation of the resource.
+func (r *OperatorConfigurationReconciler) reportDeprecatedFields(
+	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
+	logger logd.Logger,
+) {
+	deprecatedFields := operatorConfigurationResource.Spec.DeprecatedKubectlConnectorFields()
+	name := operatorConfigurationResource.Name
+	if len(deprecatedFields) == 0 {
+		r.deprecatedFieldsReportedGenerations.Delete(name)
+		return
+	}
+	generation := operatorConfigurationResource.Generation
+	if reported, ok := r.deprecatedFieldsReportedGenerations.Load(name); ok && reported == generation {
+		return
+	}
+	r.deprecatedFieldsReportedGenerations.Store(name, generation)
+	messages := make([]string, 0, len(deprecatedFields))
+	for _, deprecatedField := range deprecatedFields {
+		messages = append(messages, dash0v1alpha1.DeprecatedKubectlConnectorFieldMessage(deprecatedField))
+	}
+	logger.Warn(strings.Join(messages, " "), "name", name, "generation", generation)
+}
+
 func (r *OperatorConfigurationReconciler) InitializeSelfMonitoringMetrics(
 	meter otelmetric.Meter,
 	metricNamePrefix string,
@@ -249,6 +277,7 @@ func (r *OperatorConfigurationReconciler) Reconcile(ctx context.Context, req ctr
 	if resourceDeleted {
 		logger.Info("Reconciling the deletion of the operator configuration resource", "name", req.Name)
 		r.exportTlsReferences.Store(nil)
+		r.deprecatedFieldsReportedGenerations.Delete(req.Name)
 		r.removeAllOperatorConfigurationSettings(ctx, logger)
 		r.ComponentSettingsConflictReporter.Report(ctx, logger)
 		if err = r.reconcileOpenTelemetryCollector(ctx, logger); err != nil {
@@ -292,6 +321,7 @@ func (r *OperatorConfigurationReconciler) Reconcile(ctx context.Context, req ctr
 		return ctrl.Result{}, nil
 	}
 	r.exportTlsReferences.Store(exporters.NewTlsReferences(operatorConfigurationResource.EffectiveExports()))
+	r.reportDeprecatedFields(operatorConfigurationResource, logger)
 
 	if _, err = resources.InitStatusConditions(
 		ctx,

@@ -300,7 +300,7 @@ tests:
               edge-proxy-pod-label: edge-proxy-pod-label-value
             podAnnotations:
               edge-proxy-pod-annotation: edge-proxy-pod-annotation-value
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           maxConcurrentCommands: 4
           allowedKubectlCommands:
@@ -1281,10 +1281,10 @@ tests:
           path: data['extra.yaml']
           pattern: targetAllocatorAllowSecretAccessInNamespaces
 
-  - it: should render agent0-connector labels and annotations when set
+  - it: should render kubectl connector labels and annotations when set
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           labels:
             a0c-label: a0c-label-value
@@ -1307,7 +1307,7 @@ tests:
             agent0ConnectorPodAnnotations:
               a0c-pod-annotation: a0c-pod-annotation-value
 
-  - it: should not render agent0-connector labels and annotations by default
+  - it: should not render kubectl connector labels and annotations by default
     asserts:
       - notMatchRegex:
           path: data['extra.yaml']
@@ -1322,10 +1322,10 @@ tests:
           path: data['extra.yaml']
           pattern: agent0ConnectorPodAnnotations
 
-  - it: should render the default agent0-connector container resources
+  - it: should render the default kubectl connector container resources
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchRegex:
@@ -1338,10 +1338,10 @@ tests:
               requests:
                 memory: 64Mi
 
-  - it: should render custom agent0-connector container resources
+  - it: should render custom kubectl connector container resources
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           containerResources:
             limits:
@@ -1364,20 +1364,20 @@ tests:
                 cpu: 20m
                 memory: 128Mi
 
-  - it: should render the default number of concurrent agent0-connector commands
+  - it: should render the default number of concurrent kubectl connector commands
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchRegex:
           path: data['extra.yaml']
           pattern: 'agent0ConnectorMaxConcurrentCommands: 2'
 
-  - it: should render a custom number of concurrent agent0-connector commands
+  - it: should render a custom number of concurrent kubectl connector commands
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           maxConcurrentCommands: 6
     asserts:
@@ -1385,26 +1385,26 @@ tests:
           path: data['extra.yaml']
           pattern: 'agent0ConnectorMaxConcurrentCommands: 6'
 
-  - it: should not render the number of concurrent agent0-connector commands when the agent0-connector is disabled
+  - it: should not render the number of concurrent kubectl connector commands when the kubectl connector is disabled
     asserts:
       - notMatchRegex:
           path: data['extra.yaml']
           pattern: agent0ConnectorMaxConcurrentCommands
 
-  - it: should disable pprof for the agent0-connector by default
+  - it: should disable pprof for the kubectl connector by default
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchRegex:
           path: data['extra.yaml']
           pattern: 'agent0ConnectorEnablePprof: false'
 
-  - it: should enable pprof for the agent0-connector when set
+  - it: should enable pprof for the kubectl connector when set
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           enablePprof: true
     asserts:
@@ -1412,26 +1412,26 @@ tests:
           path: data['extra.yaml']
           pattern: 'agent0ConnectorEnablePprof: true'
 
-  - it: should not render the agent0-connector pprof setting when the agent0-connector is disabled
+  - it: should not render the kubectl connector pprof setting when the kubectl connector is disabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enablePprof: true
     asserts:
       - notMatchRegex:
           path: data['extra.yaml']
           pattern: agent0ConnectorEnablePprof
 
-  - it: should not render custom agent0-connector cluster role rules by default
+  - it: should not render custom kubectl connector cluster role rules by default
     asserts:
       - notMatchRegex:
           path: data['extra.yaml']
           pattern: agent0ConnectorClusterRoleRules
 
-  - it: should not render custom agent0-connector cluster role rules when the agent0-connector is disabled
+  - it: should not render custom kubectl connector cluster role rules when the kubectl connector is disabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
           clusterRole:
             rules:
@@ -1445,10 +1445,10 @@ tests:
           path: data['extra.yaml']
           pattern: agent0ConnectorClusterRoleRules
 
-  - it: should render custom agent0-connector cluster role rules when set
+  - it: should render custom kubectl connector cluster role rules when set
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -1485,10 +1485,10 @@ tests:
                 verbs:
                 - get
 
-  - it: should reject custom agent0-connector cluster role rules with a write verb
+  - it: should reject custom kubectl connector cluster role rules with a write verb
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -1497,12 +1497,12 @@ tests:
                 verbs: ["get", "list", "patch"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: the verb "patch" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: the verb "patch" is not allowed'
 
-  - it: should render the default agent0-connector cluster role rules plus the additional rules when additional rules are set
+  - it: should render the default kubectl connector cluster role rules plus the additional rules when additional rules are set
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1524,10 +1524,10 @@ tests:
           path: data['extra.yaml']
           pattern: '    - /version/\n    verbs:\n    - get\n  - apiGroups:\n    - example.com\n    resources:\n    - widgets\n    verbs:\n    - get\n    - list\n'
 
-  - it: should not render agent0-connector cluster role rules when additional rules are set but the agent0-connector is disabled
+  - it: should not render kubectl connector cluster role rules when additional rules are set but the kubectl connector is disabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
           clusterRole:
             additionalRules:
@@ -1539,10 +1539,10 @@ tests:
           path: data['extra.yaml']
           pattern: agent0ConnectorClusterRoleRules
 
-  - it: should reject additional agent0-connector cluster role rules with a write verb
+  - it: should reject additional kubectl connector cluster role rules with a write verb
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1551,12 +1551,12 @@ tests:
                 verbs: ["get", "list", "patch"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.additionalRules\[0\]: the verb "patch" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.additionalRules\[0\]: the verb "patch" is not allowed'
 
-  - it: should render the default allowed kubectl commands for the agent0-connector
+  - it: should render the default allowed kubectl commands for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchRegex:
@@ -1574,20 +1574,20 @@ tests:
               top: true
               version: true
 
-  - it: should reject unsetting allowedKubectlCommands for the agent0-connector
+  - it: should reject unsetting allowedKubectlCommands for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           allowedKubectlCommands: null
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.allowedKubectlCommands must not be empty, at least one kubectl command needs to be enabled'
+          errorPattern: 'operator.kubectlConnector.allowedKubectlCommands must not be empty, at least one kubectl command needs to be enabled'
 
   - it: should reject configurations where all kubectl commands are disabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           allowedKubectlCommands:
             api-resources: false
@@ -1602,45 +1602,45 @@ tests:
             version: false
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.allowedKubectlCommands does not enable any kubectl command, at least one kubectl command needs to be set to true'
+          errorPattern: 'operator.kubectlConnector.allowedKubectlCommands does not enable any kubectl command, at least one kubectl command needs to be set to true'
 
-  - it: should reject an unknown kubectl command in the allowed kubectl commands for the agent0-connector
+  - it: should reject an unknown kubectl command in the allowed kubectl commands for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           allowedKubectlCommands:
             foo: true
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.allowedKubectlCommands.foo: "foo" is not a kubectl command supported by the agent0-connector'
+          errorPattern: 'operator.kubectlConnector.allowedKubectlCommands.foo: "foo" is not a kubectl command supported by the kubectl connector'
 
-  - it: should reject a non-boolean value in the allowed kubectl commands for the agent0-connector
+  - it: should reject a non-boolean value in the allowed kubectl commands for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           allowedKubectlCommands:
             logs: "yes"
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.allowedKubectlCommands.logs: the value must be true or false, but it is "yes"'
+          errorPattern: 'operator.kubectlConnector.allowedKubectlCommands.logs: the value must be true or false, but it is "yes"'
 
-  - it: should reject enabling "kubectl describe" in the allowed kubectl commands for the agent0-connector
+  - it: should reject enabling "kubectl describe" in the allowed kubectl commands for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           allowedKubectlCommands:
             describe: true
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.allowedKubectlCommands.describe: "kubectl describe" cannot be enabled'
+          errorPattern: 'operator.kubectlConnector.allowedKubectlCommands.describe: "kubectl describe" cannot be enabled'
 
-  - it: should render the default agent0-connector tolerations and node affinity
+  - it: should render the default kubectl connector tolerations and node affinity
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchRegex:
@@ -1661,10 +1661,10 @@ tests:
                     values:
                     - linux
 
-  - it: should not render any agent0-connector settings while the agent0-connector is disabled
+  - it: should not render any kubectl connector settings while the kubectl connector is disabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: false
           containerResources:
             limits:
@@ -2706,6 +2706,347 @@ tests:
                     name: dash0-synthetics-worker-token
                 locationId: install-local
                 replicas: 2
+
+  - it: should fail if an instance enables browser checks while they are disabled chart-wide
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          token: token
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          browserChecks:
+            enabled: false
+          instances:
+            - locationId: install-local
+              authorization:
+                token: token
+              browserChecks:
+                enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.syntheticsWorker.instances[].browserChecks.enabled is set to true for the instance with locationId install-local, but operator.syntheticsWorker.browserChecks.enabled is false. Please set operator.syntheticsWorker.browserChecks.enabled=true, or remove browserChecks.enabled from the instance."
+
+  - it: should render an instance with browser checks if they are enabled chart-wide
+    set:
+      operator:
+        dash0Export:
+          enabled: true
+          endpoint: ingress.dash0.com:4317
+          token: token
+        syntheticsWorker:
+          enabled: true
+          serverAddress: ingress.dash0.com:443
+          browserChecks:
+            enabled: true
+          instances:
+            - locationId: install-local
+              authorization:
+                token: token
+              browserChecks:
+                enabled: true
+    asserts:
+      - notFailedTemplate: {}
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: "browserChecks:\\n\\s+enabled: true"
+
+  - it: should render the custom resources for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: |-
+            .*
+            kubernetesObjectCollectionCustomResources:
+              - group: cert-manager.io
+                includeUpdates: true
+                resource: certificates
+
+  - it: should reject a custom resource kind that is listed twice
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+            - group: argoproj.io
+              resource: applications
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.kubernetesObjectCollection.customResources lists the group cert-manager.io with the resource certificates more than once."
+
+  - it: should accept the same resource name in different groups
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: serving.knative.dev
+              resource: services
+            - group: example.com
+              resource: services
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: should reject more than 100 custom resource kinds
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: example.com
+              resource: kind0
+            - group: example.com
+              resource: kind1
+            - group: example.com
+              resource: kind2
+            - group: example.com
+              resource: kind3
+            - group: example.com
+              resource: kind4
+            - group: example.com
+              resource: kind5
+            - group: example.com
+              resource: kind6
+            - group: example.com
+              resource: kind7
+            - group: example.com
+              resource: kind8
+            - group: example.com
+              resource: kind9
+            - group: example.com
+              resource: kind10
+            - group: example.com
+              resource: kind11
+            - group: example.com
+              resource: kind12
+            - group: example.com
+              resource: kind13
+            - group: example.com
+              resource: kind14
+            - group: example.com
+              resource: kind15
+            - group: example.com
+              resource: kind16
+            - group: example.com
+              resource: kind17
+            - group: example.com
+              resource: kind18
+            - group: example.com
+              resource: kind19
+            - group: example.com
+              resource: kind20
+            - group: example.com
+              resource: kind21
+            - group: example.com
+              resource: kind22
+            - group: example.com
+              resource: kind23
+            - group: example.com
+              resource: kind24
+            - group: example.com
+              resource: kind25
+            - group: example.com
+              resource: kind26
+            - group: example.com
+              resource: kind27
+            - group: example.com
+              resource: kind28
+            - group: example.com
+              resource: kind29
+            - group: example.com
+              resource: kind30
+            - group: example.com
+              resource: kind31
+            - group: example.com
+              resource: kind32
+            - group: example.com
+              resource: kind33
+            - group: example.com
+              resource: kind34
+            - group: example.com
+              resource: kind35
+            - group: example.com
+              resource: kind36
+            - group: example.com
+              resource: kind37
+            - group: example.com
+              resource: kind38
+            - group: example.com
+              resource: kind39
+            - group: example.com
+              resource: kind40
+            - group: example.com
+              resource: kind41
+            - group: example.com
+              resource: kind42
+            - group: example.com
+              resource: kind43
+            - group: example.com
+              resource: kind44
+            - group: example.com
+              resource: kind45
+            - group: example.com
+              resource: kind46
+            - group: example.com
+              resource: kind47
+            - group: example.com
+              resource: kind48
+            - group: example.com
+              resource: kind49
+            - group: example.com
+              resource: kind50
+            - group: example.com
+              resource: kind51
+            - group: example.com
+              resource: kind52
+            - group: example.com
+              resource: kind53
+            - group: example.com
+              resource: kind54
+            - group: example.com
+              resource: kind55
+            - group: example.com
+              resource: kind56
+            - group: example.com
+              resource: kind57
+            - group: example.com
+              resource: kind58
+            - group: example.com
+              resource: kind59
+            - group: example.com
+              resource: kind60
+            - group: example.com
+              resource: kind61
+            - group: example.com
+              resource: kind62
+            - group: example.com
+              resource: kind63
+            - group: example.com
+              resource: kind64
+            - group: example.com
+              resource: kind65
+            - group: example.com
+              resource: kind66
+            - group: example.com
+              resource: kind67
+            - group: example.com
+              resource: kind68
+            - group: example.com
+              resource: kind69
+            - group: example.com
+              resource: kind70
+            - group: example.com
+              resource: kind71
+            - group: example.com
+              resource: kind72
+            - group: example.com
+              resource: kind73
+            - group: example.com
+              resource: kind74
+            - group: example.com
+              resource: kind75
+            - group: example.com
+              resource: kind76
+            - group: example.com
+              resource: kind77
+            - group: example.com
+              resource: kind78
+            - group: example.com
+              resource: kind79
+            - group: example.com
+              resource: kind80
+            - group: example.com
+              resource: kind81
+            - group: example.com
+              resource: kind82
+            - group: example.com
+              resource: kind83
+            - group: example.com
+              resource: kind84
+            - group: example.com
+              resource: kind85
+            - group: example.com
+              resource: kind86
+            - group: example.com
+              resource: kind87
+            - group: example.com
+              resource: kind88
+            - group: example.com
+              resource: kind89
+            - group: example.com
+              resource: kind90
+            - group: example.com
+              resource: kind91
+            - group: example.com
+              resource: kind92
+            - group: example.com
+              resource: kind93
+            - group: example.com
+              resource: kind94
+            - group: example.com
+              resource: kind95
+            - group: example.com
+              resource: kind96
+            - group: example.com
+              resource: kind97
+            - group: example.com
+              resource: kind98
+            - group: example.com
+              resource: kind99
+            - group: example.com
+              resource: kind100
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.kubernetesObjectCollection.customResources has 101 entries, but at most 100 are allowed."
+
+  - it: should reject a custom resource group that is longer than 253 characters
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io
+              resource: certificates
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: the group aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io in operator.kubernetesObjectCollection.customResources is longer than 253 characters."
+
+  - it: should reject a custom resource name that is longer than 63 characters
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: the resource rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr in operator.kubernetesObjectCollection.customResources is longer than 63 characters."
+
+  - it: should reject a custom resource entry without a resource
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each entry in operator.kubernetesObjectCollection.customResources needs a resource."
+
+  - it: should not render custom resources for Kubernetes object collection by default
+    asserts:
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: kubernetesObjectCollectionCustomResources
 
   - it: should not render the synthetics-worker instances if the synthetics-worker is disabled
     set:

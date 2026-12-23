@@ -128,23 +128,20 @@ type Dash0MonitoringSpec struct {
 type InstrumentWorkloads struct {
 	// Which events trigger the instrumentation of workloads in the target namespace, and whether workloads or pods are
 	// instrumented:
-	// * `all` (default): The operator instruments existing workloads when the Dash0 monitoring resource is deployed,
-	//   instruments existing workloads or updates their instrumentation when the operator starts or restarts (e.g. when
-	//   it is updated), and instruments new workloads when they are deployed and changed workloads when they are
-	//   updated. Instrumenting existing workloads restarts their pods.
-	// * `created-and-updated`: The operator only instruments new workloads when they are deployed and changed workloads
-	//   when they are updated. This avoids pod restarts when the monitoring resource is deployed or the operator
-	//   restarts.
-	// * `pods`: The operator does not modify workloads (deployments, daemon sets, stateful sets, replica sets, jobs, cron
-	//   jobs), but instruments each pod when it is created. It never restarts pods: Existing pods keep their state until
-	//   they are recreated (e.g. by the next rollout), also when the operator is updated, the mode is changed to `none`
-	//   or the monitoring resource is removed. Hence, a workload can run instrumented and uninstrumented pods side by
-	//   side. Instrumentation that a pod template still has from an earlier mode is removed with the next update of the
-	//   workload, unless that would replace pods that would not be replaced otherwise. If the mode is changed to `none`
-	//   or the monitoring resource is removed before that, the pod template is reverted, which replaces the pods. The
-	//   label selector is evaluated against the labels of the pod combined with those of its owners, the level closest
-	//   to the pod wins; the other modes only use the labels of the workload. Use this mode to avoid drift reports by
-	//   GitOps or infrastructure-as-code tools.
+	// * `all` (default): The operator instruments existing workloads when the Dash0 monitoring resource is deployed or
+	//   the operator (re)starts, and new or changed workloads when they are deployed or updated. Instrumenting existing
+	//   workloads restarts their pods.
+	// * `created-and-updated`: The operator only instruments new or changed workloads when they are deployed or
+	//   updated. This avoids pod restarts when the monitoring resource is deployed or the operator restarts.
+	// * `pods`: The operator does not modify workloads, but instruments each pod when it is created. It never restarts
+	//   pods: Existing pods keep their state until they are recreated (e.g. by the next rollout), also when the
+	//   operator is updated, the mode is changed to `none` or the monitoring resource is removed. Hence, a workload can
+	//   run instrumented and uninstrumented pods side by side. Instrumentation that a pod template still has from an
+	//   earlier mode is removed with the next update of the workload, unless that would replace pods that would not be
+	//   replaced otherwise. If the mode is changed to `none` or the monitoring resource is removed before that, the pod
+	//   template is reverted, which replaces the pods. The label selector is evaluated against the labels of the pod
+	//   combined with those of its owners, the level closest to the pod wins; the other modes only use the labels of
+	//   the workload. Use this mode to avoid drift reports by GitOps or infrastructure-as-code tools.
 	// * `none`: Workloads in the target namespace are never instrumented.
 	// If the operator configuration resource has `telemetryCollection.enabled=false`, the default is `none`, and any
 	// other mode is a validation error. Individual workloads can be excluded via the label dash0.com/enable=false or

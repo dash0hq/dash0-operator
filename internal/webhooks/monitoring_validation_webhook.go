@@ -54,6 +54,21 @@ const WarningMonitoringExportsWithTelemetryCollectionDisabled = "Telemetry colle
 	"this monitoring resource are not used for sending telemetry. Use spec.dash0Api to configure the Dash0 API " +
 	"connection for this namespace."
 
+// WarningMonitoringNonDash0ExportsInSceOnlyMode is the admission warning for a monitoring resource with gRPC or HTTP
+// exports while SCE-only mode is active, in which the SignalControl collector only sends telemetry to Dash0 exports.
+const WarningMonitoringNonDash0ExportsInSceOnlyMode = "SCE-only mode is active, the gRPC and HTTP exports of this " +
+	"monitoring resource are not used for sending telemetry. Only Dash0 exports are used in this mode. Without a Dash0 " +
+	"export in this monitoring resource, the telemetry of this namespace is sent to the Dash0 exports of the operator " +
+	"configuration resource."
+
+// WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode is the admission warning for a monitoring resource
+// with exports while SCE-only mode is active, but the SignalControl collector is not deployed, since there is no
+// operator configuration resource with a Dash0 export or no enabled Dash0SignalControl resource.
+const WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode = "Telemetry collection is disabled. The " +
+	"Dash0 exports of this monitoring resource are only used for sending telemetry once the operator configuration " +
+	"resource has a Dash0 export and an enabled Dash0SignalControl resource exists. gRPC and HTTP exports are not " +
+	"used. Use spec.dash0Api to configure the Dash0 API connection for this namespace."
+
 const ErrorMessageMonitoringGrpcExportInvalidInsecure = "The provided Dash0 monitoring resource has both insecure and insecureSkipVerify " +
 	"explicitly enabled for the GRPC export. This is an invalid combination. " +
 	"Please set at most one of these two flags to true."
@@ -84,23 +99,28 @@ type MonitoringValidationWebhookHandler struct {
 	operatorNamespace                 string
 	telemetryCollectionEnabledViaHelm bool
 	instrumentationEnabledViaHelm     bool
+	signalControlSceOnlyMode          bool
 }
 
 // NewMonitoringValidationWebhookHandler creates the validation webhook handler for monitoring resources. If
 // telemetryCollectionEnabledViaHelm is false, monitoring resources that enable instrumentation or telemetry collection
 // are rejected. If instrumentationEnabledViaHelm is false, monitoring resources with instrumentWorkloads.mode other
-// than none are rejected.
+// than none are rejected. If signalControlSceOnlyMode is true, Dash0 exports of monitoring resources get no warning
+// while an available operator configuration resource with a Dash0 export and an enabled Dash0SignalControl resource
+// exist, since the SignalControl collector uses them, and gRPC and HTTP exports get a warning that they are not used.
 func NewMonitoringValidationWebhookHandler(
 	k8sClient client.Client,
 	operatorNamespace string,
 	telemetryCollectionEnabledViaHelm bool,
 	instrumentationEnabledViaHelm bool,
+	signalControlSceOnlyMode bool,
 ) *MonitoringValidationWebhookHandler {
 	return &MonitoringValidationWebhookHandler{
 		Client:                            k8sClient,
 		operatorNamespace:                 operatorNamespace,
 		telemetryCollectionEnabledViaHelm: telemetryCollectionEnabledViaHelm,
 		instrumentationEnabledViaHelm:     instrumentationEnabledViaHelm,
+		signalControlSceOnlyMode:          signalControlSceOnlyMode,
 	}
 }
 
@@ -260,7 +280,7 @@ func (h *MonitoringValidationWebhookHandler) Handle(ctx context.Context, request
 	}
 
 	warnings := deprecatedLogRecordsFilterWarnings(monitoringResource.Spec.Filter, "spec.filter")
-	warnings = append(warnings, h.exportWarnings(availableOperatorConfigurations, monitoringResource)...)
+	warnings = append(warnings, h.exportWarnings(ctx, availableOperatorConfigurations, monitoringResource, logger)...)
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
@@ -421,7 +441,8 @@ func (h *MonitoringValidationWebhookHandler) validateExport(
 	}
 
 	if h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
-		// Exports are not used for telemetry, a missing default export is not a problem.
+		// Exports are not used for telemetry, except for Dash0 exports in SCE-only mode, which only take effect once the
+		// SignalControl collector is deployed. A missing default export is not rejected.
 		return admission.Response{}, false
 	}
 
@@ -478,15 +499,36 @@ func (h *MonitoringValidationWebhookHandler) isTelemetryCollectionDisabled(
 // exportWarnings returns admission warnings for export and Dash0 API settings which are valid, but either deprecated
 // or without effect.
 func (h *MonitoringValidationWebhookHandler) exportWarnings(
+	ctx context.Context,
 	availableOperatorConfigurations []dash0v1alpha1.Dash0OperatorConfiguration,
 	monitoringResource *dash0v1beta1.Dash0Monitoring,
+	logger logd.Logger,
 ) []string {
 	var warnings []string
 	if dash0common.UsesDeprecatedApiEndpoint(monitoringResource.EffectiveExports()) {
 		warnings = append(warnings, WarningMonitoringDeprecatedApiEndpoint)
 	}
-	if monitoringResource.HasExportsConfigured() && h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
-		warnings = append(warnings, WarningMonitoringExportsWithTelemetryCollectionDisabled)
+	if !monitoringResource.HasExportsConfigured() || !h.isTelemetryCollectionDisabled(availableOperatorConfigurations) {
+		return warnings
+	}
+	if !h.signalControlSceOnlyMode {
+		return append(warnings, WarningMonitoringExportsWithTelemetryCollectionDisabled)
+	}
+	// The SignalControl collector, which uses the Dash0 exports in SCE-only mode, is only deployed when the operator
+	// configuration has a Dash0 export and an enabled Dash0SignalControl resource exists.
+	if len(availableOperatorConfigurations) == 0 || !availableOperatorConfigurations[0].HasDash0ExportConfigured() {
+		return append(warnings, WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode)
+	}
+	if signalControlEnabled, _, err := hasEnabledSignalControl(ctx, h.Client); err != nil {
+		logger.Error(err, "Cannot check whether an enabled Dash0SignalControl resource exists to validate the "+
+			"monitoring resource request.")
+	} else if !signalControlEnabled {
+		return append(warnings, WarningMonitoringExportsWithoutSignalControlCollectorInSceOnlyMode)
+	}
+	if slices.ContainsFunc(monitoringResource.EffectiveExports(), func(export dash0common.Export) bool {
+		return export.Grpc != nil || export.Http != nil
+	}) {
+		warnings = append(warnings, WarningMonitoringNonDash0ExportsInSceOnlyMode)
 	}
 	return warnings
 }

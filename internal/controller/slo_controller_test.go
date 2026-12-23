@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -44,8 +45,14 @@ const (
 	sloOriginPatternAlternative = "dash0-operator_%s_test-dataset-alt_test-namespace_test-slo"
 	sloManagedByLabel           = "dash0.com/managed-by-operator"
 
-	sloFailedCheckoutRequestsQuery = `http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code=~"5.."}`
-	sloCheckoutLatencyQuery        = `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))`
+	sloEnableDefaultCheckRulesAnnotation = "dash0.com/enable-default-check-rules"
+	sloBuiltInAlertEnabledAnnotation     = "dash0.com/built-in-alert-enabled"
+	sloWindowStartAnnotation             = "dash0.com/window-start"
+
+	sloCheckoutRequestsQuery           = `http_server_request_duration_seconds_count{service_name="checkout"}`
+	sloSuccessfulCheckoutRequestsQuery = `http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code!~"5.."}`
+	sloFailedCheckoutRequestsQuery     = `http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code=~"5.."}`
+	sloCheckoutLatencyQuery            = `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))`
 )
 
 var (
@@ -352,6 +359,136 @@ var _ = Describe(
 					},
 				)
 
+				DescribeTable(
+					"sends the dash0.com/enable-default-check-rules annotation to Dash0 unchanged",
+					func(enableDefaultCheckRules string) {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+
+						sloResource := createSLOResource()
+						sloResource.Annotations[sloEnableDefaultCheckRulesAnnotation] = enableDefaultCheckRules
+						expectedAnnotations := maps.Clone(sloResource.Annotations)
+
+						var sentAnnotations map[string]string
+						gock.New(ApiEndpointTest).
+							Put(defaultExpectedPathSLO).
+							MatchHeader("Authorization", AuthorizationHeaderTest).
+							MatchParam("dataset", DatasetCustomTest).
+							AddMatcher(recordSLORequestAnnotations(&sentAnnotations)).
+							Times(1).
+							Reply(200).
+							JSON(sloPutResponse(clusterId, sloOriginPattern, DatasetCustomTest))
+						defer gock.Off()
+
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						result, err := sloReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{
+									Namespace: TestNamespaceName,
+									Name:      sloName,
+								},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+
+						verifySLOSynchronizationStatus(
+							ctx,
+							k8sClient,
+							dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+							testStartedAt,
+							sloId,
+							fmt.Sprintf(sloOriginPattern, clusterId),
+							ApiEndpointStandardizedTest,
+							DatasetCustomTest,
+							"",
+						)
+						Expect(gock.IsDone()).To(BeTrue())
+						Expect(sentAnnotations).To(Equal(expectedAnnotations))
+					},
+					Entry("set to false", "false"),
+					Entry("set to true", "true"),
+				)
+
+				DescribeTable(
+					"does not write the server-managed annotations of the Dash0 response back to the SLO resource",
+					func(resourceAnnotations map[string]string, responseAnnotations map[string]any) {
+						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
+
+						response := sloPutResponse(clusterId, sloOriginPattern, DatasetCustomTest)
+						response["metadata"].(map[string]any)["annotations"] = responseAnnotations
+						gock.New(ApiEndpointTest).
+							Put(defaultExpectedPathSLO).
+							MatchHeader("Authorization", AuthorizationHeaderTest).
+							MatchParam("dataset", DatasetCustomTest).
+							Times(1).
+							Reply(200).
+							JSON(response)
+						defer gock.Off()
+
+						sloResource := createSLOResource()
+						maps.Copy(sloResource.Annotations, resourceAnnotations)
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+						beforeSynchronization := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), beforeSynchronization)).
+							To(Succeed())
+
+						result, err := sloReconciler.Reconcile(
+							ctx, reconcile.Request{
+								NamespacedName: types.NamespacedName{
+									Namespace: TestNamespaceName,
+									Name:      sloName,
+								},
+							},
+						)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(result).To(Equal(reconcile.Result{}))
+
+						verifySLOSynchronizationStatus(
+							ctx,
+							k8sClient,
+							dash0common.Dash0ApiResourceSynchronizationStatusSuccessful,
+							testStartedAt,
+							sloId,
+							fmt.Sprintf(sloOriginPattern, clusterId),
+							ApiEndpointStandardizedTest,
+							DatasetCustomTest,
+							"",
+						)
+						Expect(gock.IsDone()).To(BeTrue())
+
+						afterSynchronization := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), afterSynchronization)).
+							To(Succeed())
+						Expect(afterSynchronization.Annotations).To(Equal(beforeSynchronization.Annotations))
+						Expect(afterSynchronization.Annotations).ToNot(HaveKey(sloBuiltInAlertEnabledAnnotation))
+						Expect(afterSynchronization.Annotations).ToNot(HaveKey(sloWindowStartAnnotation))
+						Expect(afterSynchronization.Generation).To(Equal(beforeSynchronization.Generation))
+						Expect(
+							sloPredicate{}.Update(
+								event.UpdateEvent{ObjectOld: beforeSynchronization, ObjectNew: afterSynchronization},
+							),
+						).To(BeFalse(), "writing the synchronization status must not trigger another reconcile request")
+					},
+					Entry(
+						"the annotation set to false",
+						map[string]string{sloEnableDefaultCheckRulesAnnotation: "false"},
+						map[string]any{
+							sloEnableDefaultCheckRulesAnnotation: "false",
+							sloBuiltInAlertEnabledAnnotation:     "false",
+							sloWindowStartAnnotation:             "2026-12-01T00:00:00Z",
+						},
+					),
+					Entry(
+						"the annotation absent",
+						map[string]string{},
+						map[string]any{
+							sloBuiltInAlertEnabledAnnotation: "true",
+							sloWindowStartAnnotation:         "2026-12-01T00:00:00Z",
+						},
+					),
+				)
+
 				It(
 					"deletes an SLO", func() {
 						EnsureMonitoringResourceWithoutExportExistsAndIsAvailable(ctx, k8sClient)
@@ -591,6 +728,78 @@ var _ = Describe(
 									"value":           0.5,
 									"timeSliceWindow": "1m",
 									"timeSliceTarget": float64(1),
+								},
+							},
+						}))
+					},
+				)
+
+				It(
+					"carries a ratio indicator with Timeslices budgeting and timeSliceTarget into the SLO API body", func() {
+						resultingSLO := mapSLOYamlToApiBody(sloReconciler, sloYamlForMappingRatioTimeslices, logger)
+						Expect(resultingSLO["spec"]).To(Equal(map[string]any{
+							"budgetingMethod": "Timeslices",
+							"indicator": map[string]any{
+								"spec": map[string]any{
+									"ratioMetric": map[string]any{
+										"good": map[string]any{
+											"metricSource": map[string]any{
+												"type": "Prometheus",
+												"spec": map[string]any{
+													"query": sloSuccessfulCheckoutRequestsQuery,
+												},
+											},
+										},
+										"total": map[string]any{
+											"metricSource": map[string]any{
+												"type": "Prometheus",
+												"spec": map[string]any{
+													"query": sloCheckoutRequestsQuery,
+												},
+											},
+										},
+									},
+								},
+							},
+							"objectives": []any{
+								map[string]any{
+									"displayName":     "99% good minutes",
+									"target":          0.99,
+									"timeSliceWindow": "1m",
+									"timeSliceTarget": 0.95,
+								},
+							},
+						}))
+					},
+				)
+
+				It(
+					"carries a threshold indicator with Occurrences budgeting into the SLO API body", func() {
+						resultingSLO := mapSLOYamlToApiBody(
+							sloReconciler,
+							sloYamlForMappingThresholdOccurrences,
+							logger,
+						)
+						Expect(resultingSLO["spec"]).To(Equal(map[string]any{
+							"budgetingMethod": "Occurrences",
+							"indicator": map[string]any{
+								"spec": map[string]any{
+									"thresholdMetric": map[string]any{
+										"metricSource": map[string]any{
+											"type": "Prometheus",
+											"spec": map[string]any{
+												"query": sloCheckoutLatencyQuery,
+											},
+										},
+									},
+								},
+							},
+							"objectives": []any{
+								map[string]any{
+									"displayName": "p95 latency below 500ms",
+									"target":      0.99,
+									"op":          "lt",
+									"value":       0.5,
 								},
 							},
 						}))
@@ -999,12 +1208,7 @@ spec:
 				DescribeTable(
 					"checks that a threshold value fits in a 32-bit float",
 					func(value any, expectedResult gomegatypes.GomegaMatcher) {
-						unstructuredSLO, err := structToMap(createThresholdSLOResource())
-						Expect(err).ToNot(HaveOccurred())
-						objectives, _, err := unstructured.NestedSlice(unstructuredSLO.Object, "spec", "objectives")
-						Expect(err).ToNot(HaveOccurred())
-						objectives[0].(map[string]any)["value"] = value
-						Expect(unstructured.SetNestedSlice(unstructuredSLO.Object, objectives, "spec", "objectives")).To(Succeed())
+						unstructuredSLO := sloWithObjectiveField(createThresholdSLOResource(), "value", value)
 						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(expectedResult)
 					},
 					Entry("an integer", int64(500), Succeed()),
@@ -1015,63 +1219,26 @@ spec:
 				)
 
 				DescribeTable(
-					"rejects a ratio SLO with fields of threshold SLOs",
-					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
-						sloResource := createSLOResource()
-						modify(sloResource)
-						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					"checks the timeSliceTarget of a threshold SLO with Timeslices budgeting",
+					func(timeSliceTarget any, expectedResult gomegatypes.GomegaMatcher) {
+						unstructuredSLO := sloWithObjectiveField(createThresholdSLOResource(), "timeSliceTarget", timeSliceTarget)
+						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(expectedResult)
 					},
+					Entry("an integer 1", int64(1), Succeed()),
+					Entry("a float 1", 1.0, Succeed()),
 					Entry(
-						"Timeslices budgeting", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.BudgetingMethod = "Timeslices"
-						},
-						"budgetingMethod Timeslices requires a thresholdMetric indicator",
+						"a fraction", 0.99, MatchError(ContainSubstring("the timeSliceTarget of a thresholdMetric SLO must be 1")),
 					),
-					Entry(
-						"a thresholdMetric next to the ratioMetric", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Indicator.Spec.ThresholdMetric = thresholdMetric(sloCheckoutLatencyQuery)
-						},
-						"exactly one of ratioMetric or thresholdMetric must be set",
-					),
-					Entry(
-						"op", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Objectives[0].Op = "lt"
-						},
-						"op and value can only be set with budgetingMethod Timeslices",
-					),
-					Entry(
-						"value", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Objectives[0].Value = ptr.To(float32(0.5))
-						},
-						"op and value can only be set with budgetingMethod Timeslices",
-					),
-					Entry(
-						"timeSliceWindow", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
-						},
-						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
-					),
-					Entry(
-						"timeSliceTarget", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(1))
-						},
-						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
-					),
+					Entry("above 1", 1.5, MatchError(ContainSubstring("timeSliceTarget in body should be less than or equal to 1"))),
 				)
 
 				DescribeTable(
-					"rejects a threshold SLO that the Dash0 API rejects",
+					"rejects a threshold SLO with Timeslices budgeting that the Dash0 API rejects",
 					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
 						sloResource := createThresholdSLOResource()
 						modify(sloResource)
 						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
 					},
-					Entry(
-						"Occurrences budgeting", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.BudgetingMethod = "Occurrences"
-						},
-						"a thresholdMetric indicator requires budgetingMethod Timeslices",
-					),
 					Entry(
 						"RatioTimeslices budgeting", func(sloResource *openslov1.SLO) {
 							sloResource.Spec.BudgetingMethod = "RatioTimeslices"
@@ -1084,7 +1251,7 @@ spec:
 								RatioMetric: createSLOResource().Spec.Indicator.Spec.RatioMetric,
 							}
 						},
-						"budgetingMethod Timeslices requires a thresholdMetric indicator",
+						"op and value can only be set with a thresholdMetric indicator",
 					),
 					Entry(
 						"a ratioMetric next to the thresholdMetric", func(sloResource *openslov1.SLO) {
@@ -1102,13 +1269,13 @@ spec:
 						"no op", func(sloResource *openslov1.SLO) {
 							sloResource.Spec.Objectives[0].Op = ""
 						},
-						"the objective of a Timeslices SLO must set op and value",
+						"the objective of a thresholdMetric SLO must set op and value",
 					),
 					Entry(
 						"no value", func(sloResource *openslov1.SLO) {
 							sloResource.Spec.Objectives[0].Value = nil
 						},
-						"the objective of a Timeslices SLO must set op and value",
+						"the objective of a thresholdMetric SLO must set op and value",
 					),
 					Entry(
 						"an op other than lt, lte, gt or gte", func(sloResource *openslov1.SLO) {
@@ -1123,16 +1290,165 @@ spec:
 						`supported values: "1m"`,
 					),
 					Entry(
-						"a timeSliceTarget other than 1", func(sloResource *openslov1.SLO) {
-							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(0.99))
-						},
-						"timeSliceTarget in body should be greater than or equal to 1",
-					),
-					Entry(
 						"neither target nor targetPercent", func(sloResource *openslov1.SLO) {
 							sloResource.Spec.Objectives[0].Target = nil
 						},
 						"exactly one of target or targetPercent must be set",
+					),
+				)
+
+				It(
+					"accepts a threshold SLO with Occurrences budgeting and stores all of its fields", func() {
+						sloResource := createThresholdOccurrencesSLOResource()
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						storedSLO := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), storedSLO)).To(Succeed())
+						Expect(storedSLO.Spec).To(Equal(sloResource.Spec))
+					},
+				)
+
+				DescribeTable(
+					"rejects a threshold SLO with Occurrences budgeting that the Dash0 API rejects",
+					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
+						sloResource := createThresholdOccurrencesSLOResource()
+						modify(sloResource)
+						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					},
+					Entry(
+						"no op", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = ""
+						},
+						"the objective of a thresholdMetric SLO must set op and value",
+					),
+					Entry(
+						"no value", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Value = nil
+						},
+						"the objective of a thresholdMetric SLO must set op and value",
+					),
+					Entry(
+						"timeSliceWindow", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+					Entry(
+						"timeSliceTarget", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(1))
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+				)
+
+				DescribeTable(
+					"rejects a ratio SLO with Occurrences budgeting that the Dash0 API rejects",
+					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
+						sloResource := createSLOResource()
+						modify(sloResource)
+						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					},
+					Entry(
+						"a thresholdMetric next to the ratioMetric", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Indicator.Spec.ThresholdMetric = thresholdMetric(sloCheckoutLatencyQuery)
+						},
+						"exactly one of ratioMetric or thresholdMetric must be set",
+					),
+					Entry(
+						"op", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = "lt"
+						},
+						"op and value can only be set with a thresholdMetric indicator",
+					),
+					Entry(
+						"value", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Value = ptr.To(float32(0.5))
+						},
+						"op and value can only be set with a thresholdMetric indicator",
+					),
+					Entry(
+						"timeSliceWindow", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+					Entry(
+						"timeSliceTarget", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceTarget = ptr.To(float32(1))
+						},
+						"timeSliceWindow and timeSliceTarget can only be set with budgetingMethod Timeslices",
+					),
+				)
+
+				It(
+					"accepts a ratio SLO with Timeslices budgeting and stores all of its fields", func() {
+						sloResource := createRatioTimeslicesSLOResource()
+						sloResource.Spec.Objectives[0].TimeSliceWindow = "1m"
+						Expect(k8sClient.Create(ctx, sloResource)).To(Succeed())
+
+						storedSLO := &openslov1.SLO{}
+						Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(sloResource), storedSLO)).To(Succeed())
+						Expect(storedSLO.Spec).To(Equal(sloResource.Spec))
+					},
+				)
+
+				DescribeTable(
+					"checks the timeSliceTarget of a ratio SLO with Timeslices budgeting",
+					func(timeSliceTarget any, expectedResult gomegatypes.GomegaMatcher) {
+						unstructuredSLO := sloWithObjectiveField(
+							createRatioTimeslicesSLOResource(),
+							"timeSliceTarget",
+							timeSliceTarget,
+						)
+						Expect(k8sClient.Create(ctx, unstructuredSLO)).To(expectedResult)
+					},
+					Entry("an integer 1", int64(1), Succeed()),
+					Entry("a fraction", 0.95, Succeed()),
+					Entry("a small fraction", 0.001, Succeed()),
+					Entry("0", int64(0), MatchError(ContainSubstring("timeSliceTarget in body should be greater than 0"))),
+					Entry(
+						"a negative fraction",
+						-0.5,
+						MatchError(ContainSubstring("timeSliceTarget in body should be greater than 0")),
+					),
+					Entry("above 1", 1.5, MatchError(ContainSubstring("timeSliceTarget in body should be less than or equal to 1"))),
+					Entry(
+						"an integer above 1",
+						int64(2),
+						MatchError(ContainSubstring("timeSliceTarget in body should be less than or equal to 1")),
+					),
+				)
+
+				DescribeTable(
+					"rejects a ratio SLO with Timeslices budgeting that the Dash0 API rejects",
+					func(modify func(sloResource *openslov1.SLO), expectedMessage string) {
+						sloResource := createRatioTimeslicesSLOResource()
+						modify(sloResource)
+						Expect(k8sClient.Create(ctx, sloResource)).To(MatchError(ContainSubstring(expectedMessage)))
+					},
+					Entry(
+						"no timeSliceTarget", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceTarget = nil
+						},
+						"the objective of a ratioMetric SLO with budgetingMethod Timeslices must set timeSliceTarget",
+					),
+					Entry(
+						"op", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Op = "gte"
+						},
+						"op and value can only be set with a thresholdMetric indicator",
+					),
+					Entry(
+						"value", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].Value = ptr.To(float32(0.95))
+						},
+						"op and value can only be set with a thresholdMetric indicator",
+					),
+					Entry(
+						"a timeSliceWindow other than 1m", func(sloResource *openslov1.SLO) {
+							sloResource.Spec.Objectives[0].TimeSliceWindow = "5m"
+						},
+						`supported values: "1m"`,
 					),
 				)
 			},
@@ -1221,6 +1537,54 @@ spec:
     - target: 0.99
 `
 
+const sloYamlForMappingRatioTimeslices = `
+apiVersion: openslo.com/v1
+kind: SLO
+metadata:
+  name: test-slo
+spec:
+  budgetingMethod: Timeslices
+  indicator:
+    spec:
+      ratioMetric:
+        good:
+          metricSource:
+            type: Prometheus
+            spec:
+              query: 'http_server_request_duration_seconds_count{service_name="checkout",http_response_status_code!~"5.."}'
+        total:
+          metricSource:
+            type: Prometheus
+            spec:
+              query: 'http_server_request_duration_seconds_count{service_name="checkout"}'
+  objectives:
+    - displayName: 99% good minutes
+      target: 0.99
+      timeSliceWindow: 1m
+      timeSliceTarget: 0.95
+`
+
+const sloYamlForMappingThresholdOccurrences = `
+apiVersion: openslo.com/v1
+kind: SLO
+metadata:
+  name: test-slo
+spec:
+  budgetingMethod: Occurrences
+  indicator:
+    spec:
+      thresholdMetric:
+        metricSource:
+          type: Prometheus
+          spec:
+            query: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="checkout"}[1m])))'
+  objectives:
+    - displayName: p95 latency below 500ms
+      target: 0.99
+      op: lt
+      value: 0.5
+`
+
 const sloYamlForMappingThreshold = `
 apiVersion: openslo.com/v1
 kind: SLO
@@ -1300,6 +1664,21 @@ func sloPutResponse(clusterId string, originPattern string, dataset string) map[
 				"dash0.com/dataset": dataset,
 			},
 		},
+	}
+}
+
+func recordSLORequestAnnotations(sentAnnotations *map[string]string) gock.MatchFunc {
+	return func(req *http.Request, _ *gock.Request) (bool, error) {
+		body := struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		}{}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			return false, err
+		}
+		*sentAnnotations = body.Metadata.Annotations
+		return true, nil
 	}
 }
 
@@ -1383,6 +1762,38 @@ func createThresholdSLOResource() *openslov1.SLO {
 		},
 	}
 	return sloResource
+}
+
+func createThresholdOccurrencesSLOResource() *openslov1.SLO {
+	sloResource := createThresholdSLOResource()
+	sloResource.Spec.Description = "The p95 latency of checkout HTTP requests stays below 500ms in 99 percent of checks."
+	sloResource.Spec.BudgetingMethod = "Occurrences"
+	return sloResource
+}
+
+func createRatioTimeslicesSLOResource() *openslov1.SLO {
+	sloResource := createSLOResource()
+	sloResource.Spec.Description = "At least 95 percent of checkout HTTP requests succeed in 99 percent of all minutes."
+	sloResource.Spec.BudgetingMethod = "Timeslices"
+	sloResource.Spec.Objectives = []openslov1.SLOObjective{
+		{
+			DisplayName:     "99% good minutes",
+			Target:          ptr.To(float32(0.99)),
+			TimeSliceTarget: ptr.To(float32(0.95)),
+		},
+	}
+	return sloResource
+}
+
+func sloWithObjectiveField(sloResource *openslov1.SLO, field string, value any) *unstructured.Unstructured {
+	GinkgoHelper()
+	unstructuredSLO, err := structToMap(sloResource)
+	Expect(err).ToNot(HaveOccurred())
+	objectives, _, err := unstructured.NestedSlice(unstructuredSLO.Object, "spec", "objectives")
+	Expect(err).ToNot(HaveOccurred())
+	objectives[0].(map[string]any)[field] = value
+	Expect(unstructured.SetNestedSlice(unstructuredSLO.Object, objectives, "spec", "objectives")).To(Succeed())
+	return unstructuredSLO
 }
 
 func prometheusMetricSource(query string) *openslov1.SLOMetricSourceWrapper {

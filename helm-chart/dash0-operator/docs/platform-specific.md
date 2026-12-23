@@ -116,7 +116,7 @@ The default `restricted-v2` SCC assigns each pod a random, in-range UID from the
 With `operator.openShift.enabled` set to `true`, the Dash0 operator Helm chart and operator:
 
 - create a custom `SecurityContextConstraints` resource plus the RBAC that binds it to the OpenTelemetry collector DaemonSet's service account, so the DaemonSet may use the host access it requires (host log directories via `hostPath` and the OTLP host ports),
-- drop the hard-coded pod-level `runAsUser` from the agent0-connector, the target-allocator, the synthetics-worker, the cluster-metrics collector, the SignalControl collector, the SignalControl edge-proxy and the debuginfo-proxy, and the `runAsUser`/`runAsGroup` from the injected instrumentation init container, so that the namespace's SCC assigns an in-range UID instead of a pinned one that `restricted-v2` would reject (SCCs do not constrain `runAsGroup`, so these workloads keep their pinned non-root group), and
+- drop the hard-coded pod-level `runAsUser` from the kubectl connector, the target-allocator, the synthetics-worker, the cluster-metrics collector, the SignalControl collector, the SignalControl edge-proxy and the debuginfo-proxy, and the `runAsUser`/`runAsGroup` from the injected instrumentation init container, so that the namespace's SCC assigns an in-range UID instead of a pinned one that `restricted-v2` would reject (SCCs do not constrain `runAsGroup`, so these workloads keep their pinned non-root group), and
 - set the SELinux type `spc_t` on the collector DaemonSet pods.
   OpenShift nodes enforce SELinux, and the default container type `container_t` is not allowed to read the pod log files in `/var/log/pods`, nor to write the [filelog offsets](advanced-configuration.md#filelog-offset-storage) to a `hostPath` volume.
   A value set via `operator.collectors.daemonSetSeLinuxOptions` replaces this default, `{}` removes it (see [Configuring SELinux Options for the Collector DaemonSet](advanced-configuration.md#configuring-selinux-options-for-the-collector-daemonset)); without `spc_t`, the operator stores the filelog offsets in a config map instead of the `hostPath` volume.
@@ -238,6 +238,7 @@ To avoid conflicts, it is recommended to not define the following environment va
 * `LD_PRELOAD`
 * `DASH0_NODE_IP`
 * `DASH0_OTEL_COLLECTOR_BASE_URL`
+* `OTEL_INJECTOR_CONFIG_FILE`
 * `OTEL_INJECTOR_K8S_NAMESPACE_NAME`
 * `OTEL_INJECTOR_K8S_POD_NAME`
 * `OTEL_INJECTOR_K8S_POD_UID`
@@ -246,6 +247,9 @@ To avoid conflicts, it is recommended to not define the following environment va
 * `OTEL_INJECTOR_SERVICE_NAMESPACE`
 * `OTEL_INJECTOR_SERVICE_VERSION`
 * `OTEL_INJECTOR_RESOURCE_ATTRIBUTES`
+
+If auto-instrumentation has been [disabled for a runtime in the whole cluster](auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster), the operator also adds this runtime to `OTEL_INJECTOR_AUTO_INSTRUMENTATION_DISABLED`.
+If you define this environment variable via GitOps, list the runtimes that are disabled in the whole cluster in its value, so that the operator does not need to change it.
 
 This recommendation does not apply to workloads that are [excluded from workload instrumentation](auto-instrumentation.md#disabling-auto-instrumentation-for-specific-workloads) or workloads in namespaces without a [Dash0 monitoring resource](configuration.md#enable-dash0-monitoring-for-a-namespace) or a monitoring resource with instrumentation disabled.
 

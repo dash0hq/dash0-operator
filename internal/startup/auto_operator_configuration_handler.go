@@ -42,6 +42,7 @@ type OperatorConfigurationValues struct {
 	KubernetesInfrastructureMetricsCollectionEnabled bool
 	KubernetesObjectCollectionEnabled                bool
 	CollectClusterScopedObjects                      bool
+	CollectConfigMapData                             bool
 	InstrumentationDelivery                          dash0v1alpha1.InstrumentationDelivery
 	CollectPodLabelsAndAnnotationsEnabled            bool
 	CollectNamespaceLabelsAndAnnotationsEnabled      bool
@@ -115,6 +116,7 @@ type operatorConfigurationExtraConfigValues struct {
 	filterRaw                    *json.RawMessage
 	transformRaw                 *json.RawMessage
 	syntheticsWorkerInstancesRaw *json.RawMessage
+	customResourcesRaw           *json.RawMessage
 	exports                      []dash0common.Export
 }
 
@@ -151,6 +153,7 @@ func newOperatorConfigurationExtraConfigValues(
 		filterRaw:                    extraConfig.FilterRaw,
 		transformRaw:                 extraConfig.TransformRaw,
 		syntheticsWorkerInstancesRaw: extraConfig.SyntheticsWorkerInstancesRaw,
+		customResourcesRaw:           extraConfig.KubernetesObjectCollectionCustomResourcesRaw,
 		exports:                      extraConfig.Exports,
 	}
 }
@@ -205,6 +208,7 @@ func hasExtraConfigValuesChanged(
 		hasRawValueChanged(previousValues.filterRaw, newValues.filterRaw) ||
 		hasRawValueChanged(previousValues.transformRaw, newValues.transformRaw) ||
 		hasRawValueChanged(previousValues.syntheticsWorkerInstancesRaw, newValues.syntheticsWorkerInstancesRaw) ||
+		hasRawValueChanged(previousValues.customResourcesRaw, newValues.customResourcesRaw) ||
 		!reflect.DeepEqual(previousValues.exports, newValues.exports)
 }
 
@@ -274,6 +278,10 @@ func (r *AutoOperatorConfigurationResourceHandler) validateAndConvertToResource(
 	if err != nil {
 		return nil, err
 	}
+	customResources, err := parseKubernetesObjectCollectionCustomResources(extraConfigValues)
+	if err != nil {
+		return nil, err
+	}
 	return convertValuesToResource(
 		r.operatorConfigurationValues,
 		monitoringTemplate,
@@ -281,6 +289,7 @@ func (r *AutoOperatorConfigurationResourceHandler) validateAndConvertToResource(
 		filter,
 		transform,
 		syntheticsWorkerInstances,
+		customResources,
 	), nil
 }
 
@@ -443,6 +452,20 @@ func parseSyntheticsWorkerInstances(
 			"invalid operator configuration: the synthetics-worker instances cannot be parsed: %v", err)
 	}
 	return instances, nil
+}
+
+func parseKubernetesObjectCollectionCustomResources(
+	extraConfigValues *operatorConfigurationExtraConfigValues,
+) ([]dash0v1alpha1.KubernetesObjectCollectionCustomResource, error) {
+	if extraConfigValues == nil || extraConfigValues.customResourcesRaw == nil {
+		return nil, nil
+	}
+	var customResources []dash0v1alpha1.KubernetesObjectCollectionCustomResource
+	if err := json.Unmarshal(*extraConfigValues.customResourcesRaw, &customResources); err != nil {
+		return nil, fmt.Errorf(
+			"invalid operator configuration: the Kubernetes object collection custom resources cannot be parsed: %v", err)
+	}
+	return customResources, nil
 }
 
 // supersedePendingAttempt cancels the attempt that has been started by a previous call of
@@ -670,6 +693,7 @@ func convertValuesToResource(
 	filter *dash0common.Filter,
 	transform *dash0common.Transform,
 	syntheticsWorkerInstances []dash0v1alpha1.SyntheticsWorkerInstance,
+	customResources []dash0v1alpha1.KubernetesObjectCollectionCustomResource,
 ) *dash0v1alpha1.Dash0OperatorConfiguration {
 	// The Dash0 export is derived from the operator.dash0Export.* Helm values, which are transported as command line
 	// arguments; the exports from the Helm value operator.exports are transported via the extra config map. The Dash0
@@ -722,6 +746,7 @@ func convertValuesToResource(
 		}
 		operatorConfigurationValues.KubernetesInfrastructureMetricsCollectionEnabled = false
 		operatorConfigurationValues.KubernetesObjectCollectionEnabled = false
+		customResources = nil
 		operatorConfigurationValues.CollectPodLabelsAndAnnotationsEnabled = false
 		operatorConfigurationValues.CollectNamespaceLabelsAndAnnotationsEnabled = false
 		operatorConfigurationValues.CollectNodeLabelsAndAnnotationsEnabled = false
@@ -742,6 +767,8 @@ func convertValuesToResource(
 		KubernetesObjectCollection: dash0v1alpha1.KubernetesObjectCollection{
 			Enabled:                     new(operatorConfigurationValues.KubernetesObjectCollectionEnabled),
 			CollectClusterScopedObjects: new(operatorConfigurationValues.CollectClusterScopedObjects),
+			CollectConfigMapData:        new(operatorConfigurationValues.CollectConfigMapData),
+			CustomResources:             customResources,
 		},
 		CollectPodLabelsAndAnnotations: dash0v1alpha1.CollectPodLabelsAndAnnotations{
 			Enabled: new(operatorConfigurationValues.CollectPodLabelsAndAnnotationsEnabled),

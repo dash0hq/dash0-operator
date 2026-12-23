@@ -8,10 +8,10 @@ tests:
     asserts:
       - matchSnapshot: {}
 
-  - it: cluster roles should match snapshot with agent0-connector enabled
+  - it: cluster roles should match snapshot with kubectl connector enabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - matchSnapshot: {}
@@ -235,6 +235,90 @@ tests:
           name: dash0-operator-target-allocator-secrets
         not: true
 
+  - it: should not grant cluster-wide access to secrets for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          enabled: true
+        targetAllocator:
+          allowSecretAccessInNamespaces:
+            - namespace-a
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups:
+              - ""
+            resources:
+              - secrets
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+
+  - it: should grant read access to the custom resources listed for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+            - group: argoproj.io
+              resource: applications
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - cert-manager.io
+            resources:
+              - certificates
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - argoproj.io
+            resources:
+              - applications
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+
+  - it: should fail if a custom resource for Kubernetes object collection has no group
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - resource: secrets
+    asserts:
+      - failedTemplate:
+          errorMessage: Each entry in operator.kubernetesObjectCollection.customResources needs a group.
+
+  - it: should fail if a custom resource for Kubernetes object collection has no resource
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+    asserts:
+      - failedTemplate:
+          errorMessage: Each entry in operator.kubernetesObjectCollection.customResources needs a resource.
+
   - it: should only grant the permissions for managing collectors and listing pods in SCE-only mode
     set:
       operator:
@@ -400,7 +484,7 @@ tests:
           name: dash0-operator-target-allocator-secrets
         not: true
 
-  - it: should not grant agent0-connector permissions by default
+  - it: should not grant kubectl connector permissions by default
     asserts:
       - containsDocument:
           kind: ClusterRole
@@ -413,10 +497,10 @@ tests:
           name: dash0-operator-manager-agent0-connector
         not: true
 
-  - it: should grant agent0-connector permissions if Agent0 connector is enabled
+  - it: should grant kubectl connector permissions if kubectl connector is enabled
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - containsDocument:
@@ -693,11 +777,11 @@ tests:
           path: metadata.name
           value: dash0-operator-manager-agent0-connector
 
-  - it: should grant agent0-connector management permissions independently of telemetry collection
+  - it: should grant kubectl connector management permissions independently of telemetry collection
     set:
       operator:
         telemetryCollectionEnabled: false
-        agent0Connector:
+        kubectlConnector:
           enabled: true
     asserts:
       - hasDocuments:
@@ -718,10 +802,10 @@ tests:
           name: dash0-operator-manager-agent0-connector
         documentIndex: 3
 
-  - it: should render custom cluster role rules instead of the default rules for the agent0-connector
+  - it: should render custom cluster role rules instead of the default rules for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -786,7 +870,7 @@ tests:
   - it: should reject custom cluster role rules with a write verb
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -795,12 +879,12 @@ tests:
                 verbs: ["get", "list", "delete"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: the verb "delete" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: the verb "delete" is not allowed'
 
   - it: should reject custom cluster role rules with a wildcard verb
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -809,12 +893,12 @@ tests:
                 verbs: ["*"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: the verb "\*" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: the verb "\*" is not allowed'
 
   - it: should reject custom cluster role rules which grant create beyond the self subject review API
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -823,7 +907,7 @@ tests:
                 verbs: ["create"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: the verb "create" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: the verb "create" is not allowed'
 
   # The API server rejects a malformed rule when the manifest is applied, which would leave the installation half
   # applied. These rules have to fail at template time instead.
@@ -831,7 +915,7 @@ tests:
   - it: should reject a custom cluster role rule without verbs
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -839,12 +923,12 @@ tests:
                 resources: ["pods"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: verbs must contain at least one value'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: verbs must contain at least one value'
 
   - it: should reject a custom cluster role rule which mixes resources and non-resource URLs
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -854,12 +938,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: a rule cannot apply to both regular resources and non-resource URLs'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: a rule cannot apply to both regular resources and non-resource URLs'
 
   - it: should reject a custom cluster role rule which mixes resource names and non-resource URLs
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -868,12 +952,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: a rule cannot apply to both regular resources and non-resource URLs'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: a rule cannot apply to both regular resources and non-resource URLs'
 
   - it: should reject a custom cluster role rule without apiGroups
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -881,12 +965,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: a rule for regular resources must supply at least one apiGroup'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: a rule for regular resources must supply at least one apiGroup'
 
   - it: should reject a custom cluster role rule without resources
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -894,12 +978,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules\[0\]: a rule for regular resources must supply at least one resource'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules\[0\]: a rule for regular resources must supply at least one resource'
 
   - it: should accept a custom cluster role rule which only addresses non-resource URLs
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -920,7 +1004,7 @@ tests:
   - it: should reject a malformed custom cluster role rule
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -934,7 +1018,7 @@ tests:
   - it: should reject custom cluster role rules which are not a list
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -944,12 +1028,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules must be a list of RBAC policy rules'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules must be a list of RBAC policy rules'
 
-  - it: should render the default rules plus the additional cluster role rules for the agent0-connector
+  - it: should render the default rules plus the additional cluster role rules for the kubectl connector
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1008,7 +1092,7 @@ tests:
   - it: should reject setting both custom cluster role rules and additional cluster role rules
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             rules:
@@ -1021,12 +1105,12 @@ tests:
                 verbs: ["get", "list"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.rules and operator.agent0Connector.clusterRole.additionalRules are mutually exclusive'
+          errorPattern: 'operator.kubectlConnector.clusterRole.rules and operator.kubectlConnector.clusterRole.additionalRules are mutually exclusive'
 
   - it: should reject additional cluster role rules with a write verb
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1035,12 +1119,12 @@ tests:
                 verbs: ["get", "list", "delete"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.additionalRules\[0\]: the verb "delete" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.additionalRules\[0\]: the verb "delete" is not allowed'
 
   - it: should reject additional cluster role rules which grant create beyond the self subject review API
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1052,12 +1136,12 @@ tests:
                 verbs: ["create"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.additionalRules\[1\]: the verb "create" is not allowed'
+          errorPattern: 'operator.kubectlConnector.clusterRole.additionalRules\[1\]: the verb "create" is not allowed'
 
   - it: should reject a malformed additional cluster role rule
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1065,12 +1149,12 @@ tests:
                 verbs: ["get"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.additionalRules\[0\]: a rule for regular resources must supply at least one resource'
+          errorPattern: 'operator.kubectlConnector.clusterRole.additionalRules\[0\]: a rule for regular resources must supply at least one resource'
 
   - it: should reject additional cluster role rules which are not a list
     set:
       operator:
-        agent0Connector:
+        kubectlConnector:
           enabled: true
           clusterRole:
             additionalRules:
@@ -1080,4 +1164,4 @@ tests:
                 verbs: ["get", "list"]
     asserts:
       - failedTemplate:
-          errorPattern: 'operator.agent0Connector.clusterRole.additionalRules must be a list of RBAC policy rules'
+          errorPattern: 'operator.kubectlConnector.clusterRole.additionalRules must be a list of RBAC policy rules'

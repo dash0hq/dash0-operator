@@ -180,12 +180,14 @@ type ExtraConfig struct {
 	DebuginfoProxyPriorityClassName  string                             `json:"debuginfoProxyPriorityClassName,omitempty"`
 
 	// Actually we would like to use the types *dash0v1alpha1.MonitoringTemplate, *dash0common.Filter,
-	// *dash0common.Transform and []dash0v1alpha1.SyntheticsWorkerInstance here, but that leads to circular package
-	// dependencies. We should revisit how to untangle this.
-	MonitoringTemplateRaw        *json.RawMessage `json:"monitoringTemplate,omitempty"`
-	FilterRaw                    *json.RawMessage `json:"filter,omitempty"`
-	TransformRaw                 *json.RawMessage `json:"transform,omitempty"`
-	SyntheticsWorkerInstancesRaw *json.RawMessage `json:"syntheticsWorkerInstances,omitempty"`
+	// *dash0common.Transform, []dash0v1alpha1.SyntheticsWorkerInstance and
+	// []dash0v1alpha1.KubernetesObjectCollectionCustomResource here, but that leads to circular package dependencies.
+	// We should revisit how to untangle this.
+	MonitoringTemplateRaw                        *json.RawMessage `json:"monitoringTemplate,omitempty"`
+	FilterRaw                                    *json.RawMessage `json:"filter,omitempty"`
+	TransformRaw                                 *json.RawMessage `json:"transform,omitempty"`
+	SyntheticsWorkerInstancesRaw                 *json.RawMessage `json:"syntheticsWorkerInstances,omitempty"`
+	KubernetesObjectCollectionCustomResourcesRaw *json.RawMessage `json:"kubernetesObjectCollectionCustomResources,omitempty"`
 
 	// Exports are the exports for the automatically created operator configuration resource, provided via the Helm
 	// value operator.exports. They are appended to the Dash0 export that is derived from the operator.dash0Export.*

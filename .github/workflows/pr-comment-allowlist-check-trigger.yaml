@@ -4,11 +4,11 @@
 name: Trigger GKE Autopilot WorkloadAllowlist check via PR comment
 
 # Every comment is a separate command, a newer comment never supersedes an older one.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   # Only commenters with write access can trigger the check (see "Check commenter permissions"), and no code of the pull
   # request is checked out.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created]
 

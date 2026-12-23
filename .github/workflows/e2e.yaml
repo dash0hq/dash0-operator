@@ -4,7 +4,7 @@
 name: E2E tests on kind
 
 # Every run uses its own kind clusters, and a newer run (e.g. with a different focus) does not supersede an older one.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   workflow_call:
     inputs:

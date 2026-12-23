@@ -274,10 +274,11 @@ receivers:
       grpc:
         endpoint: "{{ .SelfIpReference }}:4317"
         {{- /*
-        The producers' OTLP exporter batches by item count, not by byte size, so batches can exceed grpc-go's 4 MiB
-        default. The capacity of the producers' sending queues bounds the size of their batches. The limit is the
-        largest of these capacities, but at most the capacity of this collector's own sending queues, since a larger
-        request would typically not fit into them (see otlpGrpcMaxRecvMsgSizeMiB in collector_config_maps.go).
+        The producers' OTLP exporter batches can exceed grpc-go's 4 MiB default (see newExporterBatching in
+        collector_config_maps.go). The capacity of the producers' sending queues bounds the size of their batches, also
+        when batches are sized in items. The limit is the largest of these capacities, but at most the capacity of this
+        collector's own sending queues, since a larger request would typically not fit into them (see
+        otlpGrpcMaxRecvMsgSizeMiB in collector_config_maps.go).
         */}}
         max_recv_msg_size_mib: {{ .OtlpGrpcMaxRecvMsgSizeMiB }}
         {{- /*
