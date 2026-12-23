@@ -436,6 +436,8 @@ The Dash0 monitoring resource supports additional configuration settings:
 
 * <a href="#monitoringresource.spec.logCollection.enabled"><span id="monitoringresource.spec.logCollection.enabled">**`spec.logCollection.enabled`**</span></a>: A namespace-wide opt-out for collecting pod logs via the `filelog` receiver.
   If enabled, the operator will configure its OpenTelemetry collector to watch the log output of all pods in the namespace and send the resulting log records to Dash0.
+  This includes the log output that the pods wrote before log collection was enabled for the namespace, as far as it is still in a log file that has neither been rotated nor removed.
+  A backend may drop log records with a timestamp too far in the past (for Dash0, see its [ingestion limits](https://www.dash0.com/docs/dash0/cost-control/quotas-and-limits#log-records-and-log-events)).
   This setting is optional, it defaults to `true`; unless there is an operator configuration resource with `telemetryCollection.enabled=false`, then log collection is off by default.
   It is a validation error to set `telemetryCollection.enabled=false` in the operator configuration resource and `logCollection.enabled=true` in any monitoring resource at the same time.
 
