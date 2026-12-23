@@ -31,7 +31,7 @@ name: Push the community catalog submission branch
 
 # The runs called from ci.yaml are covered by the concurrency group of ci.yaml. Of concurrent manual runs for the same
 # version, only the first push succeeds.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   workflow_dispatch:
     inputs:

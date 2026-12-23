@@ -31,7 +31,7 @@ name: Synchronize operator docs to dash0.com/docs
 # request opened with it would not trigger the CI workflows of the target repository.)
 
 # The runs called from ci.yaml (dry runs and syncs after a release) are covered by the concurrency group of ci.yaml.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   workflow_dispatch:
     inputs:

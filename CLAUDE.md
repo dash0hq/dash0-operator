@@ -64,7 +64,7 @@ Build, lint and test tasks in this repository are performed via the Makefile in 
 After changing Go code, run `make golangci-lint`.
 After changing the Helm chart, run `make helm-chart-lint`.
 After changing or creating bash scripts, run `make shellcheck-lint` to verify they have no issues.
-After changing GitHub Actions workflows, composite actions or `.github/dependabot.yml`, run `make jactionlint`.
+After changing GitHub Actions workflows, composite actions or `.github/dependabot.yml`, run `make arbitre`.
 After creating or changing markdown files, run `make markdown-lint`.
 After changing the Helm chart, `config/manifests`, `config/samples`, `config/scorecard`, `olm/` (except `olm/docs`), `PROJECT`, the CRDs or the OLM settings in the Makefile (`OPERATOR_SDK_VERSION`, `OLM_COMMITTED_BUNDLE_*`), run `make olm-bundle` to regenerate the committed OLM bundle in `bundle/`; `make olm-bundle-check` fails otherwise.
 

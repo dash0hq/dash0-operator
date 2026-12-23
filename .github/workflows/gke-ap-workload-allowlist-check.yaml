@@ -2,11 +2,11 @@ name: GKE Autopilot WorkloadAllowlist Check
 
 on:
   # Only runs the version of this workflow from the default branch and does not check out any code of a pull request.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   workflow_run:
     # pages-build-deployment is the workflow that GitHub Pages runs for the gh-pages branch, it is not a file in this
     # repository.
-    # jactionlint ignore=workflow-run-names
+    # arbitre ignore=workflow-run-names
     workflows: ["pages-build-deployment"]
     types:
       - completed
