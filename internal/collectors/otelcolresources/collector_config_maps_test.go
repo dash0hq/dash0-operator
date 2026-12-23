@@ -614,7 +614,7 @@ func assertNoDanglingPipelineComponents(collectorConfig map[string]interface{}, 
 	}
 
 	// A metric_recorder naming an extension that is not started resolves to nothing at runtime: the producer records
-	// no counters, and a counting dash0metering instance additionally stops marking, which stops every Signal Control
+	// no counters, and a counting dash0metering instance additionally stops marking, which stops every SignalControl
 	// capability behind it. The collector does not reject this at load, so nothing but an assertion catches it.
 	enabledExtensions := map[string]bool{}
 	for _, ext := range readServiceExtensions(collectorConfig) {
@@ -2446,7 +2446,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(pipelines).ToNot(HaveKey("traces/export/ns/" + namespace1 + "/passthrough"))
 		})
 
-		It("should keep Signal Control off a non-Dash0 default exporter via a default passthrough [SignalControl]", func() {
+		It("should keep SignalControl off a non-Dash0 default exporter via a default passthrough [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -2521,7 +2521,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(readPipelineReceivers(pipelines, "traces/sc/default")).To(ContainElement("forward/traces-to-sc"))
 			Expect(readPipelineExporters(pipelines, "traces/export/default")).ToNot(ContainElement("otlp_grpc/default_1"))
 
-			// The SC branch applies Signal Control and feeds sampling + RED metrics.
+			// The SC branch applies SignalControl and feeds sampling + RED metrics.
 			Expect(readPipelineReceivers(pipelines, "traces/sc/default")).To(ContainElement("forward/traces-to-sc"))
 			scProcessors := readPipelineProcessors(pipelines, "traces/sc/default")
 			Expect(scProcessors).To(ContainElement("resource/signal_control_attributes"))
@@ -2538,7 +2538,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(readPipelineProcessors(pipelines, "logs/sc/default")).To(ContainElement("resource/signal_control_attributes"))
 		})
 
-		It("should route namespaced traces before sampling when Signal Control is enabled [SignalControl]", func() {
+		It("should route namespaced traces before sampling when SignalControl is enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -2702,7 +2702,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(settingsOnEdge).To(HaveKey("endpoint"))
 		})
 
-		It("should collect Edge Proxy logs via file_log/selfmonitoring when Signal Control + Edge Proxy + self-monitoring enabled [DaemonSet]", func() {
+		It("should collect Edge Proxy logs via file_log/selfmonitoring when SignalControl + Edge Proxy + self-monitoring enabled [DaemonSet]", func() {
 			configMap, err := assembleDaemonSetCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -2792,7 +2792,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(configContent).ToNot(ContainSubstring("file_log/selfmonitoring"))
 		})
 
-		It("should drop Edge-Proxy-originated OTLP logs when Signal Control + Edge Proxy + self-monitoring are enabled [DaemonSet]", func() {
+		It("should drop Edge-Proxy-originated OTLP logs when SignalControl + Edge Proxy + self-monitoring are enabled [DaemonSet]", func() {
 			configMap, err := assembleDaemonSetCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -2884,7 +2884,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(processors).ToNot(HaveKey("filter/logs/drop_edge_proxy_otlp_selfmonitoring"))
 		})
 
-		It("should wire the dash0signaltometrics connector when Signal Control + signalToMetrics are enabled [SignalControl]", func() {
+		It("should wire the dash0signaltometrics connector when SignalControl + signalToMetrics are enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -2951,7 +2951,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(readPipelineExporters(pipelines, "traces/post-filter/default")).To(ContainElement("dash0redmetrics"))
 		})
 
-		It("should render dash0signaltometrics tunables when set on the Signal Control config [SignalControl]", func() {
+		It("should render dash0signaltometrics tunables when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3077,7 +3077,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				ToNot(ContainElement("dash0signaltometrics"))
 		})
 
-		It("should wire the dash0filter processor when Signal Control + spamFilter are enabled [SignalControl]", func() {
+		It("should wire the dash0filter processor when SignalControl + spamFilter are enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3134,7 +3134,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}), "dash0resource must run before the exporters so dash0signaltometrics copies the edge-origin marker")
 			metricsScProcessors := readPipelineProcessors(pipelines, "metrics/sc/default")
 			Expect(metricsScProcessors).To(ContainElements("resource/signal_control_attributes", "dash0filter/ingress", "dash0filter/egress"),
-				"dash0filter must run after resource/signal_control_attributes sets Signal Control attributes")
+				"dash0filter must run after resource/signal_control_attributes sets SignalControl attributes")
 
 			// Traces and logs reach the egress stage only after the metrics are derived from them, and the traces
 			// egress stage feeds sampling.
@@ -3151,7 +3151,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(processors["dash0metering/post-filter"]).To(HaveKeyWithValue("mode", "mark_only"))
 		})
 
-		It("should render dash0filter tunables when set on the Signal Control config [SignalControl]", func() {
+		It("should render dash0filter tunables when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3271,7 +3271,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				To(ConsistOf("forward/logs-default-exporter"))
 		})
 
-		It("should wire the dash0filter processor into the metrics pipeline when Signal Control + spamFilter "+
+		It("should wire the dash0filter processor into the metrics pipeline when SignalControl + spamFilter "+
 			"are enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -3312,10 +3312,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			pipelines := readPipelines(collectorConfig)
 			metricsScProcessors := readPipelineProcessors(pipelines, "metrics/sc/default")
 			Expect(metricsScProcessors).To(ContainElements("resource/signal_control_attributes", "dash0filter/ingress", "dash0filter/egress"),
-				"dash0filter must run after resource/signal_control_attributes sets Signal Control attributes")
+				"dash0filter must run after resource/signal_control_attributes sets SignalControl attributes")
 		})
 
-		It("should render dash0filter tunables when set on the Signal Control config [SignalControl]", func() {
+		It("should render dash0filter tunables when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3367,7 +3367,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(readPipelineProcessors(pipelines, "metrics/sc/default")).To(ContainElements("dash0filter/ingress", "dash0filter/egress"))
 		})
 
-		It("should keep Signal Control off a non-Dash0 default exporter via a default passthrough [SignalControl]", func() {
+		It("should keep SignalControl off a non-Dash0 default exporter via a default passthrough [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3449,8 +3449,8 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			collectorConfig := parseConfigMapContent(configMap)
 			processors := collectorConfig["processors"].(map[string]interface{})
 			Expect(processors).ToNot(HaveKey("dash0filter/ingress"))
-			// resource/signal_control_attributes and the settings extension are still wired whenever Signal
-			// Control is enabled, regardless of the spam filter.
+			// resource/signal_control_attributes and the settings extension are still wired whenever
+			// SignalControl is enabled, regardless of the spam filter.
 			Expect(processors).To(HaveKey("resource/signal_control_attributes"))
 
 			pipelines := readPipelines(collectorConfig)
@@ -3458,7 +3458,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				ToNot(ContainElement("dash0filter/ingress"))
 		})
 
-		It("should wire the dash0metricrecorder extension + receiver when Signal Control + spamFilter are enabled [SignalControl]", func() {
+		It("should wire the dash0metricrecorder extension + receiver when SignalControl + spamFilter are enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3526,7 +3526,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(err).ToNot(HaveOccurred())
 			collectorConfig := parseConfigMapContent(configMap)
 
-			// dash0redmetrics is a Signal Control capability and is wired unconditionally, so metering - and hence
+			// dash0redmetrics is a SignalControl capability and is wired unconditionally, so metering - and hence
 			// a recorder to count into - is required even with the spam filter off.
 			Expect(collectorConfig["extensions"].(map[string]interface{})).To(HaveKey("dash0metricrecorder"))
 			Expect(collectorConfig["receivers"].(map[string]interface{})).To(HaveKey("dash0metricrecorder"))
@@ -3564,7 +3564,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}
 		})
 
-		It("should wire the dash0metricrecorder extension + receiver when Signal Control + spamFilter are enabled [SignalControl]", func() {
+		It("should wire the dash0metricrecorder extension + receiver when SignalControl + spamFilter are enabled [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3621,7 +3621,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(err).ToNot(HaveOccurred())
 			collectorConfig := parseConfigMapContent(configMap)
 
-			// This collector always has a metrics egress path for the Signal Control counters, so the recorder does
+			// This collector always has a metrics egress path for the SignalControl counters, so the recorder does
 			// not depend on Kubernetes infrastructure metrics collection (unlike on the cluster-metrics collector).
 			Expect(collectorConfig["extensions"].(map[string]interface{})).To(HaveKey("dash0metricrecorder"))
 			Expect(collectorConfig["receivers"].(map[string]interface{})).To(HaveKey("dash0metricrecorder"))
@@ -3781,7 +3781,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				To(BeEmpty(), "dash0operation should render as `{}` when no tunables set")
 		})
 
-		It("should render prefer_span_name when set on the Signal Control config [SignalControl]", func() {
+		It("should render prefer_span_name when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3804,7 +3804,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(operation).ToNot(HaveKey("cardinality_rules"))
 		})
 
-		It("should render cardinality_rules with nested operation_matchers when set on the Signal Control config [SignalControl]", func() {
+		It("should render cardinality_rules with nested operation_matchers when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -3865,7 +3865,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(second).ToNot(HaveKey("literal"), "a false literal must be omitted")
 		})
 
-		It("should render sampling fallback ratio and debug when set on the Signal Control config [SignalControl]", func() {
+		It("should render sampling fallback ratio and debug when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -4097,7 +4097,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				To(BeEmpty(), "dash0redmetrics should render as `{}` when no tunables set")
 		})
 
-		It("should render dash0redmetrics tunables when set on the Signal Control config [SignalControl]", func() {
+		It("should render dash0redmetrics tunables when set on the SignalControl config [SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
 				NamePrefix:        namePrefix,
@@ -4372,13 +4372,13 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		Entry("with the default memory limits", "500Mi", "500Mi", "1Gi", nil, false, 74, 74),
 		Entry("with the default queue capacity if the collectors have no memory limit", "", "", "", nil, false, 64, 64),
 		Entry("with the configured queue capacity", "500Mi", "500Mi", "1Gi", ptr.To(uint32(100)), false, 100, 100),
-		Entry("with the largest producer queue capacity for the Signal Control collector",
+		Entry("with the largest producer queue capacity for the SignalControl collector",
 			"500Mi", "1Gi", "2Gi", nil, false, 74, 174),
-		Entry("with the Signal Control collector's own queue capacity if the daemonset's exceeds it",
+		Entry("with the SignalControl collector's own queue capacity if the daemonset's exceeds it",
 			"2Gi", "500Mi", "1Gi", nil, false, 348, 174),
-		Entry("with the Signal Control collector's own queue capacity if the deployment's exceeds it",
+		Entry("with the SignalControl collector's own queue capacity if the deployment's exceeds it",
 			"500Mi", "2Gi", "1Gi", nil, false, 74, 174),
-		Entry("with the Signal Control collector's own queue capacity in SCE-only mode",
+		Entry("with the SignalControl collector's own queue capacity in SCE-only mode",
 			"500Mi", "500Mi", "1Gi", nil, true, 74, 174),
 	)
 
@@ -4583,7 +4583,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				}))
 			}, daemonSetAndDeployment)
 
-		It("should escape the cluster name for the internal telemetry resource of the signal control collector "+
+		It("should escape the cluster name for the internal telemetry resource of the SignalControl collector "+
 			"[SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -4610,7 +4610,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 	})
 
 	Context("the resource_detection processor", func() {
-		DescribeTable("should render fail_on_missing_metadata: false if Signal Control is disabled",
+		DescribeTable("should render fail_on_missing_metadata: false if SignalControl is disabled",
 			func(cmTypeDef configMapTypeDefinition) {
 				configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
 					OperatorNamespace: OperatorNamespace,
@@ -4628,8 +4628,8 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				Expect(resourceDetectionProcessor).To(HaveKeyWithValue("fail_on_missing_metadata", false))
 			}, daemonSetAndDeployment)
 
-		DescribeTable("should also render fail_on_missing_metadata: false if Signal Control is enabled, since Signal "+
-			"Control no longer changes which image these two collectors run",
+		DescribeTable("should also render fail_on_missing_metadata: false if SignalControl is enabled, since "+
+			"SignalControl no longer changes which image these two collectors run",
 			func(cmTypeDef configMapTypeDefinition) {
 				configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
 					OperatorNamespace: OperatorNamespace,
@@ -4652,7 +4652,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				Expect(resourceDetectionProcessor).To(HaveKeyWithValue("fail_on_missing_metadata", false))
 			}, daemonSetAndDeployment)
 
-		It("should not render the resource_detection processor at all for the Signal Control collector, since all "+
+		It("should not render the resource_detection processor at all for the SignalControl collector, since all "+
 			"resource detection has already happened upstream", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -5374,7 +5374,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					"          and resource.attributes[\"k8s.namespace.name\"] != \"namespace-1\"\n" +
 					"          and resource.attributes[\"k8s.namespace.name\"] != \"namespace-2\"\n",
 			}),
-			Entry("with no namespaces, self-monitoring enabled, Signal Control with Edge Proxy enabled", ottlFilterExpressionTestConfig{
+			Entry("with no namespaces, self-monitoring enabled, SignalControl with Edge Proxy enabled", ottlFilterExpressionTestConfig{
 				monitoredNamespaces:           nil,
 				selfMonitoringEnabled:         true,
 				prometheusCrdSupportEnabled:   false,
@@ -5394,7 +5394,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					"resource.attributes[\"k8s.namespace.name\"] != \"" + OperatorNamespace + "\") and\n" +
 					"          resource.attributes[\"k8s.namespace.name\"] != nil\n",
 			}),
-			Entry("Signal Control enabled but Edge Proxy disabled - no Edge Proxy exclusion", ottlFilterExpressionTestConfig{
+			Entry("SignalControl enabled but Edge Proxy disabled - no Edge Proxy exclusion", ottlFilterExpressionTestConfig{
 				monitoredNamespaces:           nil,
 				selfMonitoringEnabled:         true,
 				prometheusCrdSupportEnabled:   false,
@@ -5681,7 +5681,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					},
 					expectedToBeDropped: true,
 				}),
-			Entry("Edge Proxy metrics are not dropped when self-monitoring and Signal Control are enabled",
+			Entry("Edge Proxy metrics are not dropped when self-monitoring and SignalControl are enabled",
 				ottlFilterEvaluationTestConfig{
 					monitoredNamespaces:           []string{namespace1, namespace2},
 					selfMonitoringEnabled:         true,
@@ -5715,7 +5715,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					},
 					expectedToBeDropped: true,
 				}),
-			Entry("Edge Proxy metrics are dropped when Edge Proxy is disabled in Signal Control config",
+			Entry("Edge Proxy metrics are dropped when Edge Proxy is disabled in SignalControl config",
 				ottlFilterEvaluationTestConfig{
 					monitoredNamespaces:           []string{namespace1, namespace2},
 					selfMonitoringEnabled:         true,
@@ -7004,7 +7004,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
-	Describe("Signal Control log enrichment [SignalControl]", func() {
+	Describe("SignalControl log enrichment [SignalControl]", func() {
 		logEnrichmentSC := func() SignalControlConfig {
 			return SignalControlConfig{
 				Enabled:              true,
@@ -7156,7 +7156,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
-	Describe("Signal Control load reporting [SignalControl]", func() {
+	Describe("SignalControl load reporting [SignalControl]", func() {
 		assembleWith := func(loadReporting bool, outOfBand bool) map[string]any {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -7204,7 +7204,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
-	Describe("Signal Control cardholder data redaction [SignalControl]", func() {
+	Describe("SignalControl cardholder data redaction [SignalControl]", func() {
 		redactionSC := func() SignalControlConfig {
 			return SignalControlConfig{
 				Enabled:                        true,
@@ -7247,7 +7247,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			return nil
 		}
 
-		It("runs redaction right after the ingress filter in every default Signal Control pipeline [SignalControl]", func() {
+		It("runs redaction right after the ingress filter in every default SignalControl pipeline [SignalControl]", func() {
 			collectorConfig := assembleWith(allComponentsSC(), cmTestSingleDefaultOtlpExporter())
 			pipelines := readPipelines(collectorConfig)
 
@@ -7285,7 +7285,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			assertNoDanglingPipelineComponents(collectorConfig, "signal-control/redaction-default")
 		})
 
-		It("runs redaction when all other Signal Control components are disabled [SignalControl]", func() {
+		It("runs redaction when all other SignalControl components are disabled [SignalControl]", func() {
 			collectorConfig := assembleWith(redactionSC(), cmTestSingleDefaultOtlpExporter())
 			pipelines := readPipelines(collectorConfig)
 
@@ -7352,7 +7352,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
-	Describe("Signal Control transformation rules [SignalControl]", func() {
+	Describe("SignalControl transformation rules [SignalControl]", func() {
 		transformSC := func() SignalControlConfig {
 			return SignalControlConfig{
 				Enabled:                        true,
@@ -7378,7 +7378,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			return parseConfigMapContent(configMap)
 		}
 
-		It("runs transform after redaction and before dash0resource in every default Signal Control pipeline [SignalControl]", func() {
+		It("runs transform after redaction and before dash0resource in every default SignalControl pipeline [SignalControl]", func() {
 			collectorConfig := assembleWith(transformSC(), cmTestSingleDefaultOtlpExporter())
 			pipelines := readPipelines(collectorConfig)
 
@@ -7600,7 +7600,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
-	Describe("Signal Control metering [SignalControl]", func() {
+	Describe("SignalControl metering [SignalControl]", func() {
 		meteringSC := func() SignalControlConfig {
 			return SignalControlConfig{
 				Enabled:                true,
@@ -7860,7 +7860,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 
 	})
 
-	Describe("Signal Control on the logs pipeline [SignalControl]", func() {
+	Describe("SignalControl on the logs pipeline [SignalControl]", func() {
 		fullSC := func() SignalControlConfig {
 			return SignalControlConfig{
 				Enabled:                true,
@@ -8063,7 +8063,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 						}
 						config.Images.SignalControlCollectorImage = "signal-control-collector:latest"
 						if !config.signalControlGatewayActive() {
-							// Without Signal Control or without any Dash0 exporter this collector is not deployed.
+							// Without SignalControl or without any Dash0 exporter this collector is not deployed.
 							continue
 						}
 						desc := fmt.Sprintf("signal-control/%s/%s/infra=%t", exName, scName, infra)
@@ -9830,7 +9830,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					To(Equal("dash0-operator"))
 			}, daemonSetAndDeployment)
 
-		It("should render service.namespace on the internal telemetry resource of the signal control collector "+
+		It("should render service.namespace on the internal telemetry resource of the SignalControl collector "+
 			"[SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
 				OperatorNamespace: OperatorNamespace,
@@ -10201,7 +10201,7 @@ func readPipelineReceivers(pipelines map[string]any, pipelineName string) []any 
 }
 
 // withOperationOnTraces appends dash0operation to the expected processors when the pipeline or signal is traces,
-// because only the traces Signal Control pipelines run dash0operation before the metric-deriving connectors.
+// because only the traces SignalControl pipelines run dash0operation before the metric-deriving connectors.
 func withOperationOnTraces(pipelineOrSignal string, processors ...any) []any {
 	if strings.HasPrefix(pipelineOrSignal, "traces") {
 		return append(processors, "dash0operation")

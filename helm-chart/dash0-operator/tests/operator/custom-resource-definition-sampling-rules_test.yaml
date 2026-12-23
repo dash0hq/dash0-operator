@@ -9,7 +9,7 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: should render the sampling rules CRD when Signal Control is enabled
+  - it: should render the sampling rules CRD when SignalControl is enabled
     set:
       operator:
         signalControl:

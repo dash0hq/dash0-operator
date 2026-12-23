@@ -1581,7 +1581,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			VerifyCollectorResources(ctx, k8sClient, OperatorNamespace, EndpointDash0Test, AuthorizationDefaultEnvVar, AuthorizationTokenTest)
 		})
 
-		It("should report that nothing has changed when the Signal Control collector is deployed", func() {
+		It("should report that nothing has changed when the SignalControl collector is deployed", func() {
 			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
 			signalControlResource := &dash0v1alpha1.Dash0SignalControl{
 				Spec: dash0v1alpha1.Dash0SignalControlSpec{Enabled: ptr.To(true)},
@@ -2057,7 +2057,7 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.SamplingEnabled).To(BeTrue())
 	})
 
-	It("should allow disabling sampling while keeping Signal Control enabled", func() {
+	It("should allow disabling sampling while keeping SignalControl enabled", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Enabled:   boolPtr(true),
@@ -2162,7 +2162,7 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.SamplingReservoirMetricLevel).To(Equal("basic"))
 	})
 
-	It("should return disabled config when overall Signal Control is disabled regardless of sampling setting", func() {
+	It("should return disabled config when overall SignalControl is disabled regardless of sampling setting", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Enabled: boolPtr(false),
@@ -2190,7 +2190,7 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.SignalToMetricsCacheExpiration).To(BeEmpty())
 	})
 
-	It("should allow disabling signal-to-metrics while keeping Signal Control enabled", func() {
+	It("should allow disabling signal-to-metrics while keeping SignalControl enabled", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Enabled:   boolPtr(true),
@@ -2294,7 +2294,7 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.SpamFilterAllowNoSettingsExt).To(BeFalse())
 	})
 
-	It("should allow disabling spam filter while keeping Signal Control enabled", func() {
+	It("should allow disabling spam filter while keeping SignalControl enabled", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Enabled:   boolPtr(true),
@@ -2321,7 +2321,7 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.TransformEnabled).To(BeTrue())
 	})
 
-	It("should allow disabling transform while keeping Signal Control enabled", func() {
+	It("should allow disabling transform while keeping SignalControl enabled", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{
 				Enabled:   boolPtr(true),
@@ -2633,7 +2633,7 @@ var _ = Describe("ReservoirEphemeralStorageRequest", func() {
 		return dash0v1alpha1.Dash0SignalControlSpec{Sampling: dash0v1alpha1.SamplingConfig{Reservoir: reservoir}}
 	}
 
-	DescribeTable("should match the ephemeral-storage request of the Signal Control collector container",
+	DescribeTable("should match the ephemeral-storage request of the SignalControl collector container",
 		func(spec dash0v1alpha1.Dash0SignalControlSpec, expectedRequest string) {
 			signalControlResource := &dash0v1alpha1.Dash0SignalControl{Spec: spec}
 			container, err := assembleSignalControlCollectorContainer(
@@ -2677,7 +2677,7 @@ var _ = Describe("ReservoirEphemeralStorageRequest", func() {
 				Reservoir: &dash0v1alpha1.ReservoirConfig{Type: new(dash0v1alpha1.ReservoirTypeDisk)},
 			},
 		}, "0"),
-		Entry("disk reservoir with Signal Control disabled", dash0v1alpha1.Dash0SignalControlSpec{
+		Entry("disk reservoir with SignalControl disabled", dash0v1alpha1.Dash0SignalControlSpec{
 			Enabled: new(false),
 			Sampling: dash0v1alpha1.SamplingConfig{
 				Reservoir: &dash0v1alpha1.ReservoirConfig{Type: new(dash0v1alpha1.ReservoirTypeDisk)},

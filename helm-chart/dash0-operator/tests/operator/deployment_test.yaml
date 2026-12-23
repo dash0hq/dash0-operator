@@ -178,7 +178,7 @@ tests:
             name: DASH0_CA_BUNDLE_TARGETS
             value: "MutatingWebhookConfiguration/dash0-operator-injector,MutatingWebhookConfiguration/dash0-operator-operator-configuration-mutating,ValidatingWebhookConfiguration/dash0-operator-operator-configuration-validator,MutatingWebhookConfiguration/dash0-operator-monitoring-mutating,ValidatingWebhookConfiguration/dash0-operator-monitoring-validator,CustomResourceDefinition/dash0monitorings.operator.dash0.com"
 
-  - it: should include the signal control validator in the CA bundle targets if signal control is enabled
+  - it: should include the SignalControl validator in the CA bundle targets if SignalControl is enabled
     documentSelector:
       path: metadata.name
       value: dash0-operator-controller
@@ -1988,7 +1988,7 @@ tests:
           path: spec.template.spec.containers[0].args[3]
           value: --dash0-telemetry-collection-enabled=false
 
-  - it: should have Signal Control disabled by default
+  - it: should have SignalControl disabled by default
     chart:
       version: 1.2.3
       appVersion: 1.2.3
@@ -2005,12 +2005,12 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[11].value
           value: "ghcr.io/dash0hq/collector:1.2.3"
-      # no DASH0_EDGE_PROXY_IMAGE when Signal Control is disabled
+      # no DASH0_EDGE_PROXY_IMAGE when SignalControl is disabled
       - equal:
           path: spec.template.spec.containers[0].env[24].name
           value: K8S_POD_UID
 
-  - it: should use Signal Control collector image when Signal Control is enabled
+  - it: should use SignalControl collector image when SignalControl is enabled
     chart:
       version: 1.2.3
       appVersion: 1.2.3
@@ -2025,8 +2025,8 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].args[4]
           value: --dash0-feature-signal-control-enabled=true
-      # The regular collector image is always passed; the operator only swaps to the Signal Control
-      # collector image at runtime when Signal Control is also enabled via the Dash0SignalControl resource.
+      # The regular collector image is always passed; the operator only swaps to the SignalControl
+      # collector image at runtime when SignalControl is also enabled via the Dash0SignalControl resource.
       - equal:
           path: spec.template.spec.containers[0].env[11].name
           value: DASH0_COLLECTOR_IMAGE
@@ -2104,7 +2104,7 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --dash0-instrumentation-enabled=false
 
-  - it: should support custom Signal Control collector and Edge Proxy images with pull policies
+  - it: should support custom SignalControl collector and Edge Proxy images with pull policies
     chart:
       version: 1.2.3
       appVersion: 1.2.3
@@ -2928,7 +2928,7 @@ tests:
             name: DASH0_MANAGED_RESOURCE_NAME_PREFIX
             value: dash0-operator
 
-  - it: should accept a name prefix of 30 characters with Signal Control
+  - it: should accept a name prefix of 30 characters with SignalControl
     release:
       name: a23456789012345678901234567890
     set:
@@ -2945,7 +2945,7 @@ tests:
             name: DASH0_MANAGED_RESOURCE_NAME_PREFIX
             value: a23456789012345678901234567890
 
-  - it: should fail if the name prefix is longer than 30 characters with Signal Control
+  - it: should fail if the name prefix is longer than 30 characters with SignalControl
     release:
       name: a234567890123456789012345678901
     set:
@@ -3022,7 +3022,7 @@ tests:
       - failedTemplate:
           errorPattern: 'the name prefix for the resources the operator creates \(taken from the Helm release name\) is "release\.with\.dots"\. .* which is not a valid Kubernetes service name\.'
 
-  - it: should use the 24 character limit of the target allocator if Signal Control is enabled as well
+  - it: should use the 24 character limit of the target allocator if SignalControl is enabled as well
     release:
       name: a234567890123456789012345
     set:
@@ -3038,7 +3038,7 @@ tests:
       - failedTemplate:
           errorPattern: 'The operator would create the service a234567890123456789012345-opentelemetry-target-allocator-service, .* the prefix must not be longer than 24 characters\.'
 
-  - it: should use the 30 character limit of the Signal Control collector if telemetry collection is disabled
+  - it: should use the 30 character limit of the SignalControl collector if telemetry collection is disabled
     release:
       name: a234567890123456789012345678901
     set:

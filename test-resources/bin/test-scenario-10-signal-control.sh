@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-# enable Signal Control features (Signal Control collector image, Edge Proxy image)
+# enable SignalControl features (SignalControl collector image, Edge Proxy image)
 export FEATURE_SIGNAL_CONTROL_ENABLED=true
 
 project_root="$(dirname "${BASH_SOURCE[0]}")"/../..

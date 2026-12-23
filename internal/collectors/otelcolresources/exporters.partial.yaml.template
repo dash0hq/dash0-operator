@@ -89,7 +89,7 @@ exporters:
 {{- end -}}
 {{- /*
 signalControlCollectorExporter renders the OTLP exporter that the daemonset and the cluster-metrics deployment use to
-forward their Dash0-bound telemetry to the Signal Control collector. The endpoint is deliberately the plain cluster-DNS
+forward their Dash0-bound telemetry to the SignalControl collector. The endpoint is deliberately the plain cluster-DNS
 name of the (non-headless) service, with no dns:/// prefix and no balancer_name: the connection must terminate on the
 service's virtual IP so that kube-proxy selects the backend, which is what makes zone-aware routing via EndpointSlice
 hints possible. A client-side balancer would resolve pod IPs directly and bypass kube-proxy entirely.

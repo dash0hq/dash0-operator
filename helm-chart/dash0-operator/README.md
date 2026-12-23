@@ -98,7 +98,7 @@ Detailed documentation is organized by topic:
 * **[Managing Dash0 Resources](docs/managing-dash0-resources.md)** - Managing dashboards, check rules, synthetic checks, views, notification channels, spam filters, evals, signal-to-metrics, teams, and datasets via infrastructure-as-code
 * **[Advanced Configuration](docs/advanced-configuration.md)** - webhook certificates, cert-manager, node affinity, tolerations, sysctls, SELinux options, and filelog offset volumes
 * **[Platform Specific](docs/platform-specific.md)** - Notes for AWS EKS, GKE Autopilot, OpenShift, SELinux-enforcing clusters, Azure AKS, Docker Desktop, Minikube, Apple Silicon, and compatibility with OPA and Kyverno
-* **[SignalControl Edge](docs/signal-control-edge.md)** - How to configure Signal Control, which offers in-cluster tail-sampling, RED metrics, signal-to-metrics, and spam filters to reduce egress costs, as well as transformation rules, log enrichment and cardholder data redaction.
+* **[SignalControl Edge](docs/signal-control-edge.md)** - How to configure SignalControl, which offers in-cluster tail-sampling, RED metrics, signal-to-metrics, and spam filters to reduce egress costs, as well as transformation rules, log enrichment and cardholder data redaction.
 * **[Synthetics Worker](docs/synthetics-worker.md)** - How to run Dash0 synthetic checks against private locations from inside your own cluster.
 * **[Kubectl Connector](docs/kubectl-connector.md)** - Letting Dash0, for example its observability and SRE assistant Agent0, run read-only `kubectl` commands in your cluster, and the security mechanisms around it
 

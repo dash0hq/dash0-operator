@@ -87,9 +87,9 @@ type DebuginfoProxySettings struct {
 	PriorityClassName string `json:"priorityClassName,omitempty"`
 }
 
-// SignalControlComponents contains the optional settings for the managed Signal Control workloads.
+// SignalControlComponents contains the optional settings for the managed SignalControl workloads.
 type SignalControlComponents struct {
-	// Settings for the Signal Control collector Deployment.
+	// Settings for the SignalControl collector Deployment.
 	//
 	// +kubebuilder:validation:Optional
 	Collector *SignalControlCollectorSettings `json:"collector,omitempty"`
@@ -503,9 +503,9 @@ type KubectlConnectorAllowedKubectlCommands struct {
 	Version *bool `json:"version,omitempty"`
 }
 
-// SignalControlCollectorSettings are the settings for the Signal Control collector Deployment.
+// SignalControlCollectorSettings are the settings for the SignalControl collector Deployment.
 type SignalControlCollectorSettings struct {
-	// The number of replicas of the Signal Control collector Deployment (Helm value
+	// The number of replicas of the SignalControl collector Deployment (Helm value
 	// operator.collectors.signalControlCollectorReplicas, default 2).
 	//
 	// +kubebuilder:validation:Optional

@@ -15,7 +15,7 @@ import (
 
 func TestSignalControlResources(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Signal Control Resources Suite")
+	RunSpecs(t, "SignalControl Resources Suite")
 }
 
 var _ = BeforeSuite(func() {

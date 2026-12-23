@@ -31,7 +31,7 @@ const (
 	testEdgeProxyImage = "edge-proxy:latest"
 )
 
-var _ = Describe("The Signal Control resource manager", func() {
+var _ = Describe("The SignalControl resource manager", func() {
 	ctx := context.Background()
 	logger := logd.FromContext(ctx)
 

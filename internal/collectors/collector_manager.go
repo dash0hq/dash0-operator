@@ -36,7 +36,7 @@ type CollectorManager struct {
 	developmentMode             bool
 	signalControlFeatureEnabled bool
 	reconcileGuard              util.ReconcileGuard
-	// zoneCoverageReporter warns when the Signal Control collector has fewer replicas than the cluster has
+	// zoneCoverageReporter warns when the SignalControl collector has fewer replicas than the cluster has
 	// availability zones. See cluster.ZoneCoverageReporter.
 	zoneCoverageReporter *cluster.ZoneCoverageReporter
 	// targetAllocatorMtlsClientCertSecretName is the effective name of the target-allocator mTLS client cert secret as
@@ -60,7 +60,7 @@ const (
 		"will be created, existing Dash0 OpenTelemetry collectors (if any) will be removed."
 	logMsgSceOnlyModeWithoutSignalControl string = "SCE-only mode is active, but there is no enabled Dash0SignalControl " +
 		"resource or the operator configuration has no Dash0 export. No OpenTelemetry collector will be deployed, " +
-		"telemetry sent to the Signal Control collector service will be lost."
+		"telemetry sent to the SignalControl collector service will be lost."
 )
 
 func NewCollectorManager(
@@ -194,7 +194,7 @@ func (m *CollectorManager) ReconcileOpenTelemetryCollector(
 }
 
 // reconcileOpenTelemetryCollector is the body of ReconcileOpenTelemetryCollector, executed under the manager's
-// reconcile guard. It reads the operator configuration resource, the monitoring resources, the Signal Control resource
+// reconcile guard. It reads the operator configuration resource, the monitoring resources, the SignalControl resource
 // and the extra config itself, which is what allows the guard to repeat it for a trigger that arrived while it was
 // running.
 func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, logger logd.Logger) (bool, error) {
@@ -220,23 +220,23 @@ func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, 
 			return false, err
 		}
 		if signalControlResource != nil {
-			logger.Debug("found Signal Control resource for collector reconciliation", "name", signalControlResource.Name)
+			logger.Debug("found SignalControl resource for collector reconciliation", "name", signalControlResource.Name)
 		} else {
-			logger.Debug("no Signal Control resource found for collector reconciliation")
+			logger.Debug("no SignalControl resource found for collector reconciliation")
 		}
 
 		signalControlEnabled = signalControlResource != nil &&
 			(signalControlResource.Spec.Enabled == nil || *signalControlResource.Spec.Enabled)
 
-		// Gate Signal Control on a Dash0 export in the operator configuration. Signal Control requires a Dash0 export
-		// with an auth token for the Decision Maker connection; without it, treat Signal Control as absent so the
-		// collector is rendered without any Signal Control components (plain collector image and config). Note the
+		// Gate SignalControl on a Dash0 export in the operator configuration. SignalControl requires a Dash0 export
+		// with an auth token for the Decision Maker connection; without it, treat SignalControl as absent so the
+		// collector is rendered without any SignalControl components (plain collector image and config). Note the
 		// operator configuration export precondition below only removes the collector when there is no export at all;
 		// an Http/Grpc-only export would still build a collector, so this Dash0-specific gate is required separately.
 		if signalControlEnabled &&
 			(operatorConfigurationResource == nil || !operatorConfigurationResource.HasDash0ExportConfigured()) {
-			logger.WarnTelemetryCollectionIssue("Signal Control is enabled, but the operator configuration has no " +
-				"Dash0 export; Signal Control components will not be added to the collector.")
+			logger.WarnTelemetryCollectionIssue("SignalControl is enabled, but the operator configuration has no " +
+				"Dash0 export; SignalControl components will not be added to the collector.")
 			signalControlResource = nil
 		}
 	}
@@ -255,7 +255,7 @@ func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, 
 		err = m.removeOpenTelemetryCollector(ctx, extraConfig, logger)
 		return err == nil, err
 	} else if !pointers.ReadBoolPointerWithDefault(operatorConfigurationResource.Spec.TelemetryCollection.Enabled, true) &&
-		// SCE-only mode implies telemetryCollection.enabled=false, but the Signal Control collector is still deployed.
+		// SCE-only mode implies telemetryCollection.enabled=false, but the SignalControl collector is still deployed.
 		!m.oTelColResourceManager.SignalControlSceOnlyMode() {
 		logger.Info(fmt.Sprintf(logMsgTelemetryDisabled, operatorConfigurationResource.Name))
 		err = m.removeOpenTelemetryCollector(ctx, extraConfig, logger)
@@ -265,7 +265,7 @@ func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, 
 		err = m.removeOpenTelemetryCollector(ctx, extraConfig, logger)
 		return err == nil, err
 	} else {
-		// Only relevant when a Signal Control collector is actually deployed: the resource may exist while being
+		// Only relevant when a SignalControl collector is actually deployed: the resource may exist while being
 		// explicitly disabled or without a Dash0 export, in which case there is nothing to spread over
 		// availability zones.
 		if signalControlResource != nil && signalControlEnabled {
@@ -285,7 +285,7 @@ func (m *CollectorManager) reconcileOpenTelemetryCollector(ctx context.Context, 
 	}
 }
 
-// warnAboutInsufficientZoneCoverage warns when the cluster has more availability zones than the Signal Control
+// warnAboutInsufficientZoneCoverage warns when the cluster has more availability zones than the SignalControl
 // collector has replicas. The collector's service prefers endpoints in the sender's own zone, but kube-proxy can only
 // do that for zones that actually have a ready endpoint; senders in the remaining zones fall back to the full endpoint
 // set and their telemetry crosses zones.
@@ -301,8 +301,8 @@ func (m *CollectorManager) warnAboutInsufficientZoneCoverage(
 	m.zoneCoverageReporter.Report(ctx, extraConfig.SignalControlCollectorReplicas, cluster.ZoneCoverageMessages{
 		Warn: func(zoneCount int, replicaCount int32) string {
 			return fmt.Sprintf(
-				"The cluster has %d availability zones but the Signal Control collector runs with %d replicas, so at least "+
-					"one zone has no Signal Control collector pod. Telemetry from those zones is sent to a collector in "+
+				"The cluster has %d availability zones but the SignalControl collector runs with %d replicas, so at least "+
+					"one zone has no SignalControl collector pod. Telemetry from those zones is sent to a collector in "+
 					"another zone, which works but incurs cross-zone traffic cost. Set "+
 					"operator.collectors.signalControlCollectorReplicas (or spec.components.collector.replicas in the "+
 					"Dash0SignalControl resource) to at least %d to avoid that.",
@@ -311,12 +311,12 @@ func (m *CollectorManager) warnAboutInsufficientZoneCoverage(
 		},
 		Resolved: func(zoneCount int, replicaCount int32) string {
 			return fmt.Sprintf(
-				"The Signal Control collector now runs with %d replicas across %d availability zones, so every zone has a "+
-					"Signal Control collector pod and cross-zone traffic is avoided.",
+				"The SignalControl collector now runs with %d replicas across %d availability zones, so every zone has a "+
+					"SignalControl collector pod and cross-zone traffic is avoided.",
 				replicaCount, zoneCount,
 			)
 		},
-		ListErrDebug: "cannot list nodes to check the Signal Control collector's availability zone coverage",
+		ListErrDebug: "cannot list nodes to check the SignalControl collector's availability zone coverage",
 	}, logger)
 }
 

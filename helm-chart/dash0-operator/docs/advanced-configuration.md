@@ -762,7 +762,7 @@ Self-monitoring is not supported for an `http` export with `encoding: json` and 
 Note that the values of `operator.exports` are rendered verbatim into a Kubernetes ConfigMap.
 For header values that contain sensitive data, use `valueFrom.secretKeyRef` (see the next section) instead of a literal `value`.
 
-Signal Control requires a Dash0 export with an auth token and is therefore not available with `http` or `grpc` exports alone.
+SignalControl requires a Dash0 export with an auth token and is therefore not available with `http` or `grpc` exports alone.
 Synchronizing dashboards, check rules, synthetic checks, views, notification channels, spam filters and signal-to-metrics rules does not depend on the exports, it needs a connection to the Dash0 API (`operator.dash0Export.apiEndpoint`, or `spec.dash0Api` in the operator configuration resource).
 
 ### Providing Header Values via a Kubernetes Secret

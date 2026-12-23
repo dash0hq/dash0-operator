@@ -39,7 +39,7 @@ See [Filtering and Transforming Telemetry](configuration.md#filtering-and-transf
 **Note:** [Namespace-specific exports](configuration.md#namespace-specific-exports-and-api-sync-overrides) (`spec.export` or `spec.exports` on a `Dash0Monitoring` resource) do not apply to profiling data.
 Profiles from all namespaces are sent to the default export of the operator configuration (for example via the `operator.dash0Export` or `operator.exports` Helm values), including profiles from namespaces that have a namespace-specific export.
 The reason is that the operator sends telemetry to namespace-specific exports via the routing connector of the OpenTelemetry collector, which does not support profiles.
-When Signal Control is enabled, profiles are also exported directly from the collector DaemonSet, not via the Signal Control collector.
+When SignalControl is enabled, profiles are also exported directly from the collector DaemonSet, not via the SignalControl collector.
 
 ## Operator-managed eBPF profiler
 

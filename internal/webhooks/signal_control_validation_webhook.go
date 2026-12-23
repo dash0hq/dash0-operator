@@ -37,9 +37,9 @@ type SignalControlValidationWebhookHandler struct {
 	extraConfigDefaults util.ExtraConfig
 }
 
-// NewSignalControlValidationWebhookHandler creates the validation webhook handler for Signal Control resources. The
+// NewSignalControlValidationWebhookHandler creates the validation webhook handler for SignalControl resources. The
 // extra configuration and its defaults are used to warn about settings in spec.components that override a value
-// provided via the Helm chart, and to check the ephemeral-storage limit of the Signal Control collector against the
+// provided via the Helm chart, and to check the ephemeral-storage limit of the SignalControl collector against the
 // disk-backed trace reservoir.
 func NewSignalControlValidationWebhookHandler(
 	k8sClient client.Client,
@@ -81,21 +81,21 @@ func (h *SignalControlValidationWebhookHandler) Handle(ctx context.Context, requ
 	logger := logd.FromContext(ctx)
 	signalControlResource := &dash0v1alpha1.Dash0SignalControl{}
 	if _, _, err := decoder.Decode(request.Object.Raw, nil, signalControlResource); err != nil {
-		logger.Warn("Rejecting invalid Signal Control resource.", "error", err)
+		logger.Warn("Rejecting invalid SignalControl resource.", "error", err)
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 
 	if request.Operation == admissionv1.Create {
 		allSignalControlResources := &dash0v1alpha1.Dash0SignalControlList{}
 		if err := h.Client.List(ctx, allSignalControlResources); err != nil {
-			return admission.Errored(http.StatusInternalServerError, fmt.Errorf("failed to list all Dash0 Signal Control resources: %w", err))
+			return admission.Errored(http.StatusInternalServerError, fmt.Errorf("failed to list all Dash0 SignalControl resources: %w", err))
 		}
 		if len(allSignalControlResources.Items) > 0 {
-			logger.Warn("Rejecting Signal Control resource, another one already exists.",
+			logger.Warn("Rejecting SignalControl resource, another one already exists.",
 				"existing", allSignalControlResources.Items[0].Name)
 			return admission.Denied(
-				fmt.Sprintf("At least one Dash0 Signal Control resource (%s) already exists in this cluster. "+
-					"Only one Signal Control resource is allowed per cluster.",
+				fmt.Sprintf("At least one Dash0 SignalControl resource (%s) already exists in this cluster. "+
+					"Only one SignalControl resource is allowed per cluster.",
 					allSignalControlResources.Items[0].Name,
 				))
 		}
@@ -104,54 +104,54 @@ func (h *SignalControlValidationWebhookHandler) Handle(ctx context.Context, requ
 	if request.Operation == admissionv1.Create || request.Operation == admissionv1.Update {
 		if pointers.ReadBoolPointerWithDefault(signalControlResource.Spec.Enabled, true) &&
 			!h.hasDash0ExportConfigured(ctx) {
-			logger.Warn("Rejecting Signal Control resource, no Dash0 export configured.")
+			logger.Warn("Rejecting SignalControl resource, no Dash0 export configured.")
 			return admission.Denied(
-				"No Dash0 operator configuration with a Dash0 export was found. Signal Control " +
+				"No Dash0 operator configuration with a Dash0 export was found. SignalControl " +
 					"requires a Dash0 export with an auth token for the Decision Maker connection. " +
 					"Configure a Dash0 export in the operator configuration resource before enabling " +
-					"Signal Control.")
+					"SignalControl.")
 		}
 
 		if err := validateOperationProcessorCardinalityRules(
 			signalControlResource.Spec.OperationProcessor.CardinalityRules); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid operation processor cardinality rules.",
+			logger.Warn("Rejecting SignalControl resource, invalid operation processor cardinality rules.",
 				"error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"signalToMetrics.cacheExpiration", signalControlResource.Spec.SignalToMetrics.CacheExpiration); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid signalToMetrics.cacheExpiration.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid signalToMetrics.cacheExpiration.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"spamFilter.cacheExpiration", signalControlResource.Spec.SpamFilter.CacheExpiration); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid spamFilter.cacheExpiration.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid spamFilter.cacheExpiration.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"edgeProxy.settingsRefreshInterval", signalControlResource.Spec.EdgeProxy.SettingsRefreshInterval); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid edgeProxy.settingsRefreshInterval.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid edgeProxy.settingsRefreshInterval.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"logEnrichment.patternRefreshInterval", signalControlResource.Spec.LogEnrichment.PatternRefreshInterval); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid logEnrichment.patternRefreshInterval.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid logEnrichment.patternRefreshInterval.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"logEnrichment.parserCacheExpiration", signalControlResource.Spec.LogEnrichment.ParserCacheExpiration); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid logEnrichment.parserCacheExpiration.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid logEnrichment.parserCacheExpiration.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
 		if err := validateDurationBounds(
 			"logEnrichment.groupingCacheExpiration", signalControlResource.Spec.LogEnrichment.GroupingCacheExpiration); err != nil {
-			logger.Warn("Rejecting Signal Control resource, invalid logEnrichment.groupingCacheExpiration.", "error", err)
+			logger.Warn("Rejecting SignalControl resource, invalid logEnrichment.groupingCacheExpiration.", "error", err)
 			return admission.Denied(err.Error())
 		}
 
@@ -188,7 +188,7 @@ func (h *SignalControlValidationWebhookHandler) Handle(ctx context.Context, requ
 				check.Invalid = append(check.Invalid, msg)
 			}
 		}
-		return componentSettingsCheckResponse("Signal Control resource", check, logger)
+		return componentSettingsCheckResponse("SignalControl resource", check, logger)
 	}
 
 	return admission.Allowed("")
@@ -203,7 +203,7 @@ func reservoirStorageSettingsOf(signalControlResource *dash0v1alpha1.Dash0Signal
 	}
 }
 
-// validateReservoirEphemeralStorageLimit rejects an ephemeral-storage limit of the Signal Control collector (from
+// validateReservoirEphemeralStorageLimit rejects an ephemeral-storage limit of the SignalControl collector (from
 // spec.components or from the Helm chart) that is below the ephemeral-storage request the operator derives for the
 // disk-backed trace reservoir. Without an explicit request, the API server would reject the collector Deployment. With
 // one, the pod would be evicted once the reservoir fills up.
@@ -222,7 +222,7 @@ func (h *SignalControlValidationWebhookHandler) validateReservoirEphemeralStorag
 	}
 	components := signalControlResource.Spec.Components
 	if components == nil || components.Collector == nil || components.Collector.CollectorContainerResources == nil {
-		return fmt.Sprintf("the ephemeral-storage limit %s of the Signal Control collector, set via the Helm value "+
+		return fmt.Sprintf("the ephemeral-storage limit %s of the SignalControl collector, set via the Helm value "+
 			"operator.collectors.signalControlCollectorContainerResources, must be at least %s, the ephemeral-storage "+
 			"request derived from spec.sampling.reservoir.maxDiskBytes, since the trace reservoir counts towards the "+
 			"limit; raise the limit via Helm or set spec.components.collector.collectorContainerResources",
@@ -262,10 +262,11 @@ func validateOperationProcessorCardinalityRules(rules []dash0v1alpha1.Cardinalit
 	return nil
 }
 
-// validateDurationBounds rejects a non-zero duration outside the 10s–1h range shared by the settings-driven Signal
-// Control knobs (signalToMetrics.cacheExpiration, spamFilter.cacheExpiration and edgeProxy.settingsRefreshInterval).
-// A nil or zero value is accepted: the collector config and the Edge Proxy builder omit a zero value from the rendered
-// config, so the component keeps its factory default (60s) instead of validating a literal 0.
+// validateDurationBounds rejects a non-zero duration outside the 10s–1h range shared by the settings-driven
+// SignalControl knobs (signalToMetrics.cacheExpiration, spamFilter.cacheExpiration and
+// edgeProxy.settingsRefreshInterval). A nil or zero value is accepted: the collector config and the Edge Proxy builder
+// omit a zero value from the rendered config, so the component keeps its factory default (60s) instead of validating a
+// literal 0.
 func validateDurationBounds(fieldPath string, d *metav1.Duration) error {
 	if d == nil || d.Duration == 0 {
 		return nil

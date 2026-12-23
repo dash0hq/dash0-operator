@@ -103,8 +103,8 @@ var (
 		expectedResourceDeploymentConfigMap,
 		expectedResourceDeployment,
 	}
-	// AllSignalControlCollectorRelatedResources is deliberately NOT part of AllExpectedResources: the Signal Control
-	// collector only exists when Signal Control is enabled and there is at least one Dash0 exporter, which is not the
+	// AllSignalControlCollectorRelatedResources is deliberately NOT part of AllExpectedResources: the SignalControl
+	// collector only exists when SignalControl is enabled and there is at least one Dash0 exporter, which is not the
 	// case for the tests that verify the always-present collector resources.
 	AllSignalControlCollectorRelatedResources = []expectedResource{
 		{name: ExpectedSignalControlCollectorConfigMapName, receiver: &corev1.ConfigMap{}},
@@ -325,8 +325,8 @@ func getOTelColResource(
 	)
 }
 
-// GetSignalControlCollectorConfigMap returns the configuration config map of the Signal Control collector, which
-// only exists when Signal Control is enabled and there is at least one Dash0 exporter.
+// GetSignalControlCollectorConfigMap returns the configuration config map of the SignalControl collector, which
+// only exists when SignalControl is enabled and there is at least one Dash0 exporter.
 func GetSignalControlCollectorConfigMap(
 	ctx context.Context,
 	k8sClient client.Client,

@@ -74,12 +74,12 @@ type SignalControlConfig struct {
 
 // UsesDiskReservoir reports whether the collector should provision the disk-backed trace reservoir (the
 // ephemeral volume, its mount, and the derived ephemeral-storage request). This is only the case when
-// Signal Control and tail-sampling are enabled and the reservoir type is "disk".
+// SignalControl and tail-sampling are enabled and the reservoir type is "disk".
 func (c SignalControlConfig) UsesDiskReservoir() bool {
 	return c.Enabled && c.SamplingEnabled && c.SamplingReservoirType == "disk"
 }
 
-// ServesOrcaOutOfBand reports whether the Signal Control collector serves the out-of-band ORCA stream, which needs
+// ServesOrcaOutOfBand reports whether the SignalControl collector serves the out-of-band ORCA stream, which needs
 // a container port and a service port of its own.
 func (c SignalControlConfig) ServesOrcaOutOfBand() bool {
 	return c.Enabled && c.LoadReportingEnabled && c.LoadReportingOutOfBandEnabled
@@ -202,7 +202,7 @@ type oTelColConfig struct {
 	TargetAllocatorMtlsCaSha string
 	// ExportTlsCaSha is a hash of the CA certificates that the tls settings of the exporters reference, empty if there
 	// are none. It is added to the pod templates of the collector daemonset and the cluster metrics collector, which
-	// read the CA certificates only when they start or reload their configuration. The Signal Control collector only uses
+	// read the CA certificates only when they start or reload their configuration. The SignalControl collector only uses
 	// Dash0 exporters, which have no tls settings.
 	ExportTlsCaSha string
 }
@@ -244,12 +244,12 @@ func (c *oTelColConfig) deploysProducerCollectors() bool {
 	return !c.SignalControlSceOnlyMode
 }
 
-// signalControlGatewayActive reports whether the dedicated Signal Control collector deployment (the "gateway") is
-// deployed. All Signal Control components run there; the daemonset and the cluster-metrics deployment forward their
+// signalControlGatewayActive reports whether the dedicated SignalControl collector deployment (the "gateway") is
+// deployed. All SignalControl components run there; the daemonset and the cluster-metrics deployment forward their
 // Dash0-bound telemetry to it instead of exporting to Dash0 themselves.
 //
-// Three conditions must hold: Signal Control is enabled via the Dash0SignalControl resource, the Signal Control
-// collector image has been provided by the Helm chart (which only happens when the Signal Control feature is enabled
+// Three conditions must hold: SignalControl is enabled via the Dash0SignalControl resource, the SignalControl
+// collector image has been provided by the Helm chart (which only happens when the SignalControl feature is enabled
 // at install/upgrade time), and there is at least one Dash0 exporter for the gateway to export to. The exact same
 // expression gates the "export to the gateway" switch in all three collector configuration templates.
 func (c *oTelColConfig) signalControlGatewayActive() bool {
@@ -258,9 +258,9 @@ func (c *oTelColConfig) signalControlGatewayActive() bool {
 		(len(c.Exporters.DefaultDash0Exporters()) > 0 || c.Exporters.HasNamespacedDash0Exporters())
 }
 
-// collectorImage returns the collector image for the daemonset and the cluster-metrics deployment. Since Signal
-// Control moved into its own collector deployment, these two workloads always run the regular collector image, which
-// does not contain any of the dash0* Signal Control components.
+// collectorImage returns the collector image for the daemonset and the cluster-metrics deployment. Since
+// SignalControl moved into its own collector deployment, these two workloads always run the regular collector image,
+// which does not contain any of the dash0* SignalControl components.
 func (c *oTelColConfig) collectorImage() string {
 	return c.Images.CollectorImage
 }
@@ -270,15 +270,15 @@ func (c *oTelColConfig) collectorImagePullPolicy() corev1.PullPolicy {
 	return c.Images.CollectorImagePullPolicy
 }
 
-// signalControlCollectorImage returns the image for the Signal Control collector deployment. It is only used when
+// signalControlCollectorImage returns the image for the SignalControl collector deployment. It is only used when
 // signalControlGatewayActive reports true, which already guarantees a non-empty image.
 func (c *oTelColConfig) signalControlCollectorImage() string {
 	return c.Images.SignalControlCollectorImage
 }
 
 // signalControlCollectorImagePullPolicy returns the image pull policy matching signalControlCollectorImage. It does
-// not fall back to the regular collector's pull policy: the Helm chart only ever emits the Signal Control pull policy
-// when one is configured for the Signal Control collector image.
+// not fall back to the regular collector's pull policy: the Helm chart only ever emits the SignalControl pull policy
+// when one is configured for the SignalControl collector image.
 func (c *oTelColConfig) signalControlCollectorImagePullPolicy() corev1.PullPolicy {
 	return c.Images.SignalControlCollectorImagePullPolicy
 }
@@ -321,7 +321,7 @@ const (
 
 	otlpGrpcPort = 4317
 	otlpHttpPort = 4318
-	// orcaOutOfBandPort serves the out-of-band ORCA stream of the Signal Control collector; Envoy's
+	// orcaOutOfBandPort serves the out-of-band ORCA stream of the SignalControl collector; Envoy's
 	// oob_reporting_config.port_value has to name the same port.
 	orcaOutOfBandPort = 4320
 
@@ -655,15 +655,15 @@ func assembleDesiredState(
 
 	var desiredState []clientObject
 
-	// The Signal Control collector deployment is created before the two producer collectors are (re)configured to
+	// The SignalControl collector deployment is created before the two producer collectors are (re)configured to
 	// export to it, so that its service exists as early as possible. This does not close the window in which the
 	// producers already point at it while it is not ready yet: the producers only pick up their new configuration
 	// when the configuration reloader next polls. Telemetry sent in the meantime is buffered by the producers' OTLP
-	// exporter queue and dropped once that queue overflows. The same window exists in reverse when Signal Control is
+	// exporter queue and dropped once that queue overflows. The same window exists in reverse when SignalControl is
 	// disabled.
 	//
-	// When assembling the desired state for deletion, the Signal Control resources are always included, no matter
-	// whether Signal Control is currently active: otherwise they would be orphaned when Signal Control is disabled or
+	// When assembling the desired state for deletion, the SignalControl resources are always included, no matter
+	// whether SignalControl is currently active: otherwise they would be orphaned when SignalControl is disabled or
 	// the operator configuration resource is removed.
 	if forDeletion || config.signalControlGatewayActive() {
 		signalControlCollectorConfigMap, err := assembleSignalControlCollectorConfigMap(
@@ -1482,7 +1482,7 @@ func assembleCollectorArgs(featureGates []string) []string {
 }
 
 // assembleCollectorEnvVars builds the environment for a collector container. withSignalControlAuthToken must only be
-// set for the Signal Control collector: it is the only workload whose configuration references
+// set for the SignalControl collector: it is the only workload whose configuration references
 // DASH0_SIGNAL_CONTROL_AUTH_TOKEN, and the token should not be spread to workloads that do not need it.
 func assembleCollectorEnvVars(
 	config *oTelColConfig,
@@ -1539,8 +1539,8 @@ func assembleCollectorEnvVars(
 	}
 
 	if withSignalControlAuthToken && config.SignalControl.Enabled {
-		// The Signal Control settings extension authenticates against the control plane API and is used by both the
-		// sampling processor and the spam filter, so the token is emitted whenever Signal Control is enabled.
+		// The SignalControl settings extension authenticates against the control plane API and is used by both the
+		// sampling processor and the spam filter, so the token is emitted whenever SignalControl is enabled.
 		// Uses Kubernetes dependent variable expansion: $(VAR_NAME) references the exporter auth token env var
 		// defined earlier in this container's env list. The referenced env var (e.g., OTELCOL_AUTH_TOKEN_DEFAULT_0)
 		// must appear before this one.
@@ -2341,7 +2341,7 @@ func assembleDeploymentCollectorContainer(
 	return collectorContainer, nil
 }
 
-// assembleSignalControlCollectorService exposes the Signal Control collector deployment to the other collector
+// assembleSignalControlCollectorService exposes the SignalControl collector deployment to the other collector
 // workloads. It is a regular (non-headless) ClusterIP service on purpose: only a service with a virtual IP is
 // programmed by kube-proxy, which is the prerequisite for zone-aware routing via EndpointSlice hints
 // (spec.trafficDistribution). A headless service, or a client-side balancer resolving pod IPs directly, bypasses
@@ -2437,7 +2437,7 @@ func assembleSignalControlCollectorDeployment(
 
 	podSpec := corev1.PodSpec{
 		Tolerations: extraConfig.SignalControlCollectorTolerations,
-		// The Signal Control collector talks to the Dash0 API and the Decision Maker, but never to the Kubernetes API
+		// The SignalControl collector talks to the Dash0 API and the Decision Maker, but never to the Kubernetes API
 		// server: it runs neither k8s_attributes nor any of the Kubernetes receivers. Hence it needs no service
 		// account and no RBAC.
 		AutomountServiceAccountToken: new(false),
@@ -2532,7 +2532,7 @@ func assembleSignalControlCollectorDeployment(
 	return collectorDeployment, nil
 }
 
-// spreadOverZonesAndNodes spreads the replicas of a collector deployment (the Signal Control collector, or the
+// spreadOverZonesAndNodes spreads the replicas of a collector deployment (the SignalControl collector, or the
 // cluster metrics collector when it runs with more than one replica) evenly over the cluster's availability zones and
 // nodes. maxSkew bounds the difference between the per-zone pod counts, not the count itself, so with more replicas
 // than zones several replicas share a zone (evenly), and with fewer replicas than zones each one gets its own zone.
@@ -2565,8 +2565,8 @@ func spreadOverZonesAndNodes(matchLabels map[string]string) []corev1.TopologySpr
 }
 
 // assembleSignalControlCollectorPodDisruptionBudget keeps voluntary disruptions (node drains, cluster upgrades) from
-// taking down more than one Signal Control collector replica at a time. Together with the topology spread constraints
-// this is what keeps the Signal Control path available while a zone or node is being drained.
+// taking down more than one SignalControl collector replica at a time. Together with the topology spread constraints
+// this is what keeps the SignalControl path available while a zone or node is being drained.
 func assembleSignalControlCollectorPodDisruptionBudget(config *oTelColConfig) *policyv1.PodDisruptionBudget {
 	maxUnavailable := intstr.FromInt32(1)
 	return &policyv1.PodDisruptionBudget{

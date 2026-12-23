@@ -109,7 +109,7 @@ true
 {{- end }}
 
 {{/*
-Renders the string "true" if the operator runs in SCE-only mode (Signal Control enabled, telemetry collection disabled),
+Renders the string "true" if the operator runs in SCE-only mode (SignalControl enabled, telemetry collection disabled),
 and the empty string otherwise. The operator manager derives the same mode from its command line arguments.
 */}}
 {{- define "dash0-operator.signalControlSceOnlyMode" -}}
@@ -279,7 +279,7 @@ Parameters: kind and name of the object, and the name of the webhook entry (omit
 {{- include "dash0-operator.imageRef" (dict "image" .Values.operator.filelogOffsetVolumeOwnershipImage "context" .) -}}
 {{- end }}
 
-{{/* the Signal Control collector image */}}
+{{/* the SignalControl collector image */}}
 {{- define "dash0-operator.signalControlCollectorImage" -}}
 {{- include "dash0-operator.imageRef" (dict "image" .Values.operator.signalControlCollectorImage "context" .) -}}
 {{- end }}

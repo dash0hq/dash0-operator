@@ -118,7 +118,7 @@ rules:
   - update
 
 # Permissions required to detect the container runtime, and to count the cluster's availability zones when checking
-# whether the Signal Control collector and the Edge Proxy have a replica in every zone:
+# whether the SignalControl collector and the Edge Proxy have a replica in every zone:
 - apiGroups:
   - ""
   resources:
@@ -480,7 +480,7 @@ rules:
   - patch
   - update
 
-# Permissions required to manage the Dash0 Signal Control resource, its finalizers and status:
+# Permissions required to manage the Dash0 SignalControl resource, its finalizers and status:
 - apiGroups:
   - operator.dash0.com
   resources:
@@ -598,7 +598,7 @@ rules:
 - apiGroups:
   - policy
   resources:
-  # The pod disruption budget of the Signal Control collector, which keeps voluntary disruptions from taking down more
+  # The pod disruption budget of the SignalControl collector, which keeps voluntary disruptions from taking down more
   # than one of its replicas at a time.
   - poddisruptionbudgets
   verbs:

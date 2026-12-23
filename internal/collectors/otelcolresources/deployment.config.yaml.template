@@ -2,7 +2,7 @@
 {{- $hasKubernetesObjectCollectionEnabledForAtLeastOneNamespace := gt (len .NamespacesWithKubernetesObjectCollection) 0 -}}
 {{- $hasK8sLogsPipeline := or $hasEventCollectionEnabledForAtLeastOneNamespace $hasKubernetesObjectCollectionEnabledForAtLeastOneNamespace -}}
 {{- $hasNamespacedExporters := gt (len .Exporters.Namespaced) 0 -}}
-{{- /* Signal Control (SC) does not run in this collector. When the Signal Control collector deployment (the "gateway")
+{{- /* SignalControl (SC) does not run in this collector. When the SignalControl collector deployment (the "gateway")
 is deployed, this collector forwards all Dash0-bound telemetry to it via otlp/signal-control-collector and the gateway
 applies SC and exports to Dash0. See the daemonset template for the full explanation. Variables:
 - $useRouting: routing is used (only with namespaced exporters; the routing connector requires a non-empty table).

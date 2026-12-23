@@ -21,9 +21,9 @@ use option 2.
 */}}
 
 {{- $hasNamespacedExporters := gt (len .Exporters.Namespaced) 0 -}}
-{{- /* Signal Control (SC) does not run in this collector. When the Signal Control collector deployment (the "gateway")
+{{- /* SignalControl (SC) does not run in this collector. When the SignalControl collector deployment (the "gateway")
 is deployed, this collector forwards its Dash0-bound traces, metrics and logs to it via otlp/signal-control-collector
-and the gateway applies SC and exports to Dash0. Profiles are not covered by Signal Control and are always exported
+and the gateway applies SC and exports to Dash0. Profiles are not covered by SignalControl and are always exported
 from here directly. Non-Dash0 (passthrough) exporters always receive raw telemetry and are always exported
 from here directly, so the Dash0-vs-passthrough split still happens in this collector. The gateway re-applies the same
 k8s.namespace.name routing to pick the (namespace, dataset) branch, hence one copy per record is enough here.
@@ -583,7 +583,7 @@ receivers:
   target-allocator is running even though it shouldn't.
   */}}
   {{- /*
-  Deliberately not collecting the Signal Control collector's pod logs: like this collector, it emits its own logs via
+  Deliberately not collecting the SignalControl collector's pod logs: like this collector, it emits its own logs via
   service.telemetry.logs, so scraping them would duplicate every line (and route them back through the collector that
   produced them).
   Deliberately not collecting the agent0-connector's pod logs either: it exports its logs via OTLP when self-monitoring

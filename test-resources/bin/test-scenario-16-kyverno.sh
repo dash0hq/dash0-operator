@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # Installs Kyverno with restrictive policies in Enforce mode via test-resources/bin/deploy-kyverno.sh, then deploys the
-# operator with the target-allocator, the agent0-connector and Signal Control enabled, and checks that Kyverno admits
+# operator with the target-allocator, the agent0-connector and SignalControl enabled, and checks that Kyverno admits
 # all operator workloads. Kyverno only enforces its policies in the operator namespace by default (see
 # KYVERNO_ENFORCED_NAMESPACES in deploy-kyverno.sh), so the application under monitoring is not affected.
 #
@@ -76,7 +76,7 @@ verify_workloads_admitted() {
     workloads+=("deployment/dash0-operator-agent0-connector")
   fi
   if [[ "$FEATURE_SIGNAL_CONTROL_ENABLED" = "true" ]]; then
-    # The Signal Control collector needs a Dash0 export, a plain gRPC export via Helm does not provide one.
+    # The SignalControl collector needs a Dash0 export, a plain gRPC export via Helm does not provide one.
     if [[ -z "${OPERATOR_CONFIGURATION_VIA_HELM_GRPC_EXPORT_ENDPOINT:-}" ]]; then
       workloads+=("deployment/dash0-operator-signal-control-collector-deployment")
     fi
