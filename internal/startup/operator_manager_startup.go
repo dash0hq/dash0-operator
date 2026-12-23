@@ -2229,6 +2229,7 @@ func startDash0Controllers(
 		}
 		oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 			k8sClient,
+			clientset.Discovery(),
 			mgr.GetScheme(),
 			operatorDeploymentSelfReference,
 			collectorConfig,

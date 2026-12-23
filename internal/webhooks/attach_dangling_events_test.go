@@ -60,6 +60,7 @@ var _ = Describe("The Dash0 webhook and the Dash0 controller", Ordered, func() {
 		)
 		oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 			k8sClient,
+			nil,
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			util.CollectorConfig{

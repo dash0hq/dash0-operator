@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -41,6 +42,8 @@ import (
 
 type OTelColResourceManager struct {
 	client.Client
+	// discoveryClient reads the kinds the API server serves without a cache, see servesResource.
+	discoveryClient                  discovery.DiscoveryInterface
 	scheme                           *runtime.Scheme
 	operatorManagerDeployment        *appsv1.Deployment
 	collectorConfig                  util.CollectorConfig
@@ -83,6 +86,7 @@ var (
 
 func NewOTelColResourceManager(
 	k8sClient client.Client,
+	discoveryClient discovery.DiscoveryInterface,
 	scheme *runtime.Scheme,
 	operatorManagerDeployment *appsv1.Deployment,
 	collectorConfig util.CollectorConfig,
@@ -90,6 +94,7 @@ func NewOTelColResourceManager(
 ) *OTelColResourceManager {
 	return &OTelColResourceManager{
 		Client:                    k8sClient,
+		discoveryClient:           discoveryClient,
 		scheme:                    scheme,
 		operatorManagerDeployment: operatorManagerDeployment,
 		collectorConfig:           collectorConfig,

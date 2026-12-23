@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottldatapoint"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottllog"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlmetric"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/contexts/ottlresource"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/ottl/ottlfuncs"
@@ -6819,7 +6820,7 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			Expect(k8sObjectsReceiverObject(defaultInstance, "clusterissuers")).To(BeNil())
 		})
 
-		k8sObjectsStatements := func(processor string, collectConfigMapData bool) []any {
+		k8sObjectsCollectorConfig := func(collectConfigMapData bool) map[string]any {
 			configMap, err := assembleDeploymentCollectorConfigMap(
 				&oTelColConfig{
 					OperatorNamespace:    OperatorNamespace,
@@ -6835,8 +6836,10 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				false,
 			)
 			Expect(err).ToNot(HaveOccurred())
-			collectorConfig := parseConfigMapContent(configMap)
-			transformRaw := ReadFromMap(collectorConfig, []string{"processors", processor})
+			return parseConfigMapContent(configMap)
+		}
+		k8sObjectsStatements := func(processor string, collectConfigMapData bool) []any {
+			transformRaw := ReadFromMap(k8sObjectsCollectorConfig(collectConfigMapData), []string{"processors", processor})
 			Expect(transformRaw).ToNot(BeNil())
 			return transformRaw.(map[string]any)["log_statements"].([]any)[0].(map[string]any)["statements"].([]any)
 		}
@@ -6865,6 +6868,80 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			}
 			Expect(k8sObjectsStatements("transform/k8s_objects_size_limit", true)).To(
 				ContainElements(truncateLargeObjects...))
+		})
+
+		// processK8sObject runs a record with the given body through the transform processors of the k8s_objects
+		// pipeline and returns its body and attributes.
+		processK8sObject := func(collectConfigMapData bool, body any) (any, map[string]any) {
+			collectorConfig := k8sObjectsCollectorConfig(collectConfigMapData)
+			resourceLogs := plog.NewResourceLogs()
+			logRecord := resourceLogs.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+			Expect(logRecord.Body().FromRaw(body)).To(Succeed())
+			executeLogStatements(collectorConfig, "transform/k8s_objects", resourceLogs)
+			executeLogStatements(collectorConfig, "transform/k8s_objects_size_limit", resourceLogs)
+			return logRecord.Body().AsRaw(), logRecord.Attributes().AsRaw()
+		}
+		k8sObjectRecord := func(object map[string]any) map[string]any {
+			return map[string]any{"type": "ADDED", "object": object}
+		}
+		configMap := func(data string) map[string]any {
+			return map[string]any{
+				"apiVersion": "v1",
+				"kind":       "ConfigMap",
+				"metadata":   map[string]any{"name": "app-config", "namespace": "namespace-1"},
+				"data":       map[string]any{"password": data},
+				"binaryData": map[string]any{"keystore": "c2VjcmV0"},
+			}
+		}
+
+		It("should remove the data of a config map when the statements are executed", func() {
+			body, attributes := processK8sObject(false, k8sObjectRecord(configMap("s3cr3t")))
+
+			Expect(body).To(Equal(k8sObjectRecord(map[string]any{
+				"apiVersion": "v1",
+				"kind":       "ConfigMap",
+				"metadata":   map[string]any{"name": "app-config", "namespace": "namespace-1"},
+			})))
+			Expect(attributes).ToNot(HaveKey("k8s.object.truncated"))
+		})
+
+		It("should keep the data of a config map when the statements are executed and the customer opted into it",
+			func() {
+				body, _ := processK8sObject(true, k8sObjectRecord(configMap("s3cr3t")))
+
+				Expect(body).To(Equal(k8sObjectRecord(configMap("s3cr3t"))))
+			})
+
+		It("should keep a data field of other kinds when the statements are executed", func() {
+			widget := map[string]any{
+				"apiVersion": "example.com/v1",
+				"kind":       "ConfigMap",
+				"metadata":   map[string]any{"name": "widget"},
+				"data":       map[string]any{"size": "large"},
+			}
+
+			body, _ := processK8sObject(false, k8sObjectRecord(widget))
+
+			Expect(body).To(Equal(k8sObjectRecord(widget)))
+		})
+
+		It("should truncate a large object to its apiVersion, kind and metadata when the statements are executed",
+			func() {
+				body, attributes := processK8sObject(true, k8sObjectRecord(configMap(strings.Repeat("x", 1000001))))
+
+				Expect(body).To(Equal(k8sObjectRecord(map[string]any{
+					"apiVersion": "v1",
+					"kind":       "ConfigMap",
+					"metadata":   map[string]any{"name": "app-config", "namespace": "namespace-1"},
+				})))
+				Expect(attributes).To(HaveKeyWithValue("k8s.object.truncated", true))
+			})
+
+		It("should leave Kubernetes event records with a string body alone when the statements are executed", func() {
+			body, attributes := processK8sObject(false, "Pulled image")
+
+			Expect(body).To(Equal("Pulled image"))
+			Expect(attributes).To(BeEmpty())
 		})
 	})
 
@@ -10119,6 +10196,55 @@ func readClusterAndOperatorAttributeStatements(collectorConfig map[string]any, s
 	statements, ok := group["statements"].([]any)
 	Expect(ok).To(BeTrue())
 	return statements
+}
+
+// executeLogStatements runs the log statements of the given transform processor on the first log record of
+// resourceLogs, like the transform processor does: the statements of a group run if one of its conditions matches.
+// Unlike the processor, which is configured with error_mode: ignore, an error fails the test.
+func executeLogStatements(collectorConfig map[string]any, processor string, resourceLogs plog.ResourceLogs) {
+	settings := component.TelemetrySettings{Logger: zap.NewNop()}
+	parser, err := ottllog.NewParser(
+		ottlfuncs.StandardFuncs[*ottllog.TransformContext](),
+		settings,
+		ottllog.EnablePathContextNames(),
+	)
+	Expect(err).NotTo(HaveOccurred())
+	scopeLogs := resourceLogs.ScopeLogs().At(0)
+	logRecord := scopeLogs.LogRecords().At(0)
+	groups := ReadFromMap(collectorConfig, []string{"processors", processor, "log_statements"}).([]any)
+	for _, groupRaw := range groups {
+		group := groupRaw.(map[string]any)
+		Expect(group["context"]).To(Equal("log"))
+		var conditions, statements []string
+		for _, condition := range group["conditions"].([]any) {
+			conditions = append(conditions, condition.(string))
+		}
+		for _, statement := range group["statements"].([]any) {
+			statements = append(statements, statement.(string))
+		}
+		parsedConditions, err := parser.ParseConditions(conditions)
+		Expect(err).NotTo(HaveOccurred())
+		parsedStatements, err := parser.ParseStatements(statements)
+		Expect(err).NotTo(HaveOccurred())
+
+		tCtx := ottllog.NewTransformContext(resourceLogs, scopeLogs, logRecord)
+		conditionSeq := ottllog.NewConditionSequence(
+			parsedConditions,
+			settings,
+			ottllog.WithConditionSequenceErrorMode(ottl.PropagateError),
+		)
+		matches, err := conditionSeq.Eval(context.Background(), tCtx)
+		Expect(err).NotTo(HaveOccurred())
+		if matches {
+			statementSeq := ottllog.NewStatementSequence(
+				parsedStatements,
+				settings,
+				ottllog.WithStatementSequenceErrorMode(ottl.PropagateError),
+			)
+			Expect(statementSeq.Execute(context.Background(), tCtx)).To(Succeed())
+		}
+		tCtx.Close()
+	}
 }
 
 // executeClusterAndOperatorAttributeStatements runs the log statements of the

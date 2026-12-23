@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -59,12 +60,21 @@ func (m *OTelColResourceManager) resolveCollectedCustomResources(
 		mapping, err := m.restMappingFor(listed)
 		if err != nil {
 			if meta.IsNoMatchError(err) {
-				kindLogger.WarnTelemetryCollectionIssue("Skipping a custom resource entry in " +
-					"kubernetesObjectCollection.customResources, the kind does not exist in the cluster.")
+				kindLogger.WarnTelemetryCollectionIssue(kindDoesNotExistMessage)
 			} else {
 				kindLogger.ErrorAsWarnTelemetryCollectionIssue(err, "Skipping a custom resource entry in "+
 					"kubernetesObjectCollection.customResources, its scope cannot be determined.")
 			}
+			continue
+		}
+		served, err := m.servesResource(mapping.Resource)
+		if err != nil {
+			kindLogger.ErrorAsWarnTelemetryCollectionIssue(err, "Skipping a custom resource entry in "+
+				"kubernetesObjectCollection.customResources, the kinds the API server serves cannot be read.")
+			continue
+		}
+		if !served {
+			kindLogger.WarnTelemetryCollectionIssue(kindDoesNotExistMessage)
 			continue
 		}
 		groupResource := mapping.Resource.GroupResource()
@@ -110,6 +120,9 @@ func (m *OTelColResourceManager) resolveCollectedCustomResources(
 	return collected
 }
 
+const kindDoesNotExistMessage = "Skipping a custom resource entry in kubernetesObjectCollection.customResources, " +
+	"the kind does not exist in the cluster."
+
 func (m *OTelColResourceManager) restMappingFor(groupResource schema.GroupResource) (*meta.RESTMapping, error) {
 	restMapper := m.RESTMapper()
 	gvk, err := restMapper.KindFor(groupResource.WithVersion(""))
@@ -117,6 +130,25 @@ func (m *OTelColResourceManager) restMappingFor(groupResource schema.GroupResour
 		return nil, err
 	}
 	return restMapper.RESTMapping(gvk.GroupKind(), gvk.Version)
+}
+
+// servesResource reports whether the API server currently serves the resource. The RESTMapper keeps resolving a kind
+// from its cache after its custom resource definition has been removed, and the k8sobjects receiver, which looks kinds
+// up by their plural name, would then watch a kind with the same name in another group instead.
+func (m *OTelColResourceManager) servesResource(resource schema.GroupVersionResource) (bool, error) {
+	resources, err := m.discoveryClient.ServerResourcesForGroupVersion(resource.GroupVersion().String())
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, apiResource := range resources.APIResources {
+		if apiResource.Name == resource.Resource {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // canReadObjects reports whether the operator may get, list and watch objects of the given kind in all namespaces.

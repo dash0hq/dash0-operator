@@ -11,8 +11,12 @@ import (
 	"github.com/go-logr/logr/funcr"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	fakediscovery "k8s.io/client-go/discovery/fake"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	clienttesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -32,7 +36,9 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 		readable map[schema.GroupResource]bool
 		// accessReviewError, if set, is returned for every SelfSubjectAccessReview.
 		accessReviewError error
-		manager           *OTelColResourceManager
+		// served lists the resources the API server serves, keyed by group version.
+		served  map[string][]metav1.APIResource
+		manager *OTelColResourceManager
 	)
 
 	BeforeEach(func() {
@@ -42,6 +48,11 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 		}, funcr.Options{}))
 		readable = map[schema.GroupResource]bool{}
 		accessReviewError = nil
+		served = map[string][]metav1.APIResource{
+			"cert-manager.io/v1":          {{Name: "certificates"}, {Name: "clusterissuers"}},
+			"apps/v1":                     {{Name: "deployments"}},
+			"operator.dash0.com/v1alpha1": {{Name: "dash0operatorconfigurations"}},
+		}
 
 		restMapper := meta.NewDefaultRESTMapper(nil)
 		restMapper.Add(
@@ -87,6 +98,14 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 	})
 
 	resolve := func(customResources ...dash0v1alpha1.KubernetesObjectCollectionCustomResource) []CollectedCustomResource {
+		fake := &clienttesting.Fake{}
+		for groupVersion, resources := range served {
+			fake.Resources = append(fake.Resources, &metav1.APIResourceList{
+				GroupVersion: groupVersion,
+				APIResources: resources,
+			})
+		}
+		manager.discoveryClient = &fakediscovery.FakeDiscovery{Fake: fake}
 		return manager.resolveCollectedCustomResources(context.Background(), customResources, logger)
 	}
 
@@ -156,6 +175,34 @@ var _ = Describe("The Kubernetes object collection of custom resources", func() 
 			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "cert-manager.io", Resource: "certificates"},
 			"the operator cannot read this kind"),
 	)
+
+	It("should skip a kind whose definition has been removed but that the RESTMapper still resolves", func() {
+		manager.RESTMapper().(*meta.DefaultRESTMapper).Add(
+			schema.GroupVersionKind{Group: "serving.knative.dev", Version: "v1", Kind: "Service"},
+			meta.RESTScopeNamespace,
+		)
+		readable[schema.GroupResource{Group: "serving.knative.dev", Resource: "services"}] = true
+
+		Expect(resolve(
+			dash0v1alpha1.KubernetesObjectCollectionCustomResource{Group: "serving.knative.dev", Resource: "services"},
+		)).To(BeEmpty())
+		Expect(strings.Join(logged, "\n")).To(ContainSubstring("the kind does not exist in the cluster"))
+	})
+
+	It("should skip a kind if the kinds the API server serves cannot be read", func() {
+		readable[schema.GroupResource{Group: "cert-manager.io", Resource: "certificates"}] = true
+		fake := &clienttesting.Fake{}
+		fake.AddReactor("get", "resource", func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("connection refused")
+		})
+		manager.discoveryClient = &fakediscovery.FakeDiscovery{Fake: fake}
+
+		Expect(manager.resolveCollectedCustomResources(context.Background(),
+			[]dash0v1alpha1.KubernetesObjectCollectionCustomResource{
+				{Group: "cert-manager.io", Resource: "certificates"},
+			}, logger)).To(BeEmpty())
+		Expect(strings.Join(logged, "\n")).To(ContainSubstring("the kinds the API server serves cannot be read"))
+	})
 
 	It("should skip a kind if the operator's access cannot be checked", func() {
 		accessReviewError = errors.New("connection refused")

@@ -88,6 +88,7 @@ var _ = Describe("The filelog offset storage resolution", Ordered, func() {
 		}
 		return NewOTelColResourceManager(
 			k8sClient,
+			nil,
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			collectorConfig,
