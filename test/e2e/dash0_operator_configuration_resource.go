@@ -16,7 +16,7 @@ import (
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker"
 	"github.com/dash0hq/dash0-operator/internal/util"
 	. "github.com/onsi/ginkgo/v2"
@@ -446,9 +446,9 @@ func verifyAgent0ConnectorIsReportedAsDeployed(operatorConfigurationResourceName
 		"agent0-connector",
 		"kubectlConnector",
 		agent0ConnectorDeployStatus,
-		agent0connector.StatusReasonDeployed,
+		kubectlconnector.StatusReasonDeployed,
 		agent0ConnectorEventReasons,
-		string(util.ReasonAgent0ConnectorDeployed),
+		string(util.ReasonKubectlConnectorDeployed),
 	)
 }
 
@@ -469,9 +469,9 @@ func verifyAgent0ConnectorIsReportedAsDisabled(operatorConfigurationResourceName
 		"agent0-connector",
 		"kubectlConnector",
 		agent0ConnectorDeployStatus,
-		agent0connector.StatusReasonDisabled,
+		kubectlconnector.StatusReasonDisabled,
 		agent0ConnectorEventReasons,
-		string(util.ReasonAgent0ConnectorDisabled),
+		string(util.ReasonKubectlConnectorDisabled),
 	)
 }
 
@@ -507,9 +507,9 @@ func agent0ConnectorEventReasons(g Gomega, operatorConfigurationResourceUid stri
 	g.Expect(err).NotTo(HaveOccurred())
 
 	agent0ConnectorReasons := []string{
-		string(util.ReasonAgent0ConnectorDeployed),
-		string(util.ReasonAgent0ConnectorNotDeployed),
-		string(util.ReasonAgent0ConnectorDisabled),
+		string(util.ReasonKubectlConnectorDeployed),
+		string(util.ReasonKubectlConnectorNotDeployed),
+		string(util.ReasonKubectlConnectorDisabled),
 	}
 	var reasons []string
 	for _, line := range strings.Split(output, "\n") {

@@ -60,7 +60,7 @@ tests:
           value: ghcr.io/dash0hq/filelog-offset-volume-ownership:99.100.101
       - equal:
           path: spec.template.spec.containers[0].env[16].name
-          value: DASH0_AGENT0_CONNECTOR_IMAGE
+          value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[16].value
           value: ghcr.io/dash0hq/agent0-connector:99.100.101
@@ -970,13 +970,13 @@ tests:
           value: Always
       - equal:
           path: spec.template.spec.containers[0].env[22].name
-          value: DASH0_AGENT0_CONNECTOR_IMAGE
+          value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[22].value
           value: custom-agent0-connector-image:19.20.21
       - equal:
           path: spec.template.spec.containers[0].env[23].name
-          value: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
+          value: DASH0_KUBECTL_CONNECTOR_IMAGE_PULL_POLICY
       - equal:
           path: spec.template.spec.containers[0].env[23].value
           value: Never
@@ -2208,7 +2208,7 @@ tests:
           value: ghcr.io/dash0hq/filelog-offset-volume-ownership@sha256:6e8c25853217c7393dbd95e17fe2117bb31b39478bbea4479cc5e7c1257dda06
       - equal:
           path: spec.template.spec.containers[0].env[16].name
-          value: DASH0_AGENT0_CONNECTOR_IMAGE
+          value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[17].name
           value: DASH0_SYNTHETICS_WORKER_IMAGE
@@ -2355,7 +2355,7 @@ tests:
           value: customrepo.io/repo/custom-filelog-offset-volume-ownership:99.100.101
       - equal:
           path: spec.template.spec.containers[0].env[16].name
-          value: DASH0_AGENT0_CONNECTOR_IMAGE
+          value: DASH0_KUBECTL_CONNECTOR_IMAGE
       - equal:
           path: spec.template.spec.containers[0].env[16].value
           value: ghcr.io/dash0hq/agent0-connector:99.100.101
@@ -2570,8 +2570,14 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            name: DASH0_KUBECTL_CONNECTOR_ENABLED
             value: "true"
+      # The cluster role that owns the kubectl connector resources, rendered in cluster-roles.yaml.
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE
+            value: dash0-operator-manager-kubectl-connector
 
   - it: should not set the kubectl connector enabled flag when kubectl connector is disabled
     documentSelector:
@@ -2585,7 +2591,12 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            name: DASH0_KUBECTL_CONNECTOR_ENABLED
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE
           any: true
 
   - it: should set the kubectl connector server address when kubectl connector is enabled
@@ -2602,7 +2613,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
             value: "ingress.eu-west-1.aws.dash0.com:4317"
 
   - it: should not set the kubectl connector server address when kubectl connector is disabled
@@ -2617,7 +2628,7 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
           any: true
 
   - it: should fail if kubectl connector is enabled but no server address is provided
@@ -2645,7 +2656,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_INSECURE
+            name: DASH0_KUBECTL_CONNECTOR_INSECURE
             value: "true"
 
   - it: should not set the kubectl connector insecure flag by default
@@ -2662,7 +2673,7 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_INSECURE
+            name: DASH0_KUBECTL_CONNECTOR_INSECURE
           any: true
 
   - it: should set the kubectl connector token when a literal token is provided
@@ -2679,12 +2690,12 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
             value: "dash0-agent0-connector-token"
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+            name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME
           any: true
 
   - it: should set the kubectl connector secret ref when a secret ref is provided
@@ -2703,17 +2714,17 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+            name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME
             value: "dash0-agent0-connector-authorization-secret"
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY
+            name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_KEY
             value: "token"
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
           any: true
 
   - it: should prefer the literal token over the secret ref when both are provided
@@ -2733,12 +2744,12 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
             value: "dash0-agent0-connector-token"
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+            name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME
           any: true
 
   - it: should not set the kubectl connector token or secret ref when kubectl connector is disabled
@@ -2754,7 +2765,7 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
           any: true
 
   - it: should fail if kubectl connector is enabled but neither token nor secret ref is provided

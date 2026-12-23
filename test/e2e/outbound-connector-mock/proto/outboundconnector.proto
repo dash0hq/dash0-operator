@@ -3,7 +3,7 @@
 //
 // Vendored from the dash0 monorepo
 // (modules/proto/internal/outboundconnector/outboundconnector.proto), kept in sync with the copy in
-// images/agent0-connector/src/proto/outboundconnector.proto. Only the go_package option differs (it points at the
+// images/kubectl-connector/src/proto/outboundconnector.proto. Only the go_package option differs (it points at the
 // e2e mock module).
 //
 // To re-vendor: copy the upstream file, set the go_package option below to the

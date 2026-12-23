@@ -675,7 +675,8 @@ operator:
   # This value has been renamed from operator.agent0ConnectorImage. The old name is deprecated, but still works, see
   # operator.kubectlConnector below.
   kubectlConnectorImage:
-    # The name of the image repository (ghcr.io/dash0hq/agent0-connector) still carries the old name of the component.
+    # The image keeps the repository name from before the rename, because the GKE Autopilot workload allowlist for the
+    # kubectl connector only accepts this repository.
     repository: "ghcr.io/dash0hq/agent0-connector"
     # overrides the image tag, which defaults to the chart appVersion.
     tag:
@@ -1745,7 +1746,8 @@ operator:
   # on-demand reading of the YAML of Kubernetes resources in the Dash0 UI. See docs/kubectl-connector.md.
   #
   # The settings in operator.kubectlConnector (and operator.kubectlConnectorImage) have been renamed from
-  # operator.agent0Connector (and operator.agent0ConnectorImage), as of operator version 0.166.0. The old names are
+  # operator.agent0Connector (and operator.agent0ConnectorImage) in the operator version after 0.166.0 that introduced
+  # them, see docs/kubectl-connector.md#names-and-operator-versions. The old names are
   # deprecated, but still work: every setting that is provided via operator.agent0Connector is applied, and when a
   # setting is provided via both names, the value from operator.agent0Connector takes precedence. This is also the case
   # for values equal to the default, for example operator.agent0Connector.enabled=false overrules
@@ -1759,11 +1761,9 @@ operator:
     # All other settings in operator.kubectlConnector will be ignored if operator.kubectlConnector.enabled is false.
     #
     # If the operator is installed with kubectlConnector.enabled=true, and the flag is later flipped to false via helm
-    # upgrade, the operator will not remove the kubectl connector deployment, nor the associated resources (service
-    # account, cluster roles & bindings) from the cluster. It cannot, because kubectlConnector.enabled=false implies that
-    # the necessary RBAC permissions for managing these resources (including the permission to delete these resources)
-    # are not granted to the operator manager. The recommended resolution is to uninstall the operator from the cluster
-    # entirely, then re-install with kubectlConnector.enabled=false.
+    # upgrade, Kubernetes' garbage collection removes the kubectl connector deployment and the associated resources
+    # (service account, cluster role & binding): they are owned by the cluster role
+    # <chart name>-manager-kubectl-connector, which the chart only renders when the kubectl connector is enabled.
     enabled: false
 
     # The address (host:port) of the Dash0 backend service the kubectl connector pod connects to. This value is mandatory
@@ -1885,7 +1885,7 @@ operator:
 
       # Custom RBAC rules for the cluster role of the kubectl connector. By default, this list is empty and the operator
       # grants read-only access to a fixed set of well-known resource types. The default rules are listed in
-      # helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml.
+      # helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml.
       #
       # The rules configured here *replace* the default rules for the kubectl connector cluster role, they are not merged
       # with the defaults. Use the additionalRules setting instead of the rules setting if you want to keep the default
@@ -1975,7 +1975,7 @@ operator:
 
       # Additional RBAC rules for the cluster role of the kubectl connector. By default, this list is empty. The rules
       # configured here are added to the default rules (see
-      # helm-chart/dash0-operator/files/agent0-connector-default-cluster-role-rules.yaml), that is, the kubectl connector
+      # helm-chart/dash0-operator/files/kubectl-connector-default-cluster-role-rules.yaml), that is, the kubectl connector
       # is granted the default rules plus the rules listed here. This is the recommended way to allow access to
       # additional resource types. Additional rules can only widen the kubectl connector's access, to restrict it, use
       # rules (see above) instead.

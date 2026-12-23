@@ -192,46 +192,46 @@ func QueueFailedUninstrumentationEvent(
 	)
 }
 
-// QueueAgent0ConnectorDeployedEvent queues the event reporting that the operator has created or updated the
+// QueueKubectlConnectorDeployedEvent queues the event reporting that the operator has created or updated the
 // agent0-connector resources. It should only be queued when the agent0-connector was not deployed before, see
 // Dash0OperatorConfiguration#SetKubectlConnectorStatus.
-func QueueAgent0ConnectorDeployedEvent(eventRecorder events.EventRecorder, resource runtime.Object) {
+func QueueKubectlConnectorDeployedEvent(eventRecorder events.EventRecorder, resource runtime.Object) {
 	eventRecorder.Eventf(
 		resource,
 		nil,
 		corev1.EventTypeNormal,
-		string(ReasonAgent0ConnectorDeployed),
-		string(ActionAgent0ConnectorDeploy),
+		string(ReasonKubectlConnectorDeployed),
+		string(ActionKubectlConnectorDeploy),
 		"The operator has deployed the kubectl connector.",
 	)
 }
 
-// QueueAgent0ConnectorNotDeployedEvent queues the event reporting that the operator could not create or update the
+// QueueKubectlConnectorNotDeployedEvent queues the event reporting that the operator could not create or update the
 // agent0-connector resources. It should only be queued when the outcome changed, see
 // Dash0OperatorConfiguration#SetKubectlConnectorStatus.
-func QueueAgent0ConnectorNotDeployedEvent(eventRecorder events.EventRecorder, resource runtime.Object, message string) {
+func QueueKubectlConnectorNotDeployedEvent(eventRecorder events.EventRecorder, resource runtime.Object, message string) {
 	eventRecorder.Eventf(
 		resource,
 		nil,
 		corev1.EventTypeWarning,
-		string(ReasonAgent0ConnectorNotDeployed),
-		string(ActionAgent0ConnectorDeploy),
+		string(ReasonKubectlConnectorNotDeployed),
+		string(ActionKubectlConnectorDeploy),
 		"The operator has not deployed the kubectl connector: %s",
 		message,
 	)
 }
 
-// QueueAgent0ConnectorDisabledEvent queues the event reporting that the operator has removed the agent0-connector
+// QueueKubectlConnectorDisabledEvent queues the event reporting that the operator has removed the agent0-connector
 // because it is disabled. This is a normal event, not a warning: the agent0-connector is absent because it has been
 // switched off, not because the operator failed to deploy it. It should only be queued when the outcome changed, see
 // Dash0OperatorConfiguration#SetKubectlConnectorStatus.
-func QueueAgent0ConnectorDisabledEvent(eventRecorder events.EventRecorder, resource runtime.Object, message string) {
+func QueueKubectlConnectorDisabledEvent(eventRecorder events.EventRecorder, resource runtime.Object, message string) {
 	eventRecorder.Eventf(
 		resource,
 		nil,
 		corev1.EventTypeNormal,
-		string(ReasonAgent0ConnectorDisabled),
-		string(ActionAgent0ConnectorDeploy),
+		string(ReasonKubectlConnectorDisabled),
+		string(ActionKubectlConnectorDeploy),
 		"%s",
 		message,
 	)

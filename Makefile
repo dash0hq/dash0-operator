@@ -66,10 +66,10 @@ EDGE_PROXY_IMAGE_TAG ?= $(IMAGE_TAG)
 EDGE_PROXY_IMAGE ?= $(EDGE_PROXY_IMAGE_REPOSITORY):$(EDGE_PROXY_IMAGE_TAG)
 EDGE_PROXY_IMAGE_PULL_POLICY ?= $(PULL_POLICY)
 
-AGENT0_CONNECTOR_IMAGE_REPOSITORY ?= $(IMAGE_REPOSITORY_PREFIX)agent0-connector
-AGENT0_CONNECTOR_IMAGE_TAG ?= $(IMAGE_TAG)
-AGENT0_CONNECTOR_IMAGE ?= $(AGENT0_CONNECTOR_IMAGE_REPOSITORY):$(AGENT0_CONNECTOR_IMAGE_TAG)
-AGENT0_CONNECTOR_IMAGE_PULL_POLICY ?= $(PULL_POLICY)
+KUBECTL_CONNECTOR_IMAGE_REPOSITORY ?= $(IMAGE_REPOSITORY_PREFIX)agent0-connector
+KUBECTL_CONNECTOR_IMAGE_TAG ?= $(IMAGE_TAG)
+KUBECTL_CONNECTOR_IMAGE ?= $(KUBECTL_CONNECTOR_IMAGE_REPOSITORY):$(KUBECTL_CONNECTOR_IMAGE_TAG)
+KUBECTL_CONNECTOR_IMAGE_PULL_POLICY ?= $(PULL_POLICY)
 
 DEBUGINFO_PROXY_IMAGE_REPOSITORY ?= $(IMAGE_REPOSITORY_PREFIX)debuginfo-proxy
 DEBUGINFO_PROXY_IMAGE_TAG ?= $(IMAGE_TAG)
@@ -195,7 +195,7 @@ go-fix: ## Run go fix against code.
 test: go-unit-tests helm-unit-tests ## Run all unit tests (Go, Helm chart unit tests).
 
 .PHONY: go-unit-tests
-go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests agent0-connector-unit-tests collector-telemetry-unit-tests collector-file-provider-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
+go-unit-tests: common-package-unit-tests nodeuid-package-unit-tests operator-manager-unit-tests kubectl-connector-unit-tests collector-telemetry-unit-tests collector-file-provider-unit-tests collector-k8sinventory-unit-tests collector-watch-stall-tests configreloader-unit-tests debuginfo-proxy-unit-tests filelog-offset-sync-unit-tests ## Run the Go unit tests for all packages.
 
 .PHONY: operator-manager-unit-tests
 operator-manager-unit-tests: manifests generate fmt vet envtest ## Run the Go unit tests for the operator code.
@@ -213,9 +213,9 @@ common-package-unit-tests: ## Run the Go unit tests for the common package (code
 nodeuid-package-unit-tests: ## Run the Go unit tests for the nodeuid package (shared between the operator manager, the other images, and the collector's internal-telemetry factory).
 	cd images/pkg/nodeuid && go test -race ./...
 
-.PHONY: agent0-connector-unit-tests
-agent0-connector-unit-tests: ## Run the Go unit tests for the agent0-connector image Go app.
-	cd images/agent0-connector/src && go test -race ./...
+.PHONY: kubectl-connector-unit-tests
+kubectl-connector-unit-tests: ## Run the Go unit tests for the kubectl connector image Go app.
+	cd images/kubectl-connector/src && go test -race ./...
 
 .PHONY: collector-telemetry-unit-tests
 collector-telemetry-unit-tests: ## Run the Go unit tests for the collector image's custom internal-telemetry factory.
@@ -447,7 +447,7 @@ instrumentation-test-lint: npm-installed
 # Pairs of go.mod and Dockerfile whose Go versions must be in sync, encoded as "dockerfile:<go.mod>:<Dockerfile>".
 GO_VERSION_CHECK_GOMOD_DOCKERFILE_PAIRS := \
   dockerfile:go.mod:Dockerfile \
-  dockerfile:images/agent0-connector/src/go.mod:images/agent0-connector/Dockerfile \
+  dockerfile:images/kubectl-connector/src/go.mod:images/kubectl-connector/Dockerfile \
   dockerfile:images/collector/src/telemetry/go.mod:images/collector/Dockerfile \
   dockerfile:images/configreloader/src/go.mod:images/configreloader/Dockerfile \
   dockerfile:images/debuginfo-proxy/src/go.mod:images/debuginfo-proxy/Dockerfile \
@@ -558,7 +558,7 @@ control-plane-mock-image: ## Build the Control Plane mock container image, which
 	@$(call build_container_image,$(CONTROL_PLANE_MOCK_IMAGE_REPOSITORY),$(CONTROL_PLANE_MOCK_IMAGE_TAG),test/e2e/control-plane-mock)
 
 .PHONY: outbound-connector-mock-image
-outbound-connector-mock-image: ## Build the outbound-connector mock container image, which is used in end-to-end tests for the agent0-connector.
+outbound-connector-mock-image: ## Build the outbound-connector mock container image, which is used in end-to-end tests for the kubectl connector.
 	@$(call build_container_image,$(OUTBOUND_CONNECTOR_MOCK_IMAGE_REPOSITORY),$(OUTBOUND_CONNECTOR_MOCK_IMAGE_TAG),test/e2e/outbound-connector-mock)
 
 .PHONY: telemetry-matcher-image
@@ -648,15 +648,15 @@ proto-gen-decision-maker-mock:
 	    --go-grpc_out=. --go-grpc_opt=paths=source_relative \
 	    proto/decisionmaker.proto
 
-# Regenerates the gRPC bindings for the agent0-connector outbound-connector
+# Regenerates the gRPC bindings for the kubectl connector outbound-connector
 # client from its vendored proto file. Not part of `make build` — run manually
 # after re-vendoring the proto. Requires `protoc` on PATH; the protoc-gen-go and
 # protoc-gen-go-grpc plugins are installed (or refreshed) automatically into the
 # local Go bin dir.
-.PHONY: proto-gen-agent0-connector
-proto-gen-agent0-connector:
+.PHONY: proto-gen-kubectl-connector
+proto-gen-kubectl-connector:
 	@command -v protoc > /dev/null || { echo "error: protoc is not installed"; exit 1; }
-	@cd images/agent0-connector/src && \
+	@cd images/kubectl-connector/src && \
 	  go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10 && \
 	  go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1 && \
 	  PATH="$$(go env GOPATH)/bin:$$PATH" protoc \
@@ -708,7 +708,7 @@ images: \
   image-filelog-offset-sync \
   image-filelog-offset-volume-ownership \
   image-target-allocator \
-  image-agent0-connector \
+  image-kubectl-connector \
   image-debuginfo-proxy ## Build all container images. If IMAGE_PLATFORMS is set, it will be passed as --platform to the build.
 
 define build_container_image
@@ -761,9 +761,9 @@ image-filelog-offset-volume-ownership: ## Build the filelog offset volume owners
 image-target-allocator: ## Build the OpenTelemetry target-allocator container image.
 	@$(call build_container_image,$(TARGET_ALLOCATOR_IMAGE_REPOSITORY),$(TARGET_ALLOCATOR_IMAGE_TAG),images/target-allocator)
 
-.PHONY: image-agent0-connector
-image-agent0-connector: ## Build the agent0-connector container image.
-	@$(call build_container_image,$(AGENT0_CONNECTOR_IMAGE_REPOSITORY),$(AGENT0_CONNECTOR_IMAGE_TAG),images,images/agent0-connector/Dockerfile)
+.PHONY: image-kubectl-connector
+image-kubectl-connector: ## Build the kubectl connector container image.
+	@$(call build_container_image,$(KUBECTL_CONNECTOR_IMAGE_REPOSITORY),$(KUBECTL_CONNECTOR_IMAGE_TAG),images,images/kubectl-connector/Dockerfile)
 
 .PHONY: image-debuginfo-proxy
 image-debuginfo-proxy: ## Build the debuginfo upload proxy container image.
@@ -778,7 +778,7 @@ push-images: \
 	push-image-filelog-offset-sync \
 	push-image-filelog-offset-volume-ownership \
 	push-image-target-allocator \
-	push-image-agent0-connector \
+	push-image-kubectl-connector \
 	push-image-debuginfo-proxy ## Push all container images using the full image reference.
 
 define push_container_image
@@ -818,9 +818,9 @@ push-image-filelog-offset-volume-ownership: ## Push the filelog offset volume ow
 push-image-target-allocator: ## Push the OpenTelemetry target-allocator container image.
 	@$(call push_container_image,$(TARGET_ALLOCATOR_IMAGE_REPOSITORY),$(TARGET_ALLOCATOR_IMAGE_TAG))
 
-.PHONY: push-image-agent0-connector
-push-image-agent0-connector: ## Push the agent0-connector container image.
-	@$(call push_container_image,$(AGENT0_CONNECTOR_IMAGE_REPOSITORY),$(AGENT0_CONNECTOR_IMAGE_TAG))
+.PHONY: push-image-kubectl-connector
+push-image-kubectl-connector: ## Push the kubectl connector container image.
+	@$(call push_container_image,$(KUBECTL_CONNECTOR_IMAGE_REPOSITORY),$(KUBECTL_CONNECTOR_IMAGE_TAG))
 
 .PHONY: push-image-debuginfo-proxy
 push-image-debuginfo-proxy: ## Push the debuginfo upload proxy container image.
@@ -849,9 +849,9 @@ HELM_BUILT_IMAGE_SETTINGS = \
 	--set operator.targetAllocatorImage.repository=$(TARGET_ALLOCATOR_IMAGE_REPOSITORY) \
 	--set operator.targetAllocatorImage.tag=$(TARGET_ALLOCATOR_IMAGE_TAG) \
 	--set operator.targetAllocatorImage.pullPolicy=$(TARGET_ALLOCATOR_IMAGE_PULL_POLICY) \
-	--set operator.kubectlConnectorImage.repository=$(AGENT0_CONNECTOR_IMAGE_REPOSITORY) \
-	--set operator.kubectlConnectorImage.tag=$(AGENT0_CONNECTOR_IMAGE_TAG) \
-	--set operator.kubectlConnectorImage.pullPolicy=$(AGENT0_CONNECTOR_IMAGE_PULL_POLICY) \
+	--set operator.kubectlConnectorImage.repository=$(KUBECTL_CONNECTOR_IMAGE_REPOSITORY) \
+	--set operator.kubectlConnectorImage.tag=$(KUBECTL_CONNECTOR_IMAGE_TAG) \
+	--set operator.kubectlConnectorImage.pullPolicy=$(KUBECTL_CONNECTOR_IMAGE_PULL_POLICY) \
 	--set operator.debuginfoProxyImage.repository=$(DEBUGINFO_PROXY_IMAGE_REPOSITORY) \
 	--set operator.debuginfoProxyImage.tag=$(DEBUGINFO_PROXY_IMAGE_TAG) \
 	--set operator.debuginfoProxyImage.pullPolicy=$(DEBUGINFO_PROXY_IMAGE_PULL_POLICY)

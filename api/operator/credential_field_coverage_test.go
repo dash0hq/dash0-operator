@@ -31,7 +31,7 @@ import (
 // relevant lists. There is no Go module dependency between this package and agent0-connector, so the lists are read
 // from the source code rather than imported.
 var redactionSourceFile = filepath.Join(
-	"..", "..", "images", "agent0-connector", "src", "kubectl", "redaction.go")
+	"..", "..", "images", "kubectl-connector", "src", "kubectl", "redaction.go")
 
 // credentialNameFragments are the substrings that make a field name look like it holds a credential. The check is
 // deliberately broad, to increase the likelihood of flagging unredacted secrets. For a field not to be flagged it needs
@@ -85,7 +85,7 @@ var knownUnredactedFields = map[string]string{
 }
 
 // TestAgent0ConnectorRedactsEveryCredentialField guards the credential lists of the agent0-connector
-// (images/agent0-connector/src/kubectl/redaction.go) against drift. The lists in redaction.go are a hand-maintained
+// (images/kubectl-connector/src/kubectl/redaction.go) against drift. The lists in redaction.go are a hand-maintained
 // copy of implicit knowledge about the custom resource types of this package. This test is a best-effort attempt to
 // bind the CRDs to the redaction lists.
 //

@@ -46,14 +46,14 @@ import (
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 	dash0v1beta1 "github.com/dash0hq/dash0-operator/api/operator/v1beta1"
 	"github.com/dash0hq/dash0-operator/images/pkg/common"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector/a0cresources"
 	"github.com/dash0hq/dash0-operator/internal/allowlistreadycheck"
 	"github.com/dash0hq/dash0-operator/internal/collectors"
 	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
 	"github.com/dash0hq/dash0-operator/internal/componentsettings"
 	"github.com/dash0hq/dash0-operator/internal/controller"
 	"github.com/dash0hq/dash0-operator/internal/instrumentation"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector/kcresources"
 	"github.com/dash0hq/dash0-operator/internal/postdelete"
 	"github.com/dash0hq/dash0-operator/internal/postinstall"
 	"github.com/dash0hq/dash0-operator/internal/predelete"
@@ -111,6 +111,7 @@ type environmentVariables struct {
 	agent0ConnectorToken                        string
 	agent0ConnectorSecretRefName                string
 	agent0ConnectorSecretRefKey                 string
+	kubectlConnectorOwnerClusterRole            string
 	syntheticsWorkerImage                       string
 	syntheticsWorkerImagePullPolicy             corev1.PullPolicy
 	syntheticsWorkerEnabled                     bool
@@ -247,14 +248,17 @@ const (
 	filelogOffsetVolumeOwnershipImagePullPolicyEnvVarName = "DASH0_FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE_PULL_POLICY"
 	edgeProxyImageEnvVarName                              = "DASH0_EDGE_PROXY_IMAGE"
 	edgeProxyImagePullPolicyEnvVarName                    = "DASH0_EDGE_PROXY_IMAGE_PULL_POLICY"
-	agent0ConnectorImageEnvVarName                        = "DASH0_AGENT0_CONNECTOR_IMAGE"
-	agent0ConnectorImagePullPolicyEnvVarName              = "DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY"
-	agent0ConnectorEnabledEnvVarName                      = "DASH0_AGENT0_CONNECTOR_ENABLED"
-	agent0ConnectorServerAddressEnvVarName                = "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS"
-	agent0ConnectorInsecureEnvVarName                     = "DASH0_AGENT0_CONNECTOR_INSECURE"
-	agent0ConnectorTokenEnvVarName                        = "DASH0_AGENT0_CONNECTOR_TOKEN"
-	agent0ConnectorSecretRefNameEnvVarName                = "DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME"
-	agent0ConnectorSecretRefKeyEnvVarName                 = "DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY"
+	kubectlConnectorImageEnvVarName                       = "DASH0_KUBECTL_CONNECTOR_IMAGE"
+	kubectlConnectorImagePullPolicyEnvVarName             = "DASH0_KUBECTL_CONNECTOR_IMAGE_PULL_POLICY"
+	kubectlConnectorEnabledEnvVarName                     = "DASH0_KUBECTL_CONNECTOR_ENABLED"
+	kubectlConnectorServerAddressEnvVarName               = "DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS"
+	kubectlConnectorInsecureEnvVarName                    = "DASH0_KUBECTL_CONNECTOR_INSECURE"
+	kubectlConnectorTokenEnvVarName                       = "DASH0_KUBECTL_CONNECTOR_TOKEN"
+	kubectlConnectorSecretRefNameEnvVarName               = "DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME"
+	kubectlConnectorSecretRefKeyEnvVarName                = "DASH0_KUBECTL_CONNECTOR_SECRET_REF_KEY"
+	kubectlConnectorOwnerClusterRoleEnvVarName            = "DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE"
+	kubectlConnectorEnvVarNamePrefix                      = "DASH0_KUBECTL_CONNECTOR_"
+	legacyKubectlConnectorEnvVarNamePrefix                = "DASH0_AGENT0_CONNECTOR_"
 	syntheticsWorkerImageEnvVarName                       = "DASH0_SYNTHETICS_WORKER_IMAGE"
 	syntheticsWorkerImagePullPolicyEnvVarName             = "DASH0_SYNTHETICS_WORKER_IMAGE_PULL_POLICY"
 	syntheticsWorkerEnabledEnvVarName                     = "DASH0_SYNTHETICS_WORKER_ENABLED"
@@ -1099,14 +1103,28 @@ func readEnvironmentVariables(logger logd.Logger) error {
 	edgeProxyImage, _ := os.LookupEnv(edgeProxyImageEnvVarName)
 	edgeProxyImagePullPolicy := readOptionalPullPolicyFromEnvironmentVariable(edgeProxyImagePullPolicyEnvVarName)
 
-	agent0ConnectorImage, _ := os.LookupEnv(agent0ConnectorImageEnvVarName)
-	agent0ConnectorImagePullPolicy := readOptionalPullPolicyFromEnvironmentVariable(agent0ConnectorImagePullPolicyEnvVarName)
-	agent0ConnectorEnabled := readOptionalBoolFromEnvironmentVariable(agent0ConnectorEnabledEnvVarName, false)
-	agent0ConnectorServerAddress, _ := os.LookupEnv(agent0ConnectorServerAddressEnvVarName)
-	agent0ConnectorInsecure := readBooleanEnvVar(agent0ConnectorInsecureEnvVarName)
-	agent0ConnectorToken, _ := os.LookupEnv(agent0ConnectorTokenEnvVarName)
-	agent0ConnectorSecretRefName, _ := os.LookupEnv(agent0ConnectorSecretRefNameEnvVarName)
-	agent0ConnectorSecretRefKey, _ := os.LookupEnv(agent0ConnectorSecretRefKeyEnvVarName)
+	kcEnv := newKubectlConnectorEnvVarNames()
+	agent0ConnectorImage, _ := os.LookupEnv(kcEnv.name(kubectlConnectorImageEnvVarName))
+	agent0ConnectorImagePullPolicy :=
+		readOptionalPullPolicyFromEnvironmentVariable(kcEnv.name(kubectlConnectorImagePullPolicyEnvVarName))
+	agent0ConnectorEnabled := readOptionalBoolFromEnvironmentVariable(kcEnv.name(kubectlConnectorEnabledEnvVarName), false)
+	agent0ConnectorServerAddress, _ := os.LookupEnv(kcEnv.name(kubectlConnectorServerAddressEnvVarName))
+	agent0ConnectorInsecure := readBooleanEnvVar(kcEnv.name(kubectlConnectorInsecureEnvVarName))
+	agent0ConnectorToken, _ := os.LookupEnv(kcEnv.name(kubectlConnectorTokenEnvVarName))
+	agent0ConnectorSecretRefName, _ := os.LookupEnv(kcEnv.name(kubectlConnectorSecretRefNameEnvVarName))
+	agent0ConnectorSecretRefKey, _ := os.LookupEnv(kcEnv.name(kubectlConnectorSecretRefKeyEnvVarName))
+	kubectlConnectorOwnerClusterRole, _ := os.LookupEnv(kubectlConnectorOwnerClusterRoleEnvVarName)
+	if len(kcEnv.legacyNamesInUse) > 0 {
+		logger.Warn(fmt.Sprintf(
+			"The environment variables %s are deprecated, they have been renamed from %s* to %s*. The old names "+
+				"still work for now, and when a setting is provided under both names, the value from the old name takes "+
+				"precedence. Please move your settings to the new names (for an installation via OLM: in the env "+
+				"settings of the Subscription) and remove the old names.",
+			strings.Join(kcEnv.legacyNamesInUse, ", "),
+			legacyKubectlConnectorEnvVarNamePrefix,
+			kubectlConnectorEnvVarNamePrefix,
+		))
+	}
 
 	syntheticsWorkerImage, _ := os.LookupEnv(syntheticsWorkerImageEnvVarName)
 	syntheticsWorkerImagePullPolicy := readOptionalPullPolicyFromEnvironmentVariable(syntheticsWorkerImagePullPolicyEnvVarName)
@@ -1230,6 +1248,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		agent0ConnectorToken:                        agent0ConnectorToken,
 		agent0ConnectorSecretRefName:                agent0ConnectorSecretRefName,
 		agent0ConnectorSecretRefKey:                 agent0ConnectorSecretRefKey,
+		kubectlConnectorOwnerClusterRole:            kubectlConnectorOwnerClusterRole,
 		syntheticsWorkerImage:                       syntheticsWorkerImage,
 		syntheticsWorkerImagePullPolicy:             syntheticsWorkerImagePullPolicy,
 		syntheticsWorkerEnabled:                     syntheticsWorkerEnabled,
@@ -1356,6 +1375,30 @@ func readWebhookServicePortFromEnvironmentVariable() (int32, error) {
 		return 0, fmt.Errorf("cannot parse %s=%q as integer: %w", webhookServicePortEnvVarName, raw, err)
 	}
 	return int32(parsed), nil
+}
+
+// kubectlConnectorEnvVarNames resolves the name under which a kubectl connector setting is read from the environment.
+type kubectlConnectorEnvVarNames struct {
+	legacyNamesInUse []string
+}
+
+func newKubectlConnectorEnvVarNames() *kubectlConnectorEnvVarNames {
+	return &kubectlConnectorEnvVarNames{}
+}
+
+// name returns the environment variable to read the given kubectl connector setting (DASH0_KUBECTL_CONNECTOR_*) from:
+// the former name DASH0_AGENT0_CONNECTOR_* if that is set, and the given name otherwise. The former name takes
+// precedence, like the deprecated Helm value operator.agent0Connector: OLM users set these variables on the
+// Subscription, while the cluster service version sets some of the new names itself (for example
+// DASH0_KUBECTL_CONNECTOR_ENABLED=false), which would otherwise override a setting on the Subscription that still uses
+// the former name.
+func (n *kubectlConnectorEnvVarNames) name(envVarName string) string {
+	legacyName := legacyKubectlConnectorEnvVarNamePrefix + strings.TrimPrefix(envVarName, kubectlConnectorEnvVarNamePrefix)
+	if _, isSet := os.LookupEnv(legacyName); isSet {
+		n.legacyNamesInUse = append(n.legacyNamesInUse, legacyName)
+		return legacyName
+	}
+	return envVarName
 }
 
 func readOptionalBoolFromEnvironmentVariable(envVarName string, defaultValue bool) bool {
@@ -3005,47 +3048,49 @@ func setupAgent0ConnectorManager(
 	developmentMode bool,
 	isGkeAutopilot bool,
 	isOpenShift bool,
-) (*agent0connector.Agent0ConnectorManager, error) {
+) (*kubectlconnector.KubectlConnectorManager, error) {
 	if !envVars.agent0ConnectorEnabled {
-		// We might not have the permissions to manage the agent0 connector resources (in particular when telemetry
+		// We might not have the permissions to manage the kubectl connector resources (in particular when telemetry
 		// collection is also disabled), e.g. no permission to manage cluster roles, config maps etc.
 		return nil, nil
 	}
 	agent0ConnectorConfig := util.Agent0ConnectorConfig{
-		Images:            images,
-		OperatorNamespace: envVars.operatorNamespace,
-		NamePrefix:        envVars.managedResourceNamePrefix,
-		PseudoClusterUid:  pseudoClusterUid,
-		ServerAddress:     envVars.agent0ConnectorServerAddress,
-		Insecure:          envVars.agent0ConnectorInsecure,
-		Authorization:     agent0ConnectorAuthorization(envVars),
-		IsGkeAutopilot:    isGkeAutopilot,
-		IsOpenShift:       isOpenShift,
-		DevelopmentMode:   developmentMode,
+		Images:               images,
+		OperatorNamespace:    envVars.operatorNamespace,
+		NamePrefix:           envVars.managedResourceNamePrefix,
+		PseudoClusterUid:     pseudoClusterUid,
+		ServerAddress:        envVars.agent0ConnectorServerAddress,
+		Insecure:             envVars.agent0ConnectorInsecure,
+		Authorization:        agent0ConnectorAuthorization(envVars),
+		OwnerClusterRoleName: envVars.kubectlConnectorOwnerClusterRole,
+		IsGkeAutopilot:       isGkeAutopilot,
+		IsOpenShift:          isOpenShift,
+		DevelopmentMode:      developmentMode,
 	}
-	agent0ConnectorResourceManager := a0cresources.NewAgent0ConnectorResourceManager(
+	agent0ConnectorResourceManager := kcresources.NewKubectlConnectorResourceManager(
 		k8sClient,
 		mgr.GetScheme(),
 		operatorDeploymentSelfReference,
 		agent0ConnectorConfig,
 	)
-	agent0ConnectorManager := agent0connector.NewAgent0ConnectorManager(
+	agent0ConnectorManager := kubectlconnector.NewKubectlConnectorManager(
 		k8sClient,
 		extraConfig,
 		extraConfigDefaults,
 		developmentMode,
 		agent0ConnectorResourceManager,
-		mgr.GetEventRecorder("dash0-agent0-connector"),
+		mgr.GetEventRecorder("dash0-kubectl-connector"),
+		leaderElectionAwareRunnable,
 	)
 	extraConfigMapWatcher.AddClient(agent0ConnectorManager)
-	agent0ConnectorReconciler := agent0connector.NewAgent0ConnectorReconciler(
+	agent0ConnectorReconciler := kubectlconnector.NewKubectlConnectorReconciler(
 		k8sClient,
 		agent0ConnectorManager,
 		envVars.operatorNamespace,
 		envVars.managedResourceNamePrefix,
 	)
 	if err := agent0ConnectorReconciler.SetupWithManager(mgr); err != nil {
-		return nil, fmt.Errorf("unable to set up the agent0-connector reconciler: %w", err)
+		return nil, fmt.Errorf("unable to set up the kubectl connector reconciler: %w", err)
 	}
 	return agent0ConnectorManager, nil
 }
@@ -3101,10 +3146,10 @@ func setupSyntheticsWorkerManager(
 	return syntheticsWorkerManager, nil
 }
 
-// agent0ConnectorAuthorization builds the Dash0 authorization configuration for the agent0-connector workload from the
+// agent0ConnectorAuthorization builds the Dash0 authorization configuration for the kubectl connector workload from the
 // operator's environment variables. A literal token (operator.kubectlConnector.token) takes precedence over a secret
 // reference (operator.kubectlConnector.secretRef); if neither is configured, an empty authorization is returned (the
-// Helm chart enforces that one is provided when Agent0 connector is enabled).
+// Helm chart enforces that one is provided when the kubectl connector is enabled).
 func agent0ConnectorAuthorization(envVars environmentVariables) dash0common.Authorization {
 	if envVars.agent0ConnectorToken != "" {
 		return dash0common.Authorization{Token: &envVars.agent0ConnectorToken}

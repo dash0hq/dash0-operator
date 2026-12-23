@@ -27,8 +27,8 @@ operator:
   signalControl:
     enabled: true
 
-  # Rendered with enabled=true so that the bundle carries the RBAC rules of the agent0-connector. The manifest transformer
-  # sets DASH0_AGENT0_CONNECTOR_ENABLED=false; it is switched on via the env settings of the Subscription.
+  # Rendered with enabled=true so that the bundle carries the RBAC rules of the kubectl connector. The manifest
+  # transformer sets DASH0_KUBECTL_CONNECTOR_ENABLED=false; it is switched on via the env settings of the Subscription.
   kubectlConnector:
     enabled: true
     serverAddress: olm-bundle-placeholder

@@ -271,35 +271,35 @@ data:
 {{- end }}
 {{- end }}
 {{- if $kubectlConnector.enabled }}
-    agent0ConnectorContainerResources:
+    kubectlConnectorContainerResources:
       {{- toYaml $kubectlConnector.containerResources | nindent 6 }}
-    agent0ConnectorMaxConcurrentCommands: {{ $kubectlConnector.maxConcurrentCommands }}
-    agent0ConnectorEnablePprof: {{ $kubectlConnector.enablePprof }}
-    agent0ConnectorAllowedKubectlCommands:
+    kubectlConnectorMaxConcurrentCommands: {{ $kubectlConnector.maxConcurrentCommands }}
+    kubectlConnectorEnablePprof: {{ $kubectlConnector.enablePprof }}
+    kubectlConnectorAllowedKubectlCommands:
       {{- include "dash0-operator.kubectlConnectorAllowedKubectlCommands" . | nindent 6 }}
 {{- if or $kubectlConnector.clusterRole.rules $kubectlConnector.clusterRole.additionalRules }}
-    agent0ConnectorClusterRoleRules:
+    kubectlConnectorClusterRoleRules:
       {{- include "dash0-operator.kubectlConnectorClusterRoleRules" . | nindent 6 }}
 {{- end }}
 {{- if $kubectlConnector.labels }}
-    agent0ConnectorLabels:
+    kubectlConnectorLabels:
       {{- toYaml $kubectlConnector.labels | nindent 6 }}
 {{- end }}
 {{- if $kubectlConnector.annotations }}
-    agent0ConnectorAnnotations:
+    kubectlConnectorAnnotations:
       {{- toYaml $kubectlConnector.annotations | nindent 6 }}
 {{- end }}
 {{- if $kubectlConnector.podLabels }}
-    agent0ConnectorPodLabels:
+    kubectlConnectorPodLabels:
       {{- toYaml $kubectlConnector.podLabels | nindent 6 }}
 {{- end }}
 {{- if $kubectlConnector.podAnnotations }}
-    agent0ConnectorPodAnnotations:
+    kubectlConnectorPodAnnotations:
       {{- toYaml $kubectlConnector.podAnnotations | nindent 6 }}
 {{- end }}
-    agent0ConnectorTolerations:
+    kubectlConnectorTolerations:
       {{- toYaml $kubectlConnector.tolerations | nindent 6 }}
-    agent0ConnectorNodeAffinity:
+    kubectlConnectorNodeAffinity:
       {{- toYaml $kubectlConnector.nodeAffinity | nindent 6 }}
 {{- end }}
 {{- if .Values.operator.ebpfProfilerEnabled }}

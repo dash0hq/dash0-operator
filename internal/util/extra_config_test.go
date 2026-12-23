@@ -452,17 +452,17 @@ var _ = Describe("extra config map", func() {
 					Expect(extraConfig.EdgeProxyContainerResources.Requests.Memory().String()).To(Equal("128Mi"))
 					Expect(extraConfig.EdgeProxyNodeAffinity).To(Equal(defaultNodeAffinity()))
 
-					Expect(extraConfig.Agent0ConnectorContainerResources.Limits.Cpu().IsZero()).To(BeTrue())
-					Expect(extraConfig.Agent0ConnectorContainerResources.Limits.Memory().String()).To(Equal("256Mi"))
-					Expect(extraConfig.Agent0ConnectorContainerResources.GoMemLimit).To(BeEmpty())
-					Expect(extraConfig.Agent0ConnectorContainerResources.Requests.Cpu().IsZero()).To(BeTrue())
-					Expect(extraConfig.Agent0ConnectorContainerResources.Requests.Memory().String()).To(Equal("64Mi"))
-					Expect(extraConfig.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(2)))
-					Expect(extraConfig.Agent0ConnectorEnablePprof).To(BeFalse())
-					Expect(extraConfig.Agent0ConnectorAllowedKubectlCommands).To(
-						Equal(ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands))
-					Expect(extraConfig.Agent0ConnectorNodeAffinity).To(Equal(defaultNodeAffinity()))
-					Expect(extraConfig.Agent0ConnectorClusterRoleRules).To(BeNil())
+					Expect(extraConfig.KubectlConnectorContainerResources.Limits.Cpu().IsZero()).To(BeTrue())
+					Expect(extraConfig.KubectlConnectorContainerResources.Limits.Memory().String()).To(Equal("256Mi"))
+					Expect(extraConfig.KubectlConnectorContainerResources.GoMemLimit).To(BeEmpty())
+					Expect(extraConfig.KubectlConnectorContainerResources.Requests.Cpu().IsZero()).To(BeTrue())
+					Expect(extraConfig.KubectlConnectorContainerResources.Requests.Memory().String()).To(Equal("64Mi"))
+					Expect(extraConfig.KubectlConnectorMaxConcurrentCommands).To(Equal(int32(2)))
+					Expect(extraConfig.KubectlConnectorEnablePprof).To(BeFalse())
+					Expect(extraConfig.KubectlConnectorAllowedKubectlCommands).To(
+						Equal(ExtraConfigDefaults.KubectlConnectorAllowedKubectlCommands))
+					Expect(extraConfig.KubectlConnectorNodeAffinity).To(Equal(defaultNodeAffinity()))
+					Expect(extraConfig.KubectlConnectorClusterRoleRules).To(BeNil())
 
 					Expect(extraConfig.MonitoringTemplateRaw).To(BeNil())
 				})
@@ -533,8 +533,8 @@ targetAllocatorContainerResources:
   limits:
     memory: 600Mi
 edgeProxyReplicas: 3
-agent0ConnectorMaxConcurrentCommands: 4
-agent0ConnectorAllowedKubectlCommands:
+kubectlConnectorMaxConcurrentCommands: 4
+kubectlConnectorAllowedKubectlCommands:
   get: true
 ebpfProfilerContainerResources:
   limits:
@@ -560,8 +560,8 @@ ebpfProfilerNodeAffinity: null
 					Expect(extraConfig.TargetAllocatorContainerResources.Limits.Memory().String()).To(Equal("600Mi"))
 					Expect(extraConfig.TargetAllocatorContainerResources.Requests).To(BeNil())
 					Expect(extraConfig.EdgeProxyReplicas).To(Equal(int32(3)))
-					Expect(extraConfig.Agent0ConnectorMaxConcurrentCommands).To(Equal(int32(4)))
-					Expect(extraConfig.Agent0ConnectorAllowedKubectlCommands).To(Equal(map[string]bool{"get": true}))
+					Expect(extraConfig.KubectlConnectorMaxConcurrentCommands).To(Equal(int32(4)))
+					Expect(extraConfig.KubectlConnectorAllowedKubectlCommands).To(Equal(map[string]bool{"get": true}))
 					Expect(extraConfig.EbpfProfilerContainerResources.Limits).To(HaveLen(1))
 					Expect(extraConfig.EbpfProfilerContainerResources.Limits.Memory().String()).To(Equal("1Gi"))
 					Expect(extraConfig.EbpfProfilerContainerResources.Requests).To(BeNil())
@@ -655,11 +655,11 @@ collectorFilelogOffsetHostPath: /data/offsets
 					extraConfig.DaemonSetNodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.
 						NodeSelectorTerms[0].MatchExpressions[0].Key = "modified"
 					extraConfig.TargetAllocatorContainerResources.Limits[corev1.ResourceCPU] = resource.MustParse("1")
-					extraConfig.Agent0ConnectorAllowedKubectlCommands["get"] = false
+					extraConfig.KubectlConnectorAllowedKubectlCommands["get"] = false
 					Expect(ExtraConfigDefaults.DaemonSetNodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.
 						NodeSelectorTerms[0].MatchExpressions[0].Key).To(Equal("dash0.com/enable"))
 					Expect(ExtraConfigDefaults.TargetAllocatorContainerResources.Limits.Cpu().String()).To(Equal("200m"))
-					Expect(ExtraConfigDefaults.Agent0ConnectorAllowedKubectlCommands["get"]).To(BeTrue())
+					Expect(ExtraConfigDefaults.KubectlConnectorAllowedKubectlCommands["get"]).To(BeTrue())
 				})
 
 				It("drift protection: the defaults are in sync with the defaults of the Helm chart", func() {
@@ -704,7 +704,7 @@ collectorFilelogOffsetHostPath: /data/offsets
 
 				It("should parse the custom cluster role rules for the agent0-connector", func() {
 					_, err := tmpFile.WriteString(`
-agent0ConnectorClusterRoleRules:
+kubectlConnectorClusterRoleRules:
 - apiGroups:
   - ""
   - apps
@@ -724,12 +724,12 @@ agent0ConnectorClusterRoleRules:
 					extraConfig, err := readExtraConfigurationFromFile(tmpFile.Name(), ExtraConfigDefaults, true, logger)
 
 					Expect(err).ToNot(HaveOccurred())
-					Expect(extraConfig.Agent0ConnectorClusterRoleRules).To(HaveLen(2))
-					firstRule := extraConfig.Agent0ConnectorClusterRoleRules[0]
+					Expect(extraConfig.KubectlConnectorClusterRoleRules).To(HaveLen(2))
+					firstRule := extraConfig.KubectlConnectorClusterRoleRules[0]
 					Expect(firstRule.APIGroups).To(ConsistOf("", "apps"))
 					Expect(firstRule.Resources).To(ConsistOf("pods", "deployments"))
 					Expect(firstRule.Verbs).To(ConsistOf("get", "list"))
-					secondRule := extraConfig.Agent0ConnectorClusterRoleRules[1]
+					secondRule := extraConfig.KubectlConnectorClusterRoleRules[1]
 					Expect(secondRule.NonResourceURLs).To(ConsistOf("*"))
 					Expect(secondRule.Verbs).To(ConsistOf("get"))
 				})
@@ -1791,17 +1791,17 @@ var extraConfigKeysToHelmValues = map[string]string{
 	"edgeProxyAnnotations":                                          "operator.signalControl.edgeProxy.annotations",
 	"edgeProxyPodLabels":                                            "operator.signalControl.edgeProxy.podLabels",
 	"edgeProxyPodAnnotations":                                       "operator.signalControl.edgeProxy.podAnnotations",
-	"agent0ConnectorContainerResources":                             "operator.kubectlConnector.containerResources",
-	"agent0ConnectorMaxConcurrentCommands":                          "operator.kubectlConnector.maxConcurrentCommands",
-	"agent0ConnectorEnablePprof":                                    "operator.kubectlConnector.enablePprof",
-	"agent0ConnectorAllowedKubectlCommands":                         "operator.kubectlConnector.allowedKubectlCommands",
-	"agent0ConnectorClusterRoleRules":                               "operator.kubectlConnector.clusterRole.rules",
-	"agent0ConnectorLabels":                                         "operator.kubectlConnector.labels",
-	"agent0ConnectorAnnotations":                                    "operator.kubectlConnector.annotations",
-	"agent0ConnectorPodLabels":                                      "operator.kubectlConnector.podLabels",
-	"agent0ConnectorPodAnnotations":                                 "operator.kubectlConnector.podAnnotations",
-	"agent0ConnectorTolerations":                                    "operator.kubectlConnector.tolerations",
-	"agent0ConnectorNodeAffinity":                                   "operator.kubectlConnector.nodeAffinity",
+	"kubectlConnectorContainerResources":                            "operator.kubectlConnector.containerResources",
+	"kubectlConnectorMaxConcurrentCommands":                         "operator.kubectlConnector.maxConcurrentCommands",
+	"kubectlConnectorEnablePprof":                                   "operator.kubectlConnector.enablePprof",
+	"kubectlConnectorAllowedKubectlCommands":                        "operator.kubectlConnector.allowedKubectlCommands",
+	"kubectlConnectorClusterRoleRules":                              "operator.kubectlConnector.clusterRole.rules",
+	"kubectlConnectorLabels":                                        "operator.kubectlConnector.labels",
+	"kubectlConnectorAnnotations":                                   "operator.kubectlConnector.annotations",
+	"kubectlConnectorPodLabels":                                     "operator.kubectlConnector.podLabels",
+	"kubectlConnectorPodAnnotations":                                "operator.kubectlConnector.podAnnotations",
+	"kubectlConnectorTolerations":                                   "operator.kubectlConnector.tolerations",
+	"kubectlConnectorNodeAffinity":                                  "operator.kubectlConnector.nodeAffinity",
 	"ebpfProfilerContainerResources":                                "operator.ebpfProfiler.containerResources",
 	"ebpfProfilerLabels":                                            "operator.ebpfProfiler.labels",
 	"ebpfProfilerAnnotations":                                       "operator.ebpfProfiler.annotations",

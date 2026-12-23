@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # Installs Kyverno with restrictive policies in Enforce mode via test-resources/bin/deploy-kyverno.sh, then deploys the
-# operator with the target-allocator, the agent0-connector and Signal Control enabled, and checks that Kyverno admits
+# operator with the target-allocator, the kubectl connector and Signal Control enabled, and checks that Kyverno admits
 # all operator workloads. Kyverno only enforces its policies in the operator namespace by default (see
 # KYVERNO_ENFORCED_NAMESPACES in deploy-kyverno.sh), so the application under monitoring is not affected.
 #
@@ -16,7 +16,7 @@ set -euo pipefail
 # afterwards.
 
 export PROMETHEUS_CRD_SUPPORT_ENABLED="${PROMETHEUS_CRD_SUPPORT_ENABLED:-true}"
-export AGENT0_CONNECTOR_ENABLED="${AGENT0_CONNECTOR_ENABLED:-true}"
+export KUBECTL_CONNECTOR_ENABLED="${KUBECTL_CONNECTOR_ENABLED:-true}"
 export FEATURE_SIGNAL_CONTROL_ENABLED="${FEATURE_SIGNAL_CONTROL_ENABLED:-true}"
 
 project_root="$(dirname "${BASH_SOURCE[0]}")"/../..
@@ -72,8 +72,8 @@ verify_workloads_admitted() {
       workloads+=("deployment/dash0-operator-opentelemetry-target-allocator-deployment")
     fi
   fi
-  if [[ "$AGENT0_CONNECTOR_ENABLED" = "true" ]]; then
-    workloads+=("deployment/dash0-operator-agent0-connector")
+  if [[ "$KUBECTL_CONNECTOR_ENABLED" = "true" ]]; then
+    workloads+=("deployment/dash0-operator-kubectl-connector")
   fi
   if [[ "$FEATURE_SIGNAL_CONTROL_ENABLED" = "true" ]]; then
     # The Signal Control collector needs a Dash0 export, a plain gRPC export via Helm does not provide one.

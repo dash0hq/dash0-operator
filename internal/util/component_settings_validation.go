@@ -100,10 +100,10 @@ func validateOperatorConfigurationComponents(
 				"must be greater than or equal to 1"))
 		}
 		errs = append(errs, validateContainerResourcesWithGoMemLimit(p.Child("containerResources"),
-			kubectlConnector.ContainerResources, defaults.Agent0ConnectorContainerResources)...)
+			kubectlConnector.ContainerResources, defaults.KubectlConnectorContainerResources)...)
 		if kubectlConnector.AllowedKubectlCommands != nil {
 			errs = append(errs, validateAllowedKubectlCommands(p.Child("allowedKubectlCommands"),
-				kubectlConnector.AllowedKubectlCommands, defaults.Agent0ConnectorAllowedKubectlCommands)...)
+				kubectlConnector.AllowedKubectlCommands, defaults.KubectlConnectorAllowedKubectlCommands)...)
 		}
 		errs = append(errs, validateWorkloadSettings(p, kubectlConnector.WorkloadSettings)...)
 	}

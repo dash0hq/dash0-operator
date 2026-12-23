@@ -1,7 +1,7 @@
 {{ if .Values.operator.syntheticsWorker.enabled }}
 {{/*
 The -manager-synthetics-worker role holds the permissions the operator needs to manage the synthetics-worker
-resources (service account and deployment). Unlike the agent0-connector, the synthetics-worker does not need any
+resources (service account and deployment). Unlike the kubectl connector, the synthetics-worker does not need any
 Kubernetes API permissions delegated to its own service account, so there is no corresponding -ro role. All
 synthetics-worker resources are created in the operator's own namespace, so a namespaced Role is sufficient; this
 role (and its binding) only exist when the synthetics-worker feature is enabled (operator.syntheticsWorker.enabled).

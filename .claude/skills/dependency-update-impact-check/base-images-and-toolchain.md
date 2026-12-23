@@ -7,7 +7,7 @@ This file applies when the update changes:
 * the `go` directive of the `go.mod` files and the golang image tags.
   These are updated together by `.github/workflows/update-go-versions.yaml`.
 
-The kubectl image in `images/agent0-connector/Dockerfile` is covered by `go-modules.md`.
+The kubectl image in `images/kubectl-connector/Dockerfile` is covered by `go-modules.md`.
 The target-allocator image is covered by `collector.md`.
 
 ## Classify each image
@@ -20,12 +20,12 @@ Read every Dockerfile that the PR changes:
   Tier B, with these exceptions:
   * Python packages and Ruby gems with native extensions: tier A.
     They are built with the interpreter of the build image, but run with the customer's interpreter version.
-  * CA certificates copied from an Alpine stage (`images/configreloader`, `images/filelogoffsetsync`, `images/agent0-connector`): tier A, because the binaries of these images use them for their TLS connections.
+  * CA certificates copied from an Alpine stage (`images/configreloader`, `images/filelogoffsetsync`, `images/kubectl-connector`): tier A, because the binaries of these images use them for their TLS connections.
     The Alpine lookup of the runtime base images applies.
   * The kubectl binary copied from the kubectl image: covered by `go-modules.md`.
 * Build stage whose output is only the compiled Go binary (golang images): covered by the toolchain section below.
   Check the `COPY --from` lines nevertheless.
-  In `images/agent0-connector/Dockerfile`, the golang stage also installs the CA certificates that ship (`apk add ca-certificates`), so they change with the Alpine version of the golang tag.
+  In `images/kubectl-connector/Dockerfile`, the golang stage also installs the CA certificates that ship (`apk add ca-certificates`), so they change with the Alpine version of the golang tag.
 
 ## Lookups for runtime base images
 
@@ -56,7 +56,7 @@ Release notes: the Alpine release notes, the BusyBox changelog, and the commit h
 * Also check the release notes for removed ports or new minimum OS or kernel requirements, and for behavior changes in `net/http`, `crypto/tls`, `crypto/x509`, `os/exec`, `time` and `encoding/json`.
 * Usage inventory: TLS clients and servers in the operator and its images:
   * the webhook server and the API clients of the operator manager
-  * the exporters of the configreloader, filelogoffsetsync and agent0-connector
+  * the exporters of the configreloader, filelogoffsetsync and kubectl connector
   * the collector, which is built with the golang image as well
 
   Also check for explicit `GODEBUG` settings (`//go:debug` directives, `godebug` blocks in `go.mod`, `GODEBUG` env vars in Dockerfiles, `desired_state.go` and the Helm chart).

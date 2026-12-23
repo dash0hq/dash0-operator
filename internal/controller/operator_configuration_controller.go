@@ -26,9 +26,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
-	"github.com/dash0hq/dash0-operator/internal/agent0connector"
 	"github.com/dash0hq/dash0-operator/internal/collectors"
 	"github.com/dash0hq/dash0-operator/internal/componentsettings"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector"
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/signalcontrol"
@@ -45,7 +45,7 @@ type OperatorConfigurationReconciler struct {
 	apiClients                  []ApiClient
 	collectorManager            *collectors.CollectorManager
 	targetAllocatorManager      *targetallocator.TargetAllocatorManager
-	agent0ConnectorManager      *agent0connector.Agent0ConnectorManager
+	agent0ConnectorManager      *kubectlconnector.KubectlConnectorManager
 	syntheticsWorkerManager     *syntheticsworker.SyntheticsWorkerManager
 	signalControlManager        *signalcontrol.SignalControlManager
 	pseudoClusterUid            types.UID
@@ -84,7 +84,7 @@ func NewOperatorConfigurationReconciler(
 	apiClients []ApiClient,
 	collectorManager *collectors.CollectorManager,
 	targetAllocatorManager *targetallocator.TargetAllocatorManager,
-	agent0ConnectorManager *agent0connector.Agent0ConnectorManager,
+	agent0ConnectorManager *kubectlconnector.KubectlConnectorManager,
 	syntheticsWorkerManager *syntheticsworker.SyntheticsWorkerManager,
 	signalControlManager *signalcontrol.SignalControlManager,
 	pseudoClusterUid types.UID,
@@ -555,14 +555,14 @@ func (r *OperatorConfigurationReconciler) reconcileAgent0Connector(
 	logger logd.Logger,
 ) error {
 	if r.agent0ConnectorManager == nil {
-		logger.Debug("agent0-connector manager is not initialized, skipping agent0-connector reconciliation")
+		logger.Debug("kubectl connector manager is not initialized, skipping kubectl connector reconciliation")
 		return nil
 	}
-	if _, err := r.agent0ConnectorManager.ReconcileAgent0Connector(
+	if _, err := r.agent0ConnectorManager.ReconcileKubectlConnector(
 		ctx,
-		agent0connector.TriggeredByDash0OperatorConfigurationResourceReconcile,
+		kubectlconnector.TriggeredByDash0OperatorConfigurationResourceReconcile,
 	); err != nil {
-		logger.Error(err, "Failed to reconcile the agent0-connector resources, requeuing reconcile request.")
+		logger.Error(err, "Failed to reconcile the kubectl connector resources, requeuing reconcile request.")
 		return err
 	}
 	return nil

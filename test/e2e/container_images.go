@@ -133,7 +133,7 @@ func createContainerImages(repositoryPrefix string, imageTag string, pullPolicy 
 		signalControlCollector: determineExternalContainerImage("SIGNAL_CONTROL_COLLECTOR"),
 		edgeProxy:              determineExternalContainerImage("EDGE_PROXY"),
 		agent0Connector: determineContainerImage(
-			"AGENT0_CONNECTOR",
+			"KUBECTL_CONNECTOR",
 			repositoryPrefix,
 			agent0ConnectorImageName,
 			imageTag,

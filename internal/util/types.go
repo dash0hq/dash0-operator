@@ -25,7 +25,7 @@ type Action string
 const (
 	ActionInstrumentation        Action = "Instrumentation"
 	ActionUninstrumentation      Action = "Uninstrumentation"
-	ActionAgent0ConnectorDeploy  Action = "Agent0ConnectorDeployment"
+	ActionKubectlConnectorDeploy Action = "KubectlConnectorDeployment"
 	ActionSyntheticsWorkerDeploy Action = "SyntheticsWorkerDeployment"
 	ActionSynchronization        Action = "Synchronization"
 )
@@ -46,9 +46,9 @@ const (
 
 // Event reasons unrelated to workload instrumentation:
 const (
-	ReasonAgent0ConnectorDeployed    Reason = "Agent0ConnectorDeployed"
-	ReasonAgent0ConnectorNotDeployed Reason = "Agent0ConnectorNotDeployed"
-	ReasonAgent0ConnectorDisabled    Reason = "Agent0ConnectorDisabled"
+	ReasonKubectlConnectorDeployed    Reason = "KubectlConnectorDeployed"
+	ReasonKubectlConnectorNotDeployed Reason = "KubectlConnectorNotDeployed"
+	ReasonKubectlConnectorDisabled    Reason = "KubectlConnectorDisabled"
 
 	ReasonSyntheticsWorkerDeployed    Reason = "SyntheticsWorkerDeployed"
 	ReasonSyntheticsWorkerNotDeployed Reason = "SyntheticsWorkerNotDeployed"
@@ -172,20 +172,29 @@ type Agent0ConnectorConfig struct {
 	PseudoClusterUid types.UID
 	// ServerAddress is the address of the Dash0 backend service the agent0-connector workload connects to. It is set
 	// from the Helm value operator.kubectlConnector.serverAddress and passed to the workload via the
-	// DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable.
+	// DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS environment variable.
 	ServerAddress string
 	// Insecure disables TLS for the agent0-connector workload's connection to the Dash0 backend. It is set from the Helm
-	// value operator.kubectlConnector.insecure and passed to the workload via the DASH0_AGENT0_CONNECTOR_INSECURE
+	// value operator.kubectlConnector.insecure and passed to the workload via the DASH0_KUBECTL_CONNECTOR_INSECURE
 	// environment variable. It is only intended for local development.
 	Insecure bool
 	// Authorization holds the Dash0 authorization token for the agent0-connector workload, either as a literal token (set
 	// from the Helm value operator.kubectlConnector.token) or as a reference to a Kubernetes secret (set from the Helm
-	// value operator.kubectlConnector.secretRef). It is passed to the workload via the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN
+	// value operator.kubectlConnector.secretRef). It is passed to the workload via the DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN
 	// environment variable.
-	Authorization   dash0common.Authorization
-	IsGkeAutopilot  bool
-	IsOpenShift     bool
-	DevelopmentMode bool
+	Authorization dash0common.Authorization
+	// OwnerClusterRoleName is the name of the cluster role that the Helm chart renders for the operator manager to manage
+	// the kubectl connector resources (<chart name>-manager-kubectl-connector), set from the environment variable
+	// DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE. When it is set, this cluster role is the only owner of all kubectl
+	// connector resources, so Kubernetes' garbage collection deletes them as soon as the cluster role is gone: after a
+	// Helm rollback to an operator version that uses the former name agent0-connector, after switching off the kubectl
+	// connector via Helm, and after uninstalling the chart. It is empty when the operator has not been installed via the
+	// Helm chart (OLM), the resources are then owned by the operator manager deployment or the operator configuration
+	// resource, like all other resources the operator manages.
+	OwnerClusterRoleName string
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
+	DevelopmentMode      bool
 }
 
 // SyntheticsWorkerConfig holds the settings of the synthetics-worker workload that are fixed for the lifetime of the
