@@ -184,12 +184,15 @@ var _ = Describe("Edge Proxy deployment self-monitoring env vars", func() {
 			expectSelfMonitoringEnvVarsAbsent(container)
 		})
 
-		It("does not send self-monitoring telemetry on GKE Autopilot", func() {
+		It("sends self-monitoring telemetry directly to a Dash0 export on GKE Autopilot", func() {
 			container := assembleWithDirectExportOnPlatform(dash0SelfMonitoringConfiguration, true)
-			expectSelfMonitoringEnvVarsAbsent(container)
+
+			envByName := map[string]corev1.EnvVar{}
 			for _, e := range container.Env {
-				Expect(e.Name).ToNot(Equal("SELF_MONITORING_AUTH_TOKEN"))
+				envByName[e.Name] = e
 			}
+			Expect(envByName["OTEL_EXPORTER_OTLP_ENDPOINT"].Value).To(Equal("https://ingress.dash0.com:4317"))
+			Expect(envByName["SELF_MONITORING_AUTH_TOKEN"].Value).To(Equal("self-monitoring-token"))
 		})
 	})
 })

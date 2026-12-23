@@ -50,7 +50,7 @@ const (
 	appKubernetesIoInstanceValue  = "dash0-operator"
 	appKubernetesIoManagedByValue = "dash0-operator"
 	gkeAutopilotAllowlistKey      = "cloud.google.com/matching-allowlist"
-	gkeAutopilotAllowlistValue    = "dash0-synthetics-worker-v1.0.5"
+	gkeAutopilotAllowlistValue    = "dash0-synthetics-worker-v1.0.6"
 
 	// locationIDLabel is part of matchLabels() so that each instance's Deployment gets its own, non-overlapping pod
 	// selector.

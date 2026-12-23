@@ -61,7 +61,7 @@ const (
 	appKubernetesIoInstanceValue  = "dash0-operator"
 	appKubernetesIoManagedByValue = "dash0-operator"
 	gkeAutopilotAllowlistKey      = "cloud.google.com/matching-allowlist"
-	gkeAutopilotAllowlistValue    = "dash0-agent0-connector-v1.0.5"
+	gkeAutopilotAllowlistValue    = "dash0-agent0-connector-v1.0.6"
 
 	defaultUser  int64 = 65532
 	defaultGroup int64 = 65532

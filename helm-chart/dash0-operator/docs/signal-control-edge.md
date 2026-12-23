@@ -372,7 +372,6 @@ The others have no effect.
 Automatic namespace monitoring (`operator.autoMonitorNamespaces.enabled`) is available in SCE-only mode, but the Dash0Monitoring resources it creates do not collect telemetry; they only synchronize Dash0 resources like dashboards, check rules, views or synthetic checks, see [Automatic Namespace Monitoring](configuration.md#automatic-namespace-monitoring).
 
 The Edge Proxy sends its self-monitoring telemetry directly to the export of the operator configuration, unless that export is not a Dash0 export.
-On GKE Autopilot, the Edge Proxy does not send self-monitoring telemetry until its GKE Autopilot allowlist has been updated.
 
 ### Namespaced exports
 
