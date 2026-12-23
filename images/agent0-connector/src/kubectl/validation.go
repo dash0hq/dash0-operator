@@ -291,18 +291,19 @@ func disallowedFlagRequested(parsed kubectlArguments) (string, bool) {
 
 // hiddenLogVerbosityRequested reports whether the raw argument list sets kubectl's log verbosity outside of the -v
 // flag, returning a human-readable reason when it does. Before parsing any flags, the main function of the kubectl
-// binary scans the raw arguments with kubectlcmd.GetLogVerbosity, which takes the level from any argument that merely
-// contains "-v=" or "--v=" - a label selector such as "-l x-v=10", a container name or a positional argument. The
-// level is applied globally, so at 8 and above kubectl logs the HTTP response bodies, and with them the unredacted
-// contents of any resource, to stderr. parseKubectlArguments does not see this, since no -v flag is set.
+// binary scans the raw arguments with kubectlcmd.GetLogVerbosity, which takes the level from any argument that starts
+// with "-v=" or "--v=", or that follows an argument equal to "-v" or "--v" - even if that argument is the value of
+// another flag, such as a label selector ("-l --v=10") or a container name. The level is applied globally, so at 8 and
+// above kubectl logs the HTTP response bodies, and with them the unredacted contents of any resource, to stderr.
+// parseKubectlArguments does not see this, since no -v flag is set.
 func hiddenLogVerbosityRequested(req *pb.CommandRequest) (string, bool) {
 	level := kubectlcmd.GetLogVerbosity(append([]string{kubectlCommand}, req.GetArguments()...))
 	if level == "0" {
 		return "", false
 	}
 	return fmt.Sprintf(
-		"the kubectl arguments set the log verbosity to %q, since kubectl reads \"-v=\" anywhere in an argument; "+
-			"change the argument that contains \"-v=\" or \"--v=\"",
+		"the kubectl arguments set the log verbosity to %q, since kubectl also reads \"-v\" and \"--v\" from flag values; "+
+			"change the argument that starts with \"-v\" or \"--v\"",
 		level,
 	), true
 }
@@ -310,16 +311,17 @@ func hiddenLogVerbosityRequested(req *pb.CommandRequest) (string, bool) {
 // hiddenKubercRequested reports whether the raw argument list selects a kuberc file outside of the --kuberc flag,
 // returning a human-readable reason when it does. Before parsing any flags, kubectl scans the raw arguments for the
 // kuberc file to load user preferences (aliases and default flag values) from (see getExplicitKuberc in
-// k8s.io/kubectl/pkg/kuberc). It takes the path from any argument that merely contains "--kuberc=", or from the
-// argument following an argument that equals "--kuberc" - a label selector such as "-l --kuberc=/x", a container name
-// or a positional argument. Preferences from that file would make kubectl resolve the argument list differently than
-// parseKubectlArguments does. parseKubectlArguments does not see this, since no --kuberc flag is set. Unlike kubectl,
-// the scan does not stop at "--", which only makes it stricter.
+// k8s.io/kubectl/pkg/kuberc). It takes the path from any argument that starts with "--kuberc=", or from the argument
+// following an argument that equals "--kuberc" - even if that argument is the value of another flag, such as a label
+// selector ("-l --kuberc=/x") or a container name. Preferences from that file would make kubectl resolve the argument
+// list differently than parseKubectlArguments does. parseKubectlArguments does not see this, since no --kuberc flag is
+// set. The check is stricter than kubectl's scan: it rejects "--kuberc=" anywhere in an argument, and it does not stop
+// at "--".
 func hiddenKubercRequested(req *pb.CommandRequest) (string, bool) {
 	for _, argument := range req.GetArguments() {
 		if argument == "--kuberc" || strings.Contains(argument, "--kuberc=") {
 			return fmt.Sprintf(
-				"the kubectl arguments select a kuberc file, since kubectl reads \"--kuberc\" anywhere in an argument; "+
+				"the kubectl arguments must not contain \"--kuberc\", since kubectl also reads it from flag values; "+
 					"change the argument %q",
 				argument,
 			), true

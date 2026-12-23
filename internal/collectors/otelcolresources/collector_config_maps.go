@@ -27,7 +27,18 @@ import (
 const (
 	commonExportErrorPrefix = "cannot assemble the exporters for the configuration:"
 
-	defaultExporterBatchMinSize = 8192
+	// defaultExporterBatchMinSizeBytes and defaultExporterBatchMaxSizeBytes bound the batches of all exporters, measured
+	// in protobuf-encoded bytes. The maximum stays well below the maximum gRPC message size of the Dash0 ingress
+	// (64 MiB), which rejects larger messages with a permanent error, so the exporter would drop the whole batch. The
+	// batcher splits requests that are larger than the maximum, but drops a single item (log record, span, data point)
+	// that is larger than the maximum. The minimum roughly matches a batch of 8192 typical items.
+	defaultExporterBatchMinSizeBytes = 2 * mebibyte
+	defaultExporterBatchMaxSizeBytes = 32 * mebibyte
+	// defaultExporterBatchMinSizeItems is the minimum batch size if batches are sized in items, which is the case when
+	// sendBatchSize or sendBatchMaxSize is set.
+	defaultExporterBatchMinSizeItems = 8192
+	batchSizerBytes                  = "bytes"
+	batchSizerItems                  = "items"
 	// exporterQueueSoftLimitPercent is the share of the memory_limiter soft limit that the sending queue of each
 	// exporter may hold, measured in protobuf-encoded bytes. Decoded telemetry takes up roughly 1.5 to 3.5 times its
 	// encoded size on the heap, so a single full queue stays below the soft limit, and one slow or unavailable export
@@ -40,26 +51,37 @@ const (
 	// memory limit to derive it from.
 	defaultExporterQueueSizeMiB = 64
 	mebibyte                    = 1024 * 1024
-	// nonDash0ExporterNumConsumers is the number of batches that an exporter to another backend than Dash0 sends
-	// concurrently (upstream default: 10), see nonDash0ExportSettings in exporters.partial.yaml.template. A batch keeps
-	// its share of the queue capacity until its export has finished, so more concurrent exports only help as long as
-	// the batches in flight fit into the queue.
-	nonDash0ExporterNumConsumers = 20
+	// nonDash0ExporterMinNumConsumers and nonDash0ExporterMaxNumConsumers bound the number of batches that an exporter
+	// to another backend than Dash0 sends concurrently (upstream default: 10), see NonDash0 and nonDash0ExportSettings
+	// in exporters.partial.yaml.template. The maximum limits the number of concurrent requests to the backend.
+	nonDash0ExporterMinNumConsumers = 20
+	nonDash0ExporterMaxNumConsumers = 100
 )
 
 // exporterBatching holds the sending_queue settings that are rendered for every exporter, see the sendingQueue
-// template in exporters.partial.yaml.template. The queue is sized in bytes, the batches are sized in items. MaxSize
-// zero means no upper bound, NumConsumers zero means upstream's default.
+// template in exporters.partial.yaml.template. The queue is sized in bytes, the batches are sized in bytes or items,
+// depending on BatchSizer. MaxSize zero means no upper bound, NumConsumers zero means upstream's default.
 type exporterBatching struct {
 	QueueSizeBytes uint64
+	BatchSizer     string
 	MinSize        uint32
 	MaxSize        uint32
 	NumConsumers   uint32
 }
 
-// NonDash0 returns the sending_queue settings for exporters to other backends than Dash0.
+// NonDash0 returns the sending_queue settings for exporters to other backends than Dash0. A batch keeps its share of
+// the queue capacity until its export has finished, so more concurrent exports only help as long as the batches in
+// flight fit into the queue. For batches sized in bytes, the number of consumers is therefore the number of batches of
+// the minimum size that fit into the queue, between nonDash0ExporterMinNumConsumers and
+// nonDash0ExporterMaxNumConsumers.
 func (b exporterBatching) NonDash0() exporterBatching {
-	b.NumConsumers = nonDash0ExporterNumConsumers
+	b.NumConsumers = nonDash0ExporterMinNumConsumers
+	if b.BatchSizer == batchSizerBytes {
+		b.NumConsumers = uint32(min(
+			max(b.QueueSizeBytes/uint64(b.MinSize), nonDash0ExporterMinNumConsumers),
+			nonDash0ExporterMaxNumConsumers,
+		))
+	}
 	return b
 }
 
@@ -150,6 +172,8 @@ type collectorConfigurationTemplateValues struct {
 	NamespacesWithEventCollection                    []string
 	NamespacesWithKubernetesObjectCollection         []string
 	CollectClusterScopedObjects                      bool
+	CollectConfigMapData                             bool
+	KubernetesObjectCollectionCustomResources        []CollectedCustomResource
 	NamespaceOttlFilter                              string
 	NamespacesWithPrometheusScraping                 []string
 	CustomFilters                                    customFilters
@@ -446,25 +470,34 @@ func assembleCollectorConfigMap(
 	return &configMap, nil
 }
 
-// newExporterBatching derives the sending_queue settings of all exporters of one collector. The optional
-// sendBatchSize and sendBatchMaxSize settings (Helm values operator.collectors.sendBatchSize/sendBatchMaxSize) map to
-// the batch's min_size and max_size. The queue capacity is sendingQueueSizeMiB (Helm value
-// operator.collectors.sendingQueueSizeMiB) if set, otherwise exporterQueueSoftLimitPercent of the collector's
-// memory_limiter soft limit, or defaultExporterQueueSizeMiB if the collector has no memory limit (memorySoftLimitMiB
-// is zero).
+// newExporterBatching derives the sending_queue settings of all exporters of one collector. By default, batches are
+// sized in bytes, between defaultExporterBatchMinSizeBytes and defaultExporterBatchMaxSizeBytes. If one of the
+// optional settings sendBatchSize and sendBatchMaxSize (Helm values operator.collectors.sendBatchSize/sendBatchMaxSize)
+// is set, batches are sized in items instead, and these settings map to the batch's min_size and max_size. The queue
+// capacity is sendingQueueSizeMiB (Helm value operator.collectors.sendingQueueSizeMiB) if set, otherwise
+// exporterQueueSoftLimitPercent of the collector's memory_limiter soft limit, or defaultExporterQueueSizeMiB if the
+// collector has no memory limit (memorySoftLimitMiB is zero).
 func newExporterBatching(
 	sendBatchSize *uint32,
 	sendBatchMaxSize *uint32,
 	sendingQueueSizeMiB *uint32,
 	memorySoftLimitMiB int,
 ) exporterBatching {
-	minSize := uint32(defaultExporterBatchMinSize)
-	if sendBatchSize != nil && *sendBatchSize > 0 {
-		minSize = *sendBatchSize
-	}
-	var maxSize uint32
-	if sendBatchMaxSize != nil {
-		maxSize = *sendBatchMaxSize
+	batchSizer := batchSizerBytes
+	minSize := uint32(defaultExporterBatchMinSizeBytes)
+	maxSize := uint32(defaultExporterBatchMaxSizeBytes)
+	sendBatchSizeIsSet := sendBatchSize != nil && *sendBatchSize > 0
+	sendBatchMaxSizeIsSet := sendBatchMaxSize != nil && *sendBatchMaxSize > 0
+	if sendBatchSizeIsSet || sendBatchMaxSizeIsSet {
+		batchSizer = batchSizerItems
+		minSize = defaultExporterBatchMinSizeItems
+		if sendBatchSizeIsSet {
+			minSize = *sendBatchSize
+		}
+		maxSize = 0
+		if sendBatchMaxSizeIsSet {
+			maxSize = *sendBatchMaxSize
+		}
 	}
 	queueSizeMiB := uint64(defaultExporterQueueSizeMiB)
 	if sendingQueueSizeMiB != nil && *sendingQueueSizeMiB > 0 {
@@ -472,8 +505,13 @@ func newExporterBatching(
 	} else if memorySoftLimitMiB > 0 {
 		queueSizeMiB = uint64(max(1, memorySoftLimitMiB*exporterQueueSoftLimitPercent/100))
 	}
+	if batchSizer == batchSizerBytes {
+		// The collector rejects a configuration with min_size > queue_size if both use the same sizer.
+		minSize = uint32(min(uint64(minSize), queueSizeMiB*mebibyte))
+	}
 	return exporterBatching{
 		QueueSizeBytes: queueSizeMiB * mebibyte,
+		BatchSizer:     batchSizer,
 		MinSize:        minSize,
 		MaxSize:        maxSize,
 	}
@@ -604,6 +642,8 @@ func newCollectorConfigurationTemplateValues(
 		NamespacesWithEventCollection:                    namespacesWithEventCollection,
 		NamespacesWithKubernetesObjectCollection:         namespacesWithKubernetesObjectCollection,
 		CollectClusterScopedObjects:                      config.CollectClusterScopedObjects,
+		CollectConfigMapData:                             config.CollectConfigMapData,
+		KubernetesObjectCollectionCustomResources:        config.KubernetesObjectCollectionCustomResources,
 		NamespaceOttlFilter:                              namespaceOttlFilter,
 		NamespacesWithPrometheusScraping:                 namespacesWithPrometheusScraping,
 		CustomFilters:                                    customTelemetryFilters,

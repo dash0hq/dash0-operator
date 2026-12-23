@@ -32,7 +32,7 @@ This guide covers advanced configuration topics for the Dash0 operator, includin
 The operator's collector uses the filelog receiver to read pod log files for monitored workloads.
 When the collector is restarted (which can happen for various reasons, for example to apply configuration changes), it is important that the filelog receiver can continue reading the log files from where it left off.
 For that purpose, the filelog receiver stores the log file offsets in persistent storage.
-Without stored offsets, a restarted collector starts reading each log file at its end, so log records written while the collector was not running are lost; with outdated offsets, log records are sent twice.
+Without stored offsets, a restarted collector reads each log file from its beginning, and with outdated offsets from an earlier position, so log records that it has already sent are sent again.
 
 The Helm value `operator.collectors.filelogOffsetStorageMode` controls where the offsets are stored:
 
@@ -72,14 +72,15 @@ To clean up, delete the directory `<filelogOffsetHostPath>/<operator namespace>`
 
 When the collector DaemonSet switches from the config map to a volume (the `hostPath` volume or a [volume you provide](#providing-a-filelog-offset-volume)), for example when upgrading from an operator version that only had the config map based storage, an init container in each collector pod copies the offsets from the config map into the volume, unless the volume already holds offsets that are at least as recent as the ones in the config map.
 Outdated offsets in the volume, for example from a time before the collector DaemonSet was switched from the volume to the config map, are replaced.
-On GKE Autopilot, the offsets are not copied into a [volume you provide](#providing-a-filelog-offset-volume), since the GKE Autopilot workload allowlist does not permit the init container, so log records may be lost or sent twice while the collector pods are replaced.
+On GKE Autopilot, the offsets are not copied into a [volume you provide](#providing-a-filelog-offset-volume), since the GKE Autopilot workload allowlist does not permit the init container, so log records may be sent twice while the collector pods are replaced.
 The config map is kept until the DaemonSet has been rolled out completely with the volume, so that collector pods that still use the config map keep updating it until they are replaced.
 The operator deletes the config map on the next reconciliation of the collector resources after the rollout has finished.
 A rollout itself does not trigger that reconciliation; other changes do, for example to the operator configuration resource, to a monitoring resource, to the Helm values, or a restart of the operator.
 The init container remains in the DaemonSet and does nothing once the config map is gone.
 
 The offsets are not carried over in the other direction.
-When the collector DaemonSet switches from a volume back to the config map (via `operator.collectors.filelogOffsetStorageMode=configMap`, by removing a volume you provided, or in `auto` mode when an admission policy rejects the `hostPath` volume after the operator has been restarted), and when rolling back to an older operator version that only has the config map based storage, the collector pods start with an empty or outdated config map, so log records may be lost or sent twice while the collector pods are replaced.
+When the collector DaemonSet switches from a volume back to the config map (via `operator.collectors.filelogOffsetStorageMode=configMap`, by removing a volume you provided, or in `auto` mode when an admission policy rejects the `hostPath` volume after the operator has been restarted), and when rolling back to an older operator version that only has the config map based storage, the collector pods start with an empty or outdated config map, so log records may be sent twice while the collector pods are replaced.
+After a rollback to such a version, log records may also be lost, since these versions start reading each log file at its end when they have no stored offsets.
 
 ### Providing a Filelog Offset Volume
 
@@ -123,6 +124,7 @@ For production clusters, larger staging clusters, or clusters with many short-li
 
 All collector pods share one config map, with one entry per node.
 Config maps are limited to 1 MB in size, which clusters with around 100 pods or more can exceed.
+The config map is deleted together with the collectors, for example when the operator is uninstalled or when telemetry collection is disabled, so the collector pods that are deployed afterwards read all log files from their beginning, and log records that have already been sent are sent again.
 
 > **Warning:** The config map storage puts a significant write load on the Kubernetes API server and on etcd.
 > Each collector pod updates its entry every few seconds while log files are being written.
@@ -829,7 +831,7 @@ For that reason, exporters to backends other than Dash0 (`grpc` and `http` expor
 This also applies when no Dash0 export is configured.
 
 A backend that does not respond at all, instead of returning an error, still holds up each export until it times out.
-To keep their queues draining in that case as well, exporters to backends other than Dash0 send up to 20 batches concurrently, and drop a batch that the backend has not accepted within five seconds.
+To keep their queues draining in that case as well, exporters to backends other than Dash0 send 20 to 100 batches concurrently, depending on the queue capacity, and drop a batch that the backend has not accepted within five seconds.
 A backend that is slow but healthy also loses the batches it takes longer than five seconds to accept.
 
 While Dash0 is unavailable and the queues of the Dash0 exporters are full, the resent data can reach other backends more than once.

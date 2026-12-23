@@ -411,7 +411,7 @@ Set `spec.dash0Api` in that `Dash0Monitoring` resource as well, see [Namespace-s
 ### Sizing and load balancing
 
 The SignalControl collector receives the telemetry of every application process directly, instead of from a few collector pods that batch it.
-Its exporters batch the telemetry before sending it to Dash0, using `operator.collectors.sendBatchSize` and `operator.collectors.sendBatchMaxSize`.
+Its exporters batch the telemetry before sending it to Dash0, in batches of 2 MiB to 32 MiB, or by number of items if `operator.collectors.sendBatchSize` or `operator.collectors.sendBatchMaxSize` is set.
 Size `operator.collectors.signalControlCollectorReplicas` and `operator.collectors.signalControlCollectorContainerResources` for the cluster's full telemetry volume.
 
 The collector closes OTLP/gRPC connections after five minutes, so gRPC clients spread across new replicas after scaling up.

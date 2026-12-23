@@ -121,6 +121,9 @@ spec:
         - --operator-configuration-kubernetes-infrastructure-metrics-collection-enabled={{ .Values.operator.kubernetesInfrastructureMetricsCollectionEnabled }}
         - --operator-configuration-kubernetes-object-collection-enabled={{ .Values.operator.kubernetesObjectCollection.enabled }}
         - --operator-configuration-kubernetes-object-collection-collect-cluster-scoped-objects={{ .Values.operator.kubernetesObjectCollection.collectClusterScopedObjects }}
+{{- if .Values.operator.kubernetesObjectCollection.collectConfigMapData }}
+        - --operator-configuration-kubernetes-object-collection-collect-config-map-data=true
+{{- end }}
         - --operator-configuration-collect-pod-labels-and-annotations-enabled={{ .Values.operator.collectPodLabelsAndAnnotationsEnabled }}
         - --operator-configuration-collect-namespace-labels-and-annotations-enabled={{ .Values.operator.collectNamespaceLabelsAndAnnotationsEnabled }}
         - --operator-configuration-collect-node-labels-and-annotations-enabled={{ .Values.operator.collectNodeLabelsAndAnnotationsEnabled }}

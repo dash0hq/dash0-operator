@@ -2753,6 +2753,301 @@ tests:
           path: data['extra.yaml']
           pattern: "browserChecks:\\n\\s+enabled: true"
 
+  - it: should render the custom resources for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+    asserts:
+      - matchRegex:
+          path: data['extra.yaml']
+          pattern: |-
+            .*
+            kubernetesObjectCollectionCustomResources:
+              - group: cert-manager.io
+                includeUpdates: true
+                resource: certificates
+
+  - it: should reject a custom resource kind that is listed twice
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+            - group: argoproj.io
+              resource: applications
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.kubernetesObjectCollection.customResources lists the group cert-manager.io with the resource certificates more than once."
+
+  - it: should accept the same resource name in different groups
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: serving.knative.dev
+              resource: services
+            - group: example.com
+              resource: services
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: should reject more than 100 custom resource kinds
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: example.com
+              resource: kind0
+            - group: example.com
+              resource: kind1
+            - group: example.com
+              resource: kind2
+            - group: example.com
+              resource: kind3
+            - group: example.com
+              resource: kind4
+            - group: example.com
+              resource: kind5
+            - group: example.com
+              resource: kind6
+            - group: example.com
+              resource: kind7
+            - group: example.com
+              resource: kind8
+            - group: example.com
+              resource: kind9
+            - group: example.com
+              resource: kind10
+            - group: example.com
+              resource: kind11
+            - group: example.com
+              resource: kind12
+            - group: example.com
+              resource: kind13
+            - group: example.com
+              resource: kind14
+            - group: example.com
+              resource: kind15
+            - group: example.com
+              resource: kind16
+            - group: example.com
+              resource: kind17
+            - group: example.com
+              resource: kind18
+            - group: example.com
+              resource: kind19
+            - group: example.com
+              resource: kind20
+            - group: example.com
+              resource: kind21
+            - group: example.com
+              resource: kind22
+            - group: example.com
+              resource: kind23
+            - group: example.com
+              resource: kind24
+            - group: example.com
+              resource: kind25
+            - group: example.com
+              resource: kind26
+            - group: example.com
+              resource: kind27
+            - group: example.com
+              resource: kind28
+            - group: example.com
+              resource: kind29
+            - group: example.com
+              resource: kind30
+            - group: example.com
+              resource: kind31
+            - group: example.com
+              resource: kind32
+            - group: example.com
+              resource: kind33
+            - group: example.com
+              resource: kind34
+            - group: example.com
+              resource: kind35
+            - group: example.com
+              resource: kind36
+            - group: example.com
+              resource: kind37
+            - group: example.com
+              resource: kind38
+            - group: example.com
+              resource: kind39
+            - group: example.com
+              resource: kind40
+            - group: example.com
+              resource: kind41
+            - group: example.com
+              resource: kind42
+            - group: example.com
+              resource: kind43
+            - group: example.com
+              resource: kind44
+            - group: example.com
+              resource: kind45
+            - group: example.com
+              resource: kind46
+            - group: example.com
+              resource: kind47
+            - group: example.com
+              resource: kind48
+            - group: example.com
+              resource: kind49
+            - group: example.com
+              resource: kind50
+            - group: example.com
+              resource: kind51
+            - group: example.com
+              resource: kind52
+            - group: example.com
+              resource: kind53
+            - group: example.com
+              resource: kind54
+            - group: example.com
+              resource: kind55
+            - group: example.com
+              resource: kind56
+            - group: example.com
+              resource: kind57
+            - group: example.com
+              resource: kind58
+            - group: example.com
+              resource: kind59
+            - group: example.com
+              resource: kind60
+            - group: example.com
+              resource: kind61
+            - group: example.com
+              resource: kind62
+            - group: example.com
+              resource: kind63
+            - group: example.com
+              resource: kind64
+            - group: example.com
+              resource: kind65
+            - group: example.com
+              resource: kind66
+            - group: example.com
+              resource: kind67
+            - group: example.com
+              resource: kind68
+            - group: example.com
+              resource: kind69
+            - group: example.com
+              resource: kind70
+            - group: example.com
+              resource: kind71
+            - group: example.com
+              resource: kind72
+            - group: example.com
+              resource: kind73
+            - group: example.com
+              resource: kind74
+            - group: example.com
+              resource: kind75
+            - group: example.com
+              resource: kind76
+            - group: example.com
+              resource: kind77
+            - group: example.com
+              resource: kind78
+            - group: example.com
+              resource: kind79
+            - group: example.com
+              resource: kind80
+            - group: example.com
+              resource: kind81
+            - group: example.com
+              resource: kind82
+            - group: example.com
+              resource: kind83
+            - group: example.com
+              resource: kind84
+            - group: example.com
+              resource: kind85
+            - group: example.com
+              resource: kind86
+            - group: example.com
+              resource: kind87
+            - group: example.com
+              resource: kind88
+            - group: example.com
+              resource: kind89
+            - group: example.com
+              resource: kind90
+            - group: example.com
+              resource: kind91
+            - group: example.com
+              resource: kind92
+            - group: example.com
+              resource: kind93
+            - group: example.com
+              resource: kind94
+            - group: example.com
+              resource: kind95
+            - group: example.com
+              resource: kind96
+            - group: example.com
+              resource: kind97
+            - group: example.com
+              resource: kind98
+            - group: example.com
+              resource: kind99
+            - group: example.com
+              resource: kind100
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.kubernetesObjectCollection.customResources has 101 entries, but at most 100 are allowed."
+
+  - it: should reject a custom resource group that is longer than 253 characters
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io
+              resource: certificates
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: the group aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.io in operator.kubernetesObjectCollection.customResources is longer than 253 characters."
+
+  - it: should reject a custom resource name that is longer than 63 characters
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: the resource rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr in operator.kubernetesObjectCollection.customResources is longer than 63 characters."
+
+  - it: should reject a custom resource entry without a resource
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+    asserts:
+      - failedTemplate:
+          errorMessage: "Each entry in operator.kubernetesObjectCollection.customResources needs a resource."
+
+  - it: should not render custom resources for Kubernetes object collection by default
+    asserts:
+      - notMatchRegex:
+          path: data['extra.yaml']
+          pattern: kubernetesObjectCollectionCustomResources
+
   - it: should not render the synthetics-worker instances if the synthetics-worker is disabled
     set:
       operator:

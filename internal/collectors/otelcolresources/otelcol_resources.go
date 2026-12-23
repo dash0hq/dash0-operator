@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
@@ -41,6 +42,8 @@ import (
 
 type OTelColResourceManager struct {
 	client.Client
+	// discoveryClient reads the kinds the API server serves without a cache, see servesResource.
+	discoveryClient                  discovery.DiscoveryInterface
 	scheme                           *runtime.Scheme
 	operatorManagerDeployment        *appsv1.Deployment
 	collectorConfig                  util.CollectorConfig
@@ -83,6 +86,7 @@ var (
 
 func NewOTelColResourceManager(
 	k8sClient client.Client,
+	discoveryClient discovery.DiscoveryInterface,
 	scheme *runtime.Scheme,
 	operatorManagerDeployment *appsv1.Deployment,
 	collectorConfig util.CollectorConfig,
@@ -90,6 +94,7 @@ func NewOTelColResourceManager(
 ) *OTelColResourceManager {
 	return &OTelColResourceManager{
 		Client:                    k8sClient,
+		discoveryClient:           discoveryClient,
 		scheme:                    scheme,
 		operatorManagerDeployment: operatorManagerDeployment,
 		collectorConfig:           collectorConfig,
@@ -168,6 +173,11 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 			operatorConfigurationResource.Spec.KubernetesObjectCollection.CollectClusterScopedObjects,
 			true,
 		)
+	collectConfigMapData :=
+		pointers.ReadBoolPointerWithDefault(
+			operatorConfigurationResource.Spec.KubernetesObjectCollection.CollectConfigMapData,
+			false,
+		)
 	prometheusCrdSupportEnabled =
 		pointers.ReadBoolPointerWithDefault(
 			operatorConfigurationResource.Spec.PrometheusCrdSupport.Enabled,
@@ -196,6 +206,14 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		}
 	}
 	clusterName = operatorConfigurationResource.Spec.ClusterName
+	var collectedCustomResources []CollectedCustomResource
+	if kubernetesObjectCollectionEnabled {
+		collectedCustomResources = m.resolveCollectedCustomResources(
+			ctx,
+			operatorConfigurationResource.Spec.KubernetesObjectCollection.CustomResources,
+			logger,
+		)
+	}
 	kubeletStatsReceiverConfig := util.KubeletStatsReceiverConfig{Enabled: false}
 	// The kubeletstats receiver only runs in the collector daemonset, which SCE-only mode does not deploy.
 	if !m.collectorConfig.SignalControlSceOnlyMode {
@@ -237,6 +255,8 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		CollectNodeLabelsAndAnnotationsEnabled:           collectNodeLabelsAndAnnotationsEnabled,
 		KubernetesObjectCollectionEnabled:                kubernetesObjectCollectionEnabled,
 		CollectClusterScopedObjects:                      collectClusterScopedObjects,
+		CollectConfigMapData:                             collectConfigMapData,
+		KubernetesObjectCollectionCustomResources:        collectedCustomResources,
 		K8sAttributesDisableReplicasetInformer:           m.collectorConfig.K8sAttributesDisableReplicasetInformer,
 		K8sAttributesDisableJobInformer:                  m.collectorConfig.K8sAttributesDisableJobInformer,
 		K8sAttributesWaitForMetadata:                     m.collectorConfig.K8sAttributesWaitForMetadata,

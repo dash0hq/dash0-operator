@@ -383,10 +383,12 @@ Moving beyond the quickstart instructions, here are more details on the test scr
       See [Creating Heap Profiles](helm-chart/dash0-operator/docs/troubleshooting.md#create-heap-profiles) for instructions on creating heap profiles.
     * `OTEL_COLLECTOR_DEBUG_VERBOSITY_DETAILED`: Add a debug exporter to the OTel collectors with `verbosity: detailed`.
     * `OTEL_COLLECTOR_SEND_BATCH_SIZE`: Set the `sending_queue::batch::min_size` parameter of the exporters of the
-      collectors managed by the operator. There is usually no need to configure this. The default value is 8192.
+      collectors managed by the operator, in items. There is usually no need to configure this. By default, batches are
+      sized in bytes (2 MiB to 32 MiB); setting this or `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE` switches to batches sized in
+      items.
     * `OTEL_COLLECTOR_SEND_BATCH_MAX_SIZE`: Set the `sending_queue::batch::max_size` parameter of the exporters of the
-      collectors managed by the operator. There is usually no need to configure this. The value must be greater than or
-      equal to 8192, which is the default value for `min_size`.
+      collectors managed by the operator, in items. There is usually no need to configure this. The value must be greater
+      than or equal to `OTEL_COLLECTOR_SEND_BATCH_SIZE`, which defaults to 8192 if only the maximum is set.
     * `OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB`: Set the capacity (in MiB of protobuf-encoded telemetry) of the
       `sending_queue` of the exporters of the collectors managed by the operator. By default, the operator derives it
       from the memory limit of the respective collector container.

@@ -235,6 +235,90 @@ tests:
           name: dash0-operator-target-allocator-secrets
         not: true
 
+  - it: should not grant cluster-wide access to secrets for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          enabled: true
+        targetAllocator:
+          allowSecretAccessInNamespaces:
+            - namespace-a
+    asserts:
+      - notContains:
+          path: rules
+          content:
+            apiGroups:
+              - ""
+            resources:
+              - secrets
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+
+  - it: should grant read access to the custom resources listed for Kubernetes object collection
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+              resource: certificates
+              includeUpdates: true
+            - group: argoproj.io
+              resource: applications
+    asserts:
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - cert-manager.io
+            resources:
+              - certificates
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - argoproj.io
+            resources:
+              - applications
+            verbs:
+              - get
+              - list
+              - watch
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
+
+  - it: should fail if a custom resource for Kubernetes object collection has no group
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - resource: secrets
+    asserts:
+      - failedTemplate:
+          errorMessage: Each entry in operator.kubernetesObjectCollection.customResources needs a group.
+
+  - it: should fail if a custom resource for Kubernetes object collection has no resource
+    set:
+      operator:
+        kubernetesObjectCollection:
+          customResources:
+            - group: cert-manager.io
+    asserts:
+      - failedTemplate:
+          errorMessage: Each entry in operator.kubernetesObjectCollection.customResources needs a resource.
+
   - it: should only grant the permissions for managing collectors and listing pods in SCE-only mode
     set:
       operator:

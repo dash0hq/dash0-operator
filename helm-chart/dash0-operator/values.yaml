@@ -208,9 +208,10 @@ operator:
   # Settings for collecting the manifests of Kubernetes objects.
   kubernetesObjectCollection:
     # An opt-in for collecting the manifests of Kubernetes objects. If set to true, the operator will collect the
-    # manifests of pods and workloads in every namespace whose Dash0Monitoring resource has
-    # kubernetesObjectCollection.enabled=true, as well as the manifests of nodes and persistent volumes. This setting
-    # is optional, it defaults to false.
+    # manifests of pods, workloads, services, ingresses, network policies, persistent volume claims, service accounts
+    # and config maps in every namespace whose Dash0Monitoring resource has kubernetesObjectCollection.enabled=true,
+    # as well as the manifests of nodes and persistent volumes. Config maps are collected without their data, and only
+    # when they are created or deleted. Secrets are never collected. This setting is optional, it defaults to false.
     #
     # This setting has no effect if operator.dash0Export.enabled is false, as no Dash0OperatorConfiguration
     # resource will be created by the Helm chart then.
@@ -225,11 +226,39 @@ operator:
     # enabled only show up once they change.
     enabled: false
 
-    # An opt-out for collecting the manifests of cluster-scoped objects (nodes and persistent volumes). If set to
-    # false, the operator will not collect the manifests of nodes and persistent volumes. This setting is optional, it
+    # An opt-out for collecting the manifests of cluster-scoped objects (nodes, persistent volumes and cluster-scoped
+    # custom resources). If set to false, the operator will not collect them. This setting is optional, it
     # defaults to true. It does not enable Kubernetes object collection on its own, see
     # operator.kubernetesObjectCollection.enabled above.
     collectClusterScopedObjects: true
+
+    # An opt-in for collecting the data and binaryData of config maps. Config maps can contain credentials, which
+    # then leave the cluster unredacted; see "Kubernetes Object Collection" in the operator documentation before
+    # enabling it. Like operator.kubernetesObjectCollection.enabled, this value is only used when the Helm chart
+    # creates the Dash0OperatorConfiguration resource. This setting is optional, it defaults to false.
+    collectConfigMapData: false
+
+    # Custom resource kinds whose manifests are collected in addition to the built-in kinds: objects of namespaced
+    # kinds in every namespace whose Dash0Monitoring resource has kubernetesObjectCollection.enabled=true, objects of
+    # cluster-scoped kinds cluster-wide. None are collected by default. Each entry needs the API group and the plural
+    # resource name of the kind; objects are collected when they are created or deleted, and once on every collector
+    # start, unless includeUpdates is set to true. Many controllers update the status of their objects on a timer, which
+    # turns every update into a log record. Custom resources leave the cluster unredacted except for keys named value,
+    # and some kinds embed credentials, for example the Helm values in Argo CD applications or Flux Helm releases; see
+    # "Kubernetes Object Collection" in the operator documentation before listing a kind. Example:
+    #
+    # customResources:
+    #   - group: cert-manager.io
+    #     resource: certificates
+    #     includeUpdates: true
+    #   - group: argoproj.io
+    #     resource: applications
+    #
+    # This setting grants the operator read access to the listed kinds, which it needs to grant the same access to the
+    # collector. If the Dash0OperatorConfiguration resource is not managed by the Helm chart, list the kinds in its
+    # spec.kubernetesObjectCollection.customResources as well. Kinds that the operator cannot read, or whose custom
+    # resource definition is not installed, are skipped.
+    # customResources: []
 
   # An opt-out for collecting pod labels and annotations as resource attributes. If set to false, the operator will
   # not collect convert pod labels and annotations to resource attributes. This setting is optional, it defaults to
@@ -864,15 +893,22 @@ operator:
 
     # The collectors managed by the operator batch telemetry in their exporters (sending_queue::batch, see
     # https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md).
-    # If set to a value > 0, sendBatchSize sets the minimum number of items (spans, metric data points, log records,
-    # profile samples) per batch (min_size), otherwise the default of 8192 is used. There is usually no need to
-    # configure this.
+    # By default, batches are sized in bytes of protobuf-encoded telemetry, between 2 MiB and 32 MiB. The maximum keeps
+    # every export request well below the maximum message size the Dash0 ingress accepts (64 MiB); larger requests are
+    # split, and a single item that is larger than the maximum is dropped. If sendBatchSize or sendBatchMaxSize is set
+    # to a value > 0, batches are sized in items (spans, metric data points, log records, profile samples) instead.
+    # Item-sized batches have no limit in bytes other than the capacity of the sending queue (see sendingQueueSizeMiB),
+    # so a batch of large items can exceed the maximum message size of the export destination, which then rejects the
+    # whole batch. There is usually no need to configure these settings.
+    # If set to a value > 0, sendBatchSize sets the minimum number of items per batch (min_size); if only
+    # sendBatchMaxSize is set, the minimum is 8192 items.
     sendBatchSize: 0
 
     # If set to a value > 0, sendBatchMaxSize sets the maximum number of items per batch (max_size) for the exporters
-    # of the collectors managed by the operator, otherwise batches have no upper size limit. There is usually no need
-    # to configure this. The value must be greater than or equal to sendBatchSize, which defaults to 8192. If you need
-    # to use a smaller number, make sure to set both sendBatchSize and sendBatchMaxSize.
+    # of the collectors managed by the operator, otherwise item-sized batches have no upper limit for the number of
+    # items. See sendBatchSize for how setting this value switches batches from bytes to items. The value must be
+    # greater than or equal to sendBatchSize, which defaults to 8192. If you need to use a smaller number, make sure to
+    # set both sendBatchSize and sendBatchMaxSize.
     sendBatchMaxSize: 0
 
     # Each exporter of the collectors managed by the operator buffers telemetry in a sending queue while its export
@@ -924,7 +960,7 @@ operator:
     compressConfigMaps: false
 
     # Where the filelog receiver of the collector DaemonSet persists the offsets of the pod log files it reads, so that
-    # log records are neither lost nor sent twice when a collector pod restarts. One of:
+    # log records are not sent twice when a collector pod restarts. One of:
     # - auto (the default): store the offsets in a hostPath volume on each node (see filelogOffsetHostPath), if the
     #   cluster admits a collector pod with a writable hostPath volume; otherwise in a config map. On GKE Autopilot,
     #   the config map is always used, since GKE Autopilot does not admit writable hostPath volumes. Unless the
@@ -947,7 +983,7 @@ operator:
     #   on-premises clusters).
     # When switching from the config map to a volume, the offsets are migrated from the config map (except into a
     # user-provided volume on GKE Autopilot), which is deleted afterwards. Switching from a volume back to the config
-    # map does not carry the offsets over, so log records may be lost or sent twice during that switch.
+    # map does not carry the offsets over, so log records may be sent twice during that switch.
     # Must be left at auto when filelogOffsetSyncStorageVolume is set, which always takes precedence.
     # See https://github.com/dash0hq/dash0-operator/blob/main/helm-chart/dash0-operator/docs/advanced-configuration.md#filelog-offset-storage.
     filelogOffsetStorageMode: auto
