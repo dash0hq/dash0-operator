@@ -264,6 +264,23 @@ func matrixTransforms() []NamespacedTransform {
 	}
 }
 
+// toggleBatchMinSizeOnly switches to item-sized batches without max_size, by setting only sendBatchSize.
+func toggleBatchMinSizeOnly(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendBatchSize = nil
+	e.config.SendBatchMaxSize = nil
+	if enabled {
+		e.config.SendBatchSize = ptr.To(uint32(512))
+	}
+}
+
+// toggleSmallSendingQueue sets a sending queue capacity below the default min_size of byte-sized batches.
+func toggleSmallSendingQueue(e *collectorConfigMatrixEntry, enabled bool) {
+	e.config.SendingQueueSizeMiB = nil
+	if enabled {
+		e.config.SendingQueueSizeMiB = ptr.To(uint32(1))
+	}
+}
+
 // matrixSettings lists the configuration options that the collector configuration templates branch on. Every setting is
 // flipped in isolation against both baselines.
 func matrixSettings() []matrixSetting {
@@ -415,6 +432,14 @@ func matrixSettings() []matrixSetting {
 					e.config.SendBatchMaxSize = nil
 				}
 			},
+		},
+		{
+			name:   "batch-min-size-only",
+			toggle: toggleBatchMinSizeOnly,
+		},
+		{
+			name:   "small-sending-queue",
+			toggle: toggleSmallSendingQueue,
 		},
 		{
 			name: "self-monitoring",
