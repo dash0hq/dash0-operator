@@ -341,6 +341,89 @@ tests:
             name: OTEL_COLLECTOR_SENDING_QUEUE_SIZE_MIB
             value: "128"
 
+  - it: should reject file_log.max_log_size -1
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: -1
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.collectors.file_log.max_log_size must be a number of bytes, optionally with a unit (for example 512KiB or 1MiB), but was \"-1\"."
+
+  - it: should reject file_log.max_log_size 1Mi
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: 1Mi
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.collectors.file_log.max_log_size must be a number of bytes, optionally with a unit (for example 512KiB or 1MiB), but was \"1Mi\"."
+
+  - it: should reject file_log.max_log_size 1M
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: 1M
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.collectors.file_log.max_log_size must be a number of bytes, optionally with a unit (for example 512KiB or 1MiB), but was \"1M\"."
+
+  - it: should reject file_log.max_log_size 100B
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: 100B
+    asserts:
+      - failedTemplate:
+          errorMessage: "Error: operator.collectors.file_log.max_log_size must be a number of bytes, optionally with a unit (for example 512KiB or 1MiB), but was \"100B\"."
+
+  - it: should not set the file_log max_log_size env var by default
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE
+
+  - it: should set the file_log max_log_size env var without scientific notation
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: 1048576
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE
+            value: "1048576"
+
+  - it: should set the file_log max_log_size env var with a unit
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    set:
+      operator:
+        collectors:
+          file_log:
+            max_log_size: 1MiB
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OTEL_COLLECTOR_FILE_LOG_MAX_LOG_SIZE
+            value: "1MiB"
+
   - it: should reject operator.replicaCount 0
     set:
       operator:
