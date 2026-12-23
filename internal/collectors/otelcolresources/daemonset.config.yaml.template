@@ -562,6 +562,10 @@ receivers:
     {{- range $i, $namespace := .NamespacesWithLogCollection }}
       - /var/log/pods/{{ $namespace }}_*/*/*.log
     {{- end}}
+    # without stored offsets (new node, first namespace with log collection), start at the beginning, to not miss the
+    # logs that pods wrote before the collector watched their files; with stored offsets, files that are not tracked yet
+    # are read from the beginning anyway
+    start_at: beginning
     storage: file_storage/filelogreceiver_offsets
     retry_on_failure:
       enabled: true

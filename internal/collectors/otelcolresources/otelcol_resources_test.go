@@ -18,6 +18,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -72,6 +74,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		leaderElectionAware = NewLeaderElectionAwareMock(true)
 		oTelColResourceManager = NewOTelColResourceManager(
 			k8sClient,
+			discovery.NewDiscoveryClientForConfigOrDie(cfg),
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			util.CollectorConfig{
@@ -132,6 +135,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			conflictingClient := &ConflictOnFirstUpdateClient{Client: k8sClient}
 			managerWithConflicts := NewOTelColResourceManager(
 				conflictingClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -181,6 +185,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			}
 			managerWithConflicts := NewOTelColResourceManager(
 				conflictingClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -276,6 +281,58 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			VerifyCollectorResources(ctx, k8sClient, OperatorNamespace, EndpointDash0Test, AuthorizationDefaultEnvVar, AuthorizationTokenTest)
 		})
 
+		It("should pass the custom resources and the config map data opt-in of the operator configuration resource on "+
+			"to the deployment collector", func() {
+			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
+			operatorConfiguration.Spec.KubernetesObjectCollection = dash0v1alpha1.KubernetesObjectCollection{
+				Enabled:              new(true),
+				CollectConfigMapData: new(true),
+				CustomResources: []dash0v1alpha1.KubernetesObjectCollectionCustomResource{
+					{Group: "batch", Resource: "cronjobs", IncludeUpdates: new(true)},
+				},
+			}
+			monitoringResource := DefaultMonitoringResource()
+			monitoringResource.Spec.KubernetesObjectCollection = dash0common.KubernetesObjectCollection{Enabled: new(true)}
+
+			_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
+				ctx,
+				util.ExtraConfigDefaults,
+				operatorConfiguration,
+				[]dash0v1beta1.Dash0Monitoring{*monitoringResource},
+				nil,
+				logger,
+			)
+			Expect(err).ToNot(HaveOccurred())
+
+			configMap := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Namespace: OperatorNamespace,
+				Name:      ExpectedDeploymentCollectorConfigMapName,
+			}, configMap)).To(Succeed())
+			collectorConfig := parseConfigMapContent(configMap)
+			Expect(ReadFromMap(collectorConfig, []string{"receivers", "k8s_objects/default", "objects"})).To(
+				ContainElement(Equal(map[string]any{
+					"name":       "cronjobs",
+					"group":      "batch",
+					"mode":       "watch",
+					"namespaces": []any{monitoringResource.Namespace},
+				})))
+			k8sObjectsStatements := ReadFromMap(collectorConfig, []string{
+				"processors", "transform/k8s_objects", "log_statements",
+			}).([]any)[0].(map[string]any)["statements"].([]any)
+			Expect(k8sObjectsStatements).ToNot(ContainElement(ContainSubstring(`delete_key(log.body["object"], "data")`)))
+
+			clusterRole := &rbacv1.ClusterRole{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Name: DeploymentClusterRoleName(ManagedResourceNamePrefixTest),
+			}, clusterRole)).To(Succeed())
+			Expect(clusterRole.Rules).To(ContainElement(rbacv1.PolicyRule{
+				APIGroups: []string{"batch"},
+				Resources: []string{"cronjobs"},
+				Verbs:     []string{"get", "list", "watch"},
+			}))
+		})
+
 		It("should store the filelog offsets in a hostPath volume on a fresh installation, without a config map", func() {
 			_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
 				ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), nil, nil, logger)
@@ -348,6 +405,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			probeClient := &dryRunPodClient{Client: k8sClient}
 			sceOnlyManager := NewOTelColResourceManager(
 				probeClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -758,6 +816,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		BeforeEach(func() {
 			managerWithAgent0Connector = NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -823,6 +882,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		BeforeEach(func() {
 			managerWithExternalServiceAccount = NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -881,6 +941,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		func(enabledViaHelm bool, enabledInResource *bool, expectExclusion bool) {
 			manager := NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -1725,6 +1786,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		It("should use the configuration provided via the Helm chart instead of probing", func() {
 			manager := NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -1751,6 +1813,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		It("should disable the receiver when infrastructure metrics collection is disabled", func() {
 			manager := NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -1773,6 +1836,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		It("should disable the receiver when no explicit configuration is provided", func() {
 			manager := NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{
@@ -1795,6 +1859,7 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 		It("should disable the receiver when the provided configuration has an empty endpoint", func() {
 			manager := NewOTelColResourceManager(
 				k8sClient,
+				nil,
 				k8sClient.Scheme(),
 				OperatorManagerDeployment,
 				util.CollectorConfig{

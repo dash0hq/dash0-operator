@@ -166,6 +166,7 @@ type commandLineArguments struct {
 	operatorConfigurationKubernetesInfrastructureMetricsCollectionEnabled bool
 	operatorConfigurationKubernetesObjectCollectionEnabled                bool
 	operatorConfigurationCollectClusterScopedObjects                      bool
+	operatorConfigurationCollectConfigMapData                             bool
 	operatorConfigurationCollectPodLabelsAndAnnotationsEnabled            bool
 	operatorConfigurationCollectNamespaceLabelsAndAnnotationsEnabled      bool
 	operatorConfigurationCollectNodeLabelsAndAnnotationsEnabled           bool
@@ -514,6 +515,7 @@ func Start() {
 			KubernetesInfrastructureMetricsCollectionEnabled: cliArgs.operatorConfigurationKubernetesInfrastructureMetricsCollectionEnabled,
 			KubernetesObjectCollectionEnabled:                cliArgs.operatorConfigurationKubernetesObjectCollectionEnabled,
 			CollectClusterScopedObjects:                      cliArgs.operatorConfigurationCollectClusterScopedObjects,
+			CollectConfigMapData:                             cliArgs.operatorConfigurationCollectConfigMapData,
 			InstrumentationDelivery:                          cliArgs.operatorConfigurationInstrumentationDelivery,
 			CollectPodLabelsAndAnnotationsEnabled:            cliArgs.operatorConfigurationCollectPodLabelsAndAnnotationsEnabled,
 			CollectNamespaceLabelsAndAnnotationsEnabled:      cliArgs.operatorConfigurationCollectNamespaceLabelsAndAnnotationsEnabled,
@@ -695,6 +697,13 @@ func defineCommandLineArguments(fs *flag.FlagSet) *commandLineArguments {
 		"operator-configuration-kubernetes-object-collection-collect-cluster-scoped-objects",
 		true,
 		"The value for kubernetesObjectCollection.collectClusterScopedObjects on the operator configuration "+
+			"resource; will be ignored if operator-configuration-endpoint is not set.",
+	)
+	fs.BoolVar(
+		&cliArgs.operatorConfigurationCollectConfigMapData,
+		"operator-configuration-kubernetes-object-collection-collect-config-map-data",
+		false,
+		"The value for kubernetesObjectCollection.collectConfigMapData on the operator configuration "+
 			"resource; will be ignored if operator-configuration-endpoint is not set.",
 	)
 	fs.BoolVar(
@@ -1913,6 +1922,8 @@ func startOperatorManager(
 		cliArgs.operatorConfigurationKubernetesObjectCollectionEnabled,
 		"operator configuration kubernetes object collection collect cluster-scoped objects",
 		cliArgs.operatorConfigurationCollectClusterScopedObjects,
+		"operator configuration kubernetes object collection collect config map data",
+		cliArgs.operatorConfigurationCollectConfigMapData,
 		"operator configuration collect pod labels and annotations enabled",
 		cliArgs.operatorConfigurationCollectPodLabelsAndAnnotationsEnabled,
 		"operator configuration collect namespace labels and annotations enabled",
@@ -2236,6 +2247,7 @@ func startDash0Controllers(
 		}
 		oTelColResourceManager := otelcolresources.NewOTelColResourceManager(
 			k8sClient,
+			clientset.Discovery(),
 			mgr.GetScheme(),
 			operatorDeploymentSelfReference,
 			collectorConfig,

@@ -448,6 +448,31 @@ data:
       {{- toYaml .Values.operator.transform | nindent 6 }}
     {{- end }}
 
+    {{- if .Values.operator.kubernetesObjectCollection.customResources }}
+    {{- $customResources := .Values.operator.kubernetesObjectCollection.customResources }}
+    {{- if gt (len $customResources) 100 }}
+    {{- fail (printf "Error: operator.kubernetesObjectCollection.customResources has %d entries, but at most 100 are allowed." (len $customResources)) -}}
+    {{- end }}
+    {{- $listedKinds := dict }}
+    {{- range $customResources }}
+    {{- $group := required "Each entry in operator.kubernetesObjectCollection.customResources needs a group." .group | toString }}
+    {{- $resource := required "Each entry in operator.kubernetesObjectCollection.customResources needs a resource." .resource | toString }}
+    {{- if gt (len $group) 253 }}
+    {{- fail (printf "Error: the group %s in operator.kubernetesObjectCollection.customResources is longer than 253 characters." $group) -}}
+    {{- end }}
+    {{- if gt (len $resource) 63 }}
+    {{- fail (printf "Error: the resource %s in operator.kubernetesObjectCollection.customResources is longer than 63 characters." $resource) -}}
+    {{- end }}
+    {{- $kind := printf "%s/%s" $group $resource }}
+    {{- if hasKey $listedKinds $kind }}
+    {{- fail (printf "Error: operator.kubernetesObjectCollection.customResources lists the group %s with the resource %s more than once." $group $resource) -}}
+    {{- end }}
+    {{- $_ := set $listedKinds $kind true }}
+    {{- end }}
+    kubernetesObjectCollectionCustomResources:
+      {{- toYaml .Values.operator.kubernetesObjectCollection.customResources | nindent 6 }}
+    {{- end }}
+
     {{- if .Values.operator.syntheticsWorker.enabled }}
     {{- if include "dash0-operator.createOperatorConfigurationResource" . }}
     {{- if not .Values.operator.syntheticsWorker.instances }}

@@ -88,6 +88,7 @@ var _ = Describe("The filelog offset storage resolution", Ordered, func() {
 		}
 		return NewOTelColResourceManager(
 			k8sClient,
+			nil,
 			k8sClient.Scheme(),
 			OperatorManagerDeployment,
 			collectorConfig,
@@ -553,7 +554,7 @@ var _ = Describe("The filelog offset storage resolution", Ordered, func() {
 
 			expectConfigMap(config)
 			Expect(countLogged("switched from a volume to the config map")).To(Equal(1))
-			Expect(countLogged("log records may be lost or sent twice")).To(Equal(1))
+			Expect(countLogged("log records may be sent twice")).To(Equal(1))
 		})
 	})
 

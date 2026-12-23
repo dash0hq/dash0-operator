@@ -130,7 +130,7 @@ func skipUnusableConfigMapContent(settings *Settings, err error) error {
 	case errors.As(err, &corruptErr):
 		logger.Error(
 			"the offset files of this node in the config map cannot be restored; the collector will start without "+
-				"them, so log records written while switching to the volume may be missed or emitted again",
+				"them, so log records may be emitted again",
 			"configmap", configMap,
 			"node", settings.NodeName,
 			errorLabel, err,

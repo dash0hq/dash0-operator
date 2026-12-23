@@ -20,6 +20,8 @@ const (
 	onlyHttpSyntheticChecksReason        = "the custom resource only supports http checks"
 	errorAssertionValueReason            = "the custom resource has one value field for all assertion kinds, the " +
 		"values of error assertions are restricted by a CEL validation rule"
+	valuelessAssertionsReason = "only the tls_certificate_key, tls_key_exchange_group_support and " +
+		"tls_version_support assertions have no value, the custom resource does not support them yet"
 	movedToConfigReason        = "assembled into spec.config by prepareNotificationChannelApiPayload"
 	sloMetricSourceSpecReason  = "an untyped map in the API client, see slo_definition_roundtrip_test.go"
 	sloNotSupportedByApiReason = "accepted for OpenSLO compatibility, but ignored or rejected by the Dash0 API"
@@ -64,6 +66,33 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 			"only in client: plugin.spec.script":                                                     onlyHttpSyntheticChecksReason,
 			"required only in CRD: plugin.spec.assertions":                                           onlyHttpSyntheticChecksReason,
 			"required only in CRD: plugin.spec.request":                                              onlyHttpSyntheticChecksReason,
+
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_certificate_issuer":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_certificate_key":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_cipher_suite":               notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_key_exchange_group":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_key_exchange_group_support": notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_version":                    notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.criticalAssertions.kind = tls_version_support":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_certificate_issuer":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_certificate_key":            notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_cipher_suite":               notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_key_exchange_group":         notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_key_exchange_group_support": notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_version":                    notSupportedByDash0SyntheticCheckYet,
+			"enum value only in client: plugin.spec.assertions.degradedAssertions.kind = tls_version_support":            notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.algorithm":                                   notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.bits":                                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.expect":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.groups":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.criticalAssertions.spec.versions":                                    notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.algorithm":                                   notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.bits":                                        notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.expect":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.groups":                                      notSupportedByDash0SyntheticCheckYet,
+			"only in client: plugin.spec.assertions.degradedAssertions.spec.versions":                                    notSupportedByDash0SyntheticCheckYet,
+			"required only in CRD: plugin.spec.assertions.criticalAssertions.spec.value":                                 valuelessAssertionsReason,
+			"required only in CRD: plugin.spec.assertions.degradedAssertions.spec.value":                                 valuelessAssertionsReason,
 		},
 	}},
 	{"Dash0NotificationChannel", crdSchemaDriftCheck{
@@ -117,6 +146,7 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SamplingSpec](),
 		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0SamplingRule yet",
 			"required only in client: conditions.spec": "the custom resource does not require a spec for error " +
 				"conditions, which have no settings; transformToSamplingApiPayload adds an empty spec",
 			"type: conditions.spec.rate: string in CRD, number in client": "custom resources avoid floating point " +
@@ -128,6 +158,9 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SpamFilterSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0SpamFilter yet",
+		},
 	}},
 	{"Dash0SignalToMetrics", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0signaltometrics.yaml",
@@ -136,6 +169,7 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		clientType: reflect.TypeFor[dash0apiclient.SignalToMetricsSpec](),
 		allowedDifferences: map[string]string{
 			"only in client: alternativeDatasetId": "not supported by Dash0SignalToMetrics yet",
+			"only in client: labels":               "not supported by Dash0SignalToMetrics yet",
 			"only in client: targetDatasetMode":    "not supported by Dash0SignalToMetrics yet",
 		},
 	}},
@@ -144,12 +178,18 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TimeSeriesAggregationSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0TimeSeriesAggregation yet",
+		},
 	}},
 	{"Dash0TelemetryTransformationRule", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0telemetrytransformationrules.yaml",
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
+		allowedDifferences: map[string]string{
+			"only in client: labels": "not supported by Dash0TelemetryTransformationRule yet",
+		},
 	}},
 	{"Dash0Dataset", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0datasets.yaml",
