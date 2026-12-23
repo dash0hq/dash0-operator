@@ -386,8 +386,8 @@ func assembleDeploymentCollectorConfigMap(
 	)
 }
 
-// assembleSignalControlCollectorConfigMap renders the configuration of the Signal Control collector deployment. That
-// collector receives the Dash0-bound telemetry of the other two collector workloads via OTLP, applies Signal Control
+// assembleSignalControlCollectorConfigMap renders the configuration of the SignalControl collector deployment. That
+// collector receives the Dash0-bound telemetry of the other two collector workloads via OTLP, applies SignalControl
 // and exports to Dash0, so it needs neither the namespace lists (all enrichment and filtering has already happened
 // upstream) nor the target-allocator mTLS config.
 func assembleSignalControlCollectorConfigMap(
@@ -405,17 +405,17 @@ func assembleSignalControlCollectorConfigMap(
 	return assembleCollectorConfigMap(
 		config,
 		monitoredNamespaces,
-		nil, // namespacesWithLogCollection is not used when rendering the Signal Control collector config map
-		nil, // namespacesWithEventCollection is not used when rendering the Signal Control collector config map
-		nil, // namespacesWithKubernetesObjectCollection is not used when rendering the Signal Control collector config map
-		nil, // namespacesWithPrometheusScraping is not used when rendering the Signal Control collector config map
+		nil, // namespacesWithLogCollection is not used when rendering the SignalControl collector config map
+		nil, // namespacesWithEventCollection is not used when rendering the SignalControl collector config map
+		nil, // namespacesWithKubernetesObjectCollection is not used when rendering the SignalControl collector config map
+		nil, // namespacesWithPrometheusScraping is not used when rendering the SignalControl collector config map
 		nil, // custom filters are applied upstream, in the daemonset and deployment collectors
 		nil, // custom transforms are applied upstream, in the daemonset and deployment collectors
 		config.SignalControlCollectorMemoryLimit,
 		producerCollectorMemoryLimits,
 		signalControlCollectorConfigurationTemplate,
 		SignalControlCollectorConfigConfigMapName(config.NamePrefix),
-		TargetAllocatorMtlsConfig{}, // target-allocator mTLS config is not used for the Signal Control collector
+		TargetAllocatorMtlsConfig{}, // target-allocator mTLS config is not used for the SignalControl collector
 		forDeletion,
 	)
 }
@@ -764,7 +764,7 @@ func renderOttlNamespaceFilter(
 			config.OperatorNamespace,
 		)
 	}
-	// Do not drop metrics from the Signal Control collector deployment even if there isn't a Dash0Monitoring resource
+	// Do not drop metrics from the SignalControl collector deployment even if there isn't a Dash0Monitoring resource
 	// in the operator namespace; like the other collectors, its metrics are considered self-monitoring.
 	signalControlCollectorExclusion := ""
 	if selfMonitoringEnabled && config.signalControlGatewayActive() {

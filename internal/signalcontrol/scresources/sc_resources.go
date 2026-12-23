@@ -261,7 +261,7 @@ func (m *SignalControlResourceManager) DeleteResources(
 	ctx context.Context,
 	logger logd.Logger,
 ) (bool, error) {
-	logger.Info("Deleting Signal Control resources (if existing).", "namespace", m.operatorNamespace)
+	logger.Info("Deleting SignalControl resources (if existing).", "namespace", m.operatorNamespace)
 	desiredResources := assembleDesiredStateForDelete(m.operatorNamespace, m.namePrefix, logger)
 	var allErrors []error
 	resourcesHaveBeenDeleted := false

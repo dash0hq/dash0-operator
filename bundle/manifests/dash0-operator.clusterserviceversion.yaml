@@ -598,7 +598,7 @@ spec:
         x-descriptors:
         - urn:alm:descriptor:com.tectonic.ui:hidden
       version: v1alpha1
-    - description: A tail sampling rule that decides which traces Signal Control keeps,
+    - description: A tail sampling rule that decides which traces SignalControl keeps,
         for example all traces with errors.
       displayName: Dash0 Sampling Rule
       kind: Dash0SamplingRule
@@ -614,16 +614,16 @@ spec:
         displayName: Conditions
         path: conditions
       version: v1alpha1
-    - description: Turns on Signal Control, which samples and filters telemetry inside
+    - description: Turns on SignalControl, which samples and filters telemetry inside
         the cluster before it is sent to Dash0. Only one instance per cluster.
-      displayName: Dash0 Signal Control
+      displayName: Dash0 SignalControl
       kind: Dash0SignalControl
       name: dash0signalcontrols.operator.dash0.com
       specDescriptors:
-      - description: Whether Signal Control is enabled.
+      - description: Whether SignalControl is enabled.
         displayName: Enabled
         path: enabled
-      - description: Resources, scheduling and other settings of the Signal Control
+      - description: Resources, scheduling and other settings of the SignalControl
           workloads.
         displayName: Components
         path: components
@@ -810,7 +810,7 @@ spec:
     * **Log collection** from the pods in monitored namespaces.
     * **Kubernetes infrastructure metrics** for the cluster, its nodes, pods and containers.
     * **Prometheus scraping** of pods annotated with `prometheus.io/scrape`.
-    * **Signal Control**: tail sampling, spam filters and signal-to-metrics rules, applied inside the cluster to keep
+    * **SignalControl**: tail sampling, spam filters and signal-to-metrics rules, applied inside the cluster to keep
       the telemetry that matters and reduce egress costs.
     * **Dash0 configuration as code**: views, synthetic checks, notification channels, teams, SLOs and more are managed
       as Kubernetes resources and kept in sync with Dash0.

@@ -541,11 +541,11 @@ dash0-api-mock-image: ## Build the Dash0 API mock container image, which is used
 	@$(call build_container_image,$(DASH0_API_MOCK_IMAGE_REPOSITORY),$(DASH0_API_MOCK_IMAGE_TAG),test/e2e/dash0-api-mock)
 
 .PHONY: decision-maker-mock-image
-decision-maker-mock-image: ## Build the Decision Maker mock container image, which is used in end-to-end tests for Signal Control.
+decision-maker-mock-image: ## Build the Decision Maker mock container image, which is used in end-to-end tests for SignalControl.
 	@$(call build_container_image,$(DECISION_MAKER_MOCK_IMAGE_REPOSITORY),$(DECISION_MAKER_MOCK_IMAGE_TAG),test/e2e/decision-maker-mock)
 
 .PHONY: control-plane-mock-image
-control-plane-mock-image: ## Build the Control Plane mock container image, which is used in end-to-end tests for Signal Control.
+control-plane-mock-image: ## Build the Control Plane mock container image, which is used in end-to-end tests for SignalControl.
 	@$(call build_container_image,$(CONTROL_PLANE_MOCK_IMAGE_REPOSITORY),$(CONTROL_PLANE_MOCK_IMAGE_TAG),test/e2e/control-plane-mock)
 
 .PHONY: outbound-connector-mock-image
@@ -893,7 +893,7 @@ OLM_COMMITTED_BUNDLE_HELM_SETTINGS = \
 	--set operator.syntheticsWorkerImage.tag=0.0.0 \
 	--set operator.ebpfProfilerImage.tag=0.0.0
 
-# The Signal Control collector and Edge Proxy images are not built in this repository. A test bundle keeps the images of
+# The SignalControl collector and Edge Proxy images are not built in this repository. A test bundle keeps the images of
 # the chart unless SIGNAL_CONTROL_COLLECTOR_IMAGE_* or EDGE_PROXY_IMAGE_* are set via the environment or command line.
 helm_set_if_overridden = $(if $(filter environment command,$(origin $(2))),--set $(1)=$($(2)))
 OLM_HELM_IMAGE_SETTINGS = \

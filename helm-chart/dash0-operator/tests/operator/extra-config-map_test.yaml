@@ -1014,7 +1014,7 @@ tests:
       - failedTemplate:
           errorMessage: "Error: operator.collectors.deploymentReplicas must be an integer of at least 1, but was 1.5."
 
-  - it: should reject signalControlCollectorReplicas 0 when Signal Control is enabled
+  - it: should reject signalControlCollectorReplicas 0 when SignalControl is enabled
     set:
       operator:
         signalControl:
@@ -1025,7 +1025,7 @@ tests:
       - failedTemplate:
           errorMessage: "Error: operator.collectors.signalControlCollectorReplicas must be an integer of at least 1, but was 0."
 
-  - it: should reject a negative signalControlCollectorReplicas when Signal Control is enabled
+  - it: should reject a negative signalControlCollectorReplicas when SignalControl is enabled
     set:
       operator:
         signalControl:
@@ -1036,7 +1036,7 @@ tests:
       - failedTemplate:
           errorMessage: "Error: operator.collectors.signalControlCollectorReplicas must be an integer of at least 1, but was -1."
 
-  - it: should reject a non-integer signalControlCollectorReplicas when Signal Control is enabled
+  - it: should reject a non-integer signalControlCollectorReplicas when SignalControl is enabled
     set:
       operator:
         signalControl:
@@ -1114,7 +1114,7 @@ tests:
           path: data['extra.yaml']
           pattern: edgeProxyReplicas
 
-  - it: should neither render nor validate the Signal Control replica counts when Signal Control is disabled
+  - it: should neither render nor validate the SignalControl replica counts when SignalControl is disabled
     set:
       operator:
         signalControl:

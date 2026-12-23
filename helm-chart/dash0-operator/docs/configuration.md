@@ -69,7 +69,7 @@ Here is a list of configuration options for this resource:
 
 * <a href="#operatorconfigurationresource.spec.dash0Api[]"><span id="operatorconfigurationresource.spec.dash0Api[]">**`spec.dash0Api[]`**</span></a>: One or more connections to the Dash0 API.
   The Dash0 API is not where telemetry will be sent, but it is used for managing dashboards, check rules, synthetic checks, views, notification channels, spam filters and signal-to-metrics rules via the operator (see [Managing Dash0 Resources](managing-dash0-resources.md)).
-  The collector edge settings and Signal Control use the endpoint of the first entry as well.
+  The collector edge settings and SignalControl use the endpoint of the first entry as well.
   If multiple entries are defined, the resources are synchronized to all of them.
   This property is optional and independent of `spec.exports`: it can be used without any export, see [Managing Dash0 Resources Without Collecting Telemetry](#managing-dash0-resources-without-collecting-telemetry).
   If it is omitted, managing these resources via the operator will not work.

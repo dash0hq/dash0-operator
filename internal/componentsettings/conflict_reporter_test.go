@@ -203,7 +203,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 			`"deprecatedHelmValue"="operator.collectorDeploymentCollectorContainerResources"`))
 	})
 
-	It("should log the conflicts of the Signal Control resource", func() {
+	It("should log the conflicts of the SignalControl resource", func() {
 		reporter := newReporter(
 			newClient(operatorConfigurationResource(), signalControlResource()), conflictingExtraConfig(), true)
 		reporter.Report(ctx, logger)
@@ -212,7 +212,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 		Expect(logged[1]).To(ContainSubstring("Dash0SignalControl"))
 	})
 
-	It("should log the conflicts of the operator configuration resource if the Signal Control CRD is missing", func() {
+	It("should log the conflicts of the operator configuration resource if the SignalControl CRD is missing", func() {
 		reporter := newReporter(
 			&signalControlListErrorClient{
 				Client: newClient(operatorConfigurationResource()),
@@ -225,7 +225,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 		Expect(countMessages(conflictMessage)).To(Equal(1))
 	})
 
-	It("should not report anything if the Signal Control resource cannot be looked up", func() {
+	It("should not report anything if the SignalControl resource cannot be looked up", func() {
 		reporter := newReporter(newClient(operatorConfigurationResource()), conflictingExtraConfig(), true)
 		reporter.Report(ctx, logger)
 		Expect(countMessages(conflictMessage)).To(Equal(1))
@@ -239,7 +239,7 @@ var _ = Describe("The component settings conflict reporter", func() {
 		Expect(countMessages(noConflictMessage)).To(Equal(0))
 	})
 
-	It("should ignore the Signal Control resource if Signal Control is disabled", func() {
+	It("should ignore the SignalControl resource if SignalControl is disabled", func() {
 		reporter := newReporter(newClient(signalControlResource()), conflictingExtraConfig(), false)
 		reporter.Report(ctx, logger)
 		Expect(logged).To(BeEmpty())

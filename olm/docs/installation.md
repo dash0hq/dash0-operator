@@ -292,7 +292,7 @@ spec:
 
 ### Settings of the Managed Workloads
 
-Resources, scheduling settings, labels and annotations of the workloads the operator manages are fields under `spec.components` of the `Dash0OperatorConfiguration` resource, and of the `Dash0SignalControl` resource for the Signal Control workloads.
+Resources, scheduling settings, labels and annotations of the workloads the operator manages are fields under `spec.components` of the `Dash0OperatorConfiguration` resource, and of the `Dash0SignalControl` resource for the SignalControl workloads.
 Fields that are not set keep their defaults.
 
 | Workload                       | Resource and field                                                          | Fields                                                                                                                                                                                                                                                                                           | Helm values (for comparison)                                                           |
@@ -304,7 +304,7 @@ Fields that are not set keep their defaults.
 | Kubectl connector              | `Dash0OperatorConfiguration` `spec.components.kubectlConnector`             | `containerResources`, `maxConcurrentCommands`, `allowedKubectlCommands`, `enablePprof`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                                                                    | `operator.kubectlConnector.*`                                                          |
 | eBPF profiler                  | `Dash0OperatorConfiguration` `spec.components.ebpfProfiler`                 | `containerResources`, `priorityClassName`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                                                                                                                 | `operator.ebpfProfiler.*`                                                              |
 | Debuginfo proxy                | `Dash0OperatorConfiguration` `spec.components.debuginfoProxy`               | `containerResources`, `priorityClassName`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                                                                                                                 | `operator.debuginfoProxy.*`                                                            |
-| Signal Control collector       | `Dash0SignalControl` `spec.components.collector`                            | `replicas`, `collectorContainerResources`, `configurationReloaderContainerResources`, `sysctls`, `probes`, `priorityClassName`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                            | `operator.collectors.signalControlCollector*`                                          |
+| SignalControl collector        | `Dash0SignalControl` `spec.components.collector`                            | `replicas`, `collectorContainerResources`, `configurationReloaderContainerResources`, `sysctls`, `probes`, `priorityClassName`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                            | `operator.collectors.signalControlCollector*`                                          |
 | Edge Proxy                     | `Dash0SignalControl` `spec.components.edgeProxy`                            | `replicas`, `containerResources`, `enablePprof`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `tolerations`, `nodeAffinity`                                                                                                                                                           | `operator.signalControl.edgeProxy.*`                                                   |
 
 The structure of each field is shown by `kubectl explain`, for example:
@@ -369,8 +369,8 @@ The following features are switched off by default and are switched on via the `
 Auto-instrumentation is enabled for all supported runtimes by default.
 To disable it for one or more runtimes, set `DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION`, `DASH0_ENABLE_JVM_AUTO_INSTRUMENTATION`, `DASH0_ENABLE_NODEJS_AUTO_INSTRUMENTATION`, `DASH0_ENABLE_PYTHON_AUTO_INSTRUMENTATION` or `DASH0_ENABLE_RUBY_AUTO_INSTRUMENTATION` to `false` in the `Subscription`, see [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](../../helm-chart/dash0-operator/docs/auto-instrumentation.md#disabling-auto-instrumentation-for-a-runtime-in-the-whole-cluster).
 
-Signal Control needs no setting in the `Subscription`.
-It is switched on by creating a `Dash0SignalControl` resource, see [Signal Control](../../helm-chart/dash0-operator/docs/signal-control-edge.md).
+SignalControl needs no setting in the `Subscription`.
+It is switched on by creating a `Dash0SignalControl` resource, see [SignalControl](../../helm-chart/dash0-operator/docs/signal-control-edge.md).
 
 ### Settings That Are Only Available with Helm
 
@@ -385,7 +385,7 @@ The following Helm values have no equivalent under OLM:
   The operator skips each kind in `spec.kubernetesObjectCollection.customResources` of the `Dash0OperatorConfiguration` resource that it cannot get, list and watch in all namespaces.
   To collect such a kind, bind a `ClusterRole` with these verbs for the kind to the service account `dash0-operator-controller` in the operator namespace.
   Bind it before you add the kind to the list: the operator checks its access only when it updates the collector configuration, so a role bound afterwards takes effect once the operator configuration resource changes or the operator manager restarts.
-* `operator.managedResourceNamePrefix`: The names of the workloads the operator manages (collectors, target-allocator, Signal Control, eBPF profiler, kubectl connector and synthetics workers) always start with `dash0-operator`, for example `dash0-operator-opentelemetry-collector-agent`.
+* `operator.managedResourceNamePrefix`: The names of the workloads the operator manages (collectors, target-allocator, SignalControl, eBPF profiler, kubectl connector and synthetics workers) always start with `dash0-operator`, for example `dash0-operator-opentelemetry-collector-agent`.
 * `operator.collectors.filelogOffsetStorageMode` and `operator.collectors.filelogOffsetHostPath`: The operator always uses the storage mode `auto` and the directory `/var/lib/dash0-operator/filelog-offsets` on the nodes.
   Log messages of the operator that suggest setting `operator.collectors.filelogOffsetStorageMode=hostPath` do not apply under OLM.
   On nodes that the operator treats as SELinux-enforcing, it only uses the `hostPath` volume if the collector DaemonSet runs with the SELinux type `spc_t` (`spec.components.daemonSetCollector.seLinuxOptions`).

@@ -180,7 +180,7 @@ The report prints them on request (step 7).
 | B | Code that ships but that the operator uses only indirectly: indirect Go modules that are compiled into shipped binaries, the packages that the Node.js, Python and Ruby distributions pull in (except those that `instrumentation.md` puts into tier A), build stages whose output ships | No release notes. Only the lookups that a supporting file lists for it (step 5), and the checks of step 6 that run the shipped code. No diffs. Upgrades that the release notes of a tier A dependency announce (for example the Prometheus version of the prometheus receiver) are analyzed from that release note entry, the migration notes it links, and the lookups of the tier A dependency. |
 | C | Everything else: test-only and CI-only dependencies, modules that are not compiled into any shipped binary, tooling such as golangci-lint | Listed only. Part 3 of step 5 reads the release notes of a tier C update if an adaptation change reacts to it. |
 
-The Signal Control collector and Edge Proxy images (`helm-chart/dash0-operator/values.yaml`, `update-sce-images.yaml`) are out of scope.
+The SignalControl collector and Edge Proxy images (`helm-chart/dash0-operator/values.yaml`, `update-sce-images.yaml`) are out of scope.
 Do not analyze them.
 
 Each supporting file names:

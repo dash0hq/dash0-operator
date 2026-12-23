@@ -131,7 +131,7 @@ type CollectorConfig struct {
 	DebugVerbosityDetailed bool
 	EnableProfExtension    bool
 	CompressConfigMap      bool
-	// SignalControlSceOnlyMode is true if Signal Control is enabled and telemetry collection is disabled via Helm. If
+	// SignalControlSceOnlyMode is true if SignalControl is enabled and telemetry collection is disabled via Helm. If
 	// true, neither the collector DaemonSet nor the cluster metrics collector Deployment is deployed.
 	SignalControlSceOnlyMode bool
 }

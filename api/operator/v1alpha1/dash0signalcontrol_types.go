@@ -15,7 +15,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 )
 
-// Dash0SignalControl is the schema for the Dash0SignalControl API. It configures the Signal Control
+// Dash0SignalControl is the schema for the Dash0SignalControl API. It configures the SignalControl
 // feature cluster-wide. This is a singleton resource — only one instance may exist per cluster.
 //
 // +kubebuilder:object:root=true
@@ -34,13 +34,13 @@ type Dash0SignalControl struct {
 	Status Dash0SignalControlStatus `json:"status,omitempty"`
 }
 
-// Dash0SignalControlSpec describes the cluster-wide configuration for the Signal Control tail-sampling feature.
+// Dash0SignalControlSpec describes the cluster-wide configuration for the SignalControl tail-sampling feature.
 // When enabled, the operator modifies the collector pipeline to include tail-sampling components (dash0resource,
 // dash0operation, dash0filter, dash0sampling, dash0redaction, dash0transform processors, dash0redmetrics and
 // dash0signaltometrics connectors) and optionally deploys the Edge Proxy.
 type Dash0SignalControlSpec struct {
-	// Whether Signal Control is enabled. When disabled, no Signal Control components are added to the collector pipeline
-	// and no Signal Control resources (e.g. Edge Proxy) are deployed, regardless of other settings in this resource. This
+	// Whether SignalControl is enabled. When disabled, no SignalControl components are added to the collector pipeline
+	// and no SignalControl resources (e.g. Edge Proxy) are deployed, regardless of other settings in this resource. This
 	// setting is optional, it defaults to true.
 	//
 	// +kubebuilder:default=true
@@ -102,14 +102,14 @@ type Dash0SignalControlSpec struct {
 
 	// Configuration for redacting sensitive data from telemetry before it leaves the cluster. Each kind of sensitive
 	// data is enabled individually. Redaction runs right after the pre-filter step of the spam filter, so every later
-	// processor and connector works on redacted telemetry. Only telemetry destined for Dash0 passes through the Signal
-	// Control collector, telemetry sent to other exporters is not redacted. This setting is optional, all kinds of
-	// redaction are disabled by default.
+	// processor and connector works on redacted telemetry. Only telemetry destined for Dash0 passes through the
+	// SignalControl collector, telemetry sent to other exporters is not redacted. This setting is optional, all kinds
+	// of redaction are disabled by default.
 	//
 	// +kubebuilder:validation:Optional
 	Redaction RedactionConfig `json:"redaction,omitempty"`
 
-	// Configuration for reporting the load of the Signal Control collector to its senders with ORCA (Open Request
+	// Configuration for reporting the load of the SignalControl collector to its senders with ORCA (Open Request
 	// Cost Aggregation), so that a load balancer in front of the collector, such as Envoy with the
 	// client_side_weighted_round_robin policy, sends less telemetry to the busier collector pods. Only a sender
 	// that reads ORCA reports benefits: the operator's own collectors send through the Kubernetes service and ignore
@@ -129,7 +129,7 @@ type Dash0SignalControlSpec struct {
 	// +kubebuilder:validation:Optional
 	ControlPlaneApiEndpoint string `json:"controlPlaneApiEndpoint,omitempty"`
 
-	// Settings for the Signal Control workloads the operator manages. Every setting in this section is optional. A
+	// Settings for the SignalControl workloads the operator manages. Every setting in this section is optional. A
 	// setting that is absent keeps the value provided via the Helm chart. A setting that is present replaces the Helm
 	// value, and the fields it leaves out take their defaults, not the values provided via Helm: resources are merged
 	// with the default resources per resource, probes with the default probes per field, and the required and the
@@ -211,7 +211,7 @@ const (
 type SamplingConfig struct {
 	// Whether tail-sampling is enabled. When disabled, the sampling processor and its Decision Maker
 	// connection are not added to the collector pipeline. RED metrics, dash0resource, and dash0operation
-	// processors remain active if the overall Signal Control flag (spec.enabled) is true. This setting is optional,
+	// processors remain active if the overall SignalControl flag (spec.enabled) is true. This setting is optional,
 	// it defaults to true.
 	//
 	// +kubebuilder:default=true
@@ -515,7 +515,7 @@ type LogEnrichmentConfig struct {
 	GroupingCacheExpiration *metav1.Duration `json:"groupingCacheExpiration,omitempty"`
 }
 
-// RedactionConfig configures which kinds of sensitive data are redacted from telemetry in the Signal Control
+// RedactionConfig configures which kinds of sensitive data are redacted from telemetry in the SignalControl
 // collector.
 type RedactionConfig struct {
 	// Configuration for redacting cardholder data (payment card numbers, card verification codes, track data and PIN
@@ -536,17 +536,17 @@ type CardholderDataRedactionConfig struct {
 	Enabled *bool `json:"enabled"`
 }
 
-// LoadReportingConfig configures the ORCA load reports of the Signal Control collector's OTLP gRPC receiver.
+// LoadReportingConfig configures the ORCA load reports of the SignalControl collector's OTLP gRPC receiver.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.enabled) || !self.enabled || has(self.targetItemsPerSecond)",message="targetItemsPerSecond is required when load reporting is enabled"
 type LoadReportingConfig struct {
-	// Whether the OTLP gRPC receiver of the Signal Control collector reports its load with ORCA, in the
+	// Whether the OTLP gRPC receiver of the SignalControl collector reports its load with ORCA, in the
 	// endpoint-load-metrics-bin trailer of every response. This setting is optional, it defaults to false.
 	//
 	// +kubebuilder:default=false
 	Enabled *bool `json:"enabled"`
 
-	// The number of spans, metric data points and log records per second that one Signal Control collector pod
+	// The number of spans, metric data points and log records per second that one SignalControl collector pod
 	// sustains. The reported application utilization is the received items per second divided by this target, or
 	// the heap usage relative to the memory limit, whichever is higher. Set it to the rate a pod handles at its
 	// resource limits, not its peak. Required when load reporting is enabled.
@@ -563,9 +563,9 @@ type LoadReportingConfig struct {
 	OutOfBand LoadReportingOutOfBandConfig `json:"outOfBand,omitempty"`
 }
 
-// LoadReportingOutOfBandConfig configures the out-of-band ORCA stream of the Signal Control collector.
+// LoadReportingOutOfBandConfig configures the out-of-band ORCA stream of the SignalControl collector.
 type LoadReportingOutOfBandConfig struct {
-	// Whether the Signal Control collector serves the out-of-band ORCA stream on port 4320. This setting is
+	// Whether the SignalControl collector serves the out-of-band ORCA stream on port 4320. This setting is
 	// optional, it defaults to false.
 	//
 	// +kubebuilder:default=false
@@ -612,7 +612,7 @@ func (d *Dash0SignalControl) SetAvailableConditionToUnknown() {
 			Type:    string(dash0common.ConditionTypeAvailable),
 			Status:  metav1.ConditionUnknown,
 			Reason:  "ReconcileStarted",
-			Message: "Dash0 has started Signal Control resource reconciliation.",
+			Message: "Dash0 has started SignalControl resource reconciliation.",
 		},
 	)
 	meta.SetStatusCondition(
@@ -621,7 +621,7 @@ func (d *Dash0SignalControl) SetAvailableConditionToUnknown() {
 			Type:    string(dash0common.ConditionTypeDegraded),
 			Status:  metav1.ConditionTrue,
 			Reason:  "ReconcileStarted",
-			Message: "Dash0 Signal Control resource reconciliation is in progress.",
+			Message: "Dash0 SignalControl resource reconciliation is in progress.",
 		},
 	)
 }
@@ -633,7 +633,7 @@ func (d *Dash0SignalControl) EnsureResourceIsMarkedAsAvailable() {
 			Type:    string(dash0common.ConditionTypeAvailable),
 			Status:  metav1.ConditionTrue,
 			Reason:  "ReconcileFinished",
-			Message: "Dash0 Signal Control is available in this cluster now.",
+			Message: "Dash0 SignalControl is available in this cluster now.",
 		},
 	)
 	meta.RemoveStatusCondition(&d.Status.Conditions, string(dash0common.ConditionTypeDegraded))
@@ -642,7 +642,7 @@ func (d *Dash0SignalControl) EnsureResourceIsMarkedAsAvailable() {
 func (d *Dash0SignalControl) EnsureResourceIsMarkedAsAboutToBeDeleted() {
 	d.EnsureResourceIsMarkedAsDegraded(
 		"Dash0SignalControlResourceHasBeenRemoved",
-		"Dash0 Signal Control is inactive in this cluster now.",
+		"Dash0 SignalControl is inactive in this cluster now.",
 	)
 }
 
@@ -671,7 +671,7 @@ func (d *Dash0SignalControl) EnsureResourceIsMarkedAsDegraded(
 }
 
 func (d *Dash0SignalControl) GetNaturalLanguageResourceTypeName() string {
-	return "Dash0 Signal Control resource"
+	return "Dash0 SignalControl resource"
 }
 
 func (d *Dash0SignalControl) Get() client.Object {

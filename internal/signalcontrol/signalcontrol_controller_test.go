@@ -34,7 +34,7 @@ import (
 
 const signalControlResourceNameTest = "dash0-signal-control-test"
 
-var _ = Describe("The Signal Control controller", Ordered, func() {
+var _ = Describe("The SignalControl controller", Ordered, func() {
 	ctx := context.Background()
 	scRequest := reconcile.Request{NamespacedName: types.NamespacedName{Name: signalControlResourceNameTest}}
 	edgeProxyName := types.NamespacedName{
@@ -121,7 +121,7 @@ var _ = Describe("The Signal Control controller", Ordered, func() {
 		Expect(k8sClient.DeleteAllOf(ctx, &corev1.Service{}, client.InNamespace(OperatorNamespace))).To(Succeed())
 	})
 
-	It("marks the resource available and deploys the Edge Proxy when Signal Control is enabled", func() {
+	It("marks the resource available and deploys the Edge Proxy when SignalControl is enabled", func() {
 		_, err := reconciler.Reconcile(ctx, scRequest)
 		Expect(err).ToNot(HaveOccurred())
 
@@ -159,7 +159,7 @@ var _ = Describe("The Signal Control controller", Ordered, func() {
 		Expect(apierrors.IsNotFound(err)).To(BeTrue())
 	})
 
-	It("applies the component settings of the Signal Control resource instead of the Helm values", func() {
+	It("applies the component settings of the SignalControl resource instead of the Helm values", func() {
 		signalControlResource := loadSignalControlResource(ctx)
 		signalControlResource.Spec.Components = &dash0v1alpha1.SignalControlComponents{
 			EdgeProxy: &dash0v1alpha1.EdgeProxySettings{

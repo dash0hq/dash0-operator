@@ -1,15 +1,15 @@
-suite: test Signal Control CRD
+suite: test SignalControl CRD
 templates:
   - operator/custom-resource-definition-signal-control.yaml
 release:
   name: test-release
 tests:
-  - it: should not render the Signal Control CRD by default
+  - it: should not render the SignalControl CRD by default
     asserts:
       - hasDocuments:
           count: 0
 
-  - it: should render the Signal Control CRD when Signal Control is enabled
+  - it: should render the SignalControl CRD when SignalControl is enabled
     set:
       operator:
         signalControl:

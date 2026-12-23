@@ -224,7 +224,7 @@ var _ = Describe("The schema validation of spec.components", func() {
 		Expect(seLinuxOptions).To(BeEmpty())
 	})
 
-	It("should reject a readiness probe with terminationGracePeriodSeconds in the Signal Control resource", func() {
+	It("should reject a readiness probe with terminationGracePeriodSeconds in the SignalControl resource", func() {
 		signalControlResource := &dash0v1alpha1.Dash0SignalControl{
 			ObjectMeta: metav1.ObjectMeta{Name: "component-settings-schema-validation"},
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{

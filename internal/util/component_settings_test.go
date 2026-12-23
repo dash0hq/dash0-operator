@@ -675,7 +675,7 @@ var _ = Describe("component settings", func() {
 				},
 				func(c *ExtraConfig) *ResourceRequirementsWithGoMemLimit { return &c.Agent0ConnectorContainerResources },
 				"spec.components.kubectlConnector.containerResources"),
-			Entry("Signal Control collector",
+			Entry("SignalControl collector",
 				func(r *dash0v1alpha1.ContainerResourcesWithGoMemLimit) (
 					*dash0v1alpha1.OperatorConfigurationComponents, *dash0v1alpha1.SignalControlComponents,
 				) {
@@ -687,7 +687,7 @@ var _ = Describe("component settings", func() {
 					return &c.SignalControlCollectorContainerResources
 				},
 				"spec.components.collector.collectorContainerResources"),
-			Entry("Signal Control configuration reloader",
+			Entry("SignalControl configuration reloader",
 				func(r *dash0v1alpha1.ContainerResourcesWithGoMemLimit) (
 					*dash0v1alpha1.OperatorConfigurationComponents, *dash0v1alpha1.SignalControlComponents,
 				) {
@@ -803,7 +803,7 @@ var _ = Describe("component settings", func() {
 			)).To(BeEmpty())
 		})
 
-		It("should report invalid resources of the Signal Control resource", func() {
+		It("should report invalid resources of the SignalControl resource", func() {
 			Expect(invalidSettings(nil, &dash0v1alpha1.SignalControlComponents{
 				EdgeProxy: &dash0v1alpha1.EdgeProxySettings{
 					ContainerResources: &dash0v1alpha1.ContainerResourcesWithGoMemLimit{
@@ -1616,8 +1616,8 @@ var _ = Describe("component settings", func() {
 		)
 	})
 
-	Describe("Signal Control components", func() {
-		It("should apply the settings of the Signal Control collector and the edge proxy", func() {
+	Describe("SignalControl components", func() {
+		It("should apply the settings of the SignalControl collector and the edge proxy", func() {
 			fileConfig := ExtraConfigDefaults
 			fileConfig.EdgeProxyReplicas = 4
 			effective, conflicts := resolveSignalControl(fileConfig, &dash0v1alpha1.SignalControlComponents{

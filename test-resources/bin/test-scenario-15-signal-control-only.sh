@@ -5,10 +5,10 @@
 
 set -euo pipefail
 
-# enable Signal Control features in SCE-only mode (only the Signal Control collector and the Edge Proxy are deployed)
+# enable SignalControl features in SCE-only mode (only the SignalControl collector and the Edge Proxy are deployed)
 export FEATURE_SIGNAL_CONTROL_ENABLED=true
 export TELEMETRY_COLLECTION_ENABLED=false
-# workloads are not instrumented in SCE-only mode, applications need to send telemetry to the Signal Control collector
+# workloads are not instrumented in SCE-only mode, applications need to send telemetry to the SignalControl collector
 # service themselves
 export DEPLOY_APPLICATION_UNDER_MONITORING="${DEPLOY_APPLICATION_UNDER_MONITORING:-false}"
 export DEPLOY_MONITORING_RESOURCE="${DEPLOY_MONITORING_RESOURCE:-false}"
@@ -102,7 +102,7 @@ deploy_dash0_api_sync_resources
 
 deploy_signal_control_resource test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml
 
-echo "Send OTLP to the Signal Control collector service at"
+echo "Send OTLP to the SignalControl collector service at"
 echo "  dash0-operator-signal-control-collector-service.${operator_namespace}.svc.cluster.local"
 echo "on port 4317 (gRPC) or 4318 (HTTP)."
 echo

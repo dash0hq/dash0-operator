@@ -312,7 +312,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		return false, false, err
 	}
 	if config.signalControlGatewayActive() {
-		logger.Debug(fmt.Sprintf("Deploying the Signal Control collector (image %s), since Signal Control is enabled "+
+		logger.Debug(fmt.Sprintf("Deploying the SignalControl collector (image %s), since SignalControl is enabled "+
 			"via the Dash0SignalControl resource. The daemonset and the cluster-metrics collector export their "+
 			"Dash0-bound telemetry to it instead of exporting to Dash0 directly.",
 			config.signalControlCollectorImage()))
@@ -1063,7 +1063,7 @@ func globalNormalizedTransform(
 }
 
 // ReservoirEphemeralStorageRequest returns the ephemeral-storage request that the operator derives for the disk-backed
-// trace reservoir of the given resource; it is added to the Signal Control collector container unless the container has
+// trace reservoir of the given resource; it is added to the SignalControl collector container unless the container has
 // an explicit ephemeral-storage request other than 0. Returns false if the resource does not use a disk-backed reservoir.
 func ReservoirEphemeralStorageRequest(signalControlResource *dash0v1alpha1.Dash0SignalControl) (resource.Quantity, bool) {
 	spec := signalControlResource.Spec
@@ -1096,7 +1096,7 @@ func signalControlConfigFromResource(
 		return SignalControlConfig{Enabled: false}
 	}
 	if !pointers.ReadBoolPointerWithDefault(resource.Spec.Enabled, true) {
-		logger.Info("Signal Control is explicitly disabled via the Dash0SignalControl resource.")
+		logger.Info("SignalControl is explicitly disabled via the Dash0SignalControl resource.")
 		return SignalControlConfig{Enabled: false}
 	}
 
@@ -1157,8 +1157,8 @@ func signalControlConfigFromResource(
 		loadReportingTargetItemsPerSecond = *resource.Spec.LoadReporting.TargetItemsPerSecond
 	}
 	if loadReportingEnabled && loadReportingTargetItemsPerSecond <= 0 {
-		logger.Info("Load reporting is enabled in the Signal Control resource but targetItemsPerSecond is not set, " +
-			"so the Signal Control collector does not report its load.")
+		logger.Info("Load reporting is enabled in the SignalControl resource but targetItemsPerSecond is not set, " +
+			"so the SignalControl collector does not report its load.")
 		loadReportingEnabled = false
 	}
 	loadReportingOutOfBandEnabled :=
@@ -1206,7 +1206,7 @@ func signalControlConfigFromResource(
 	}
 
 	if endpoint == "" && apiEndpoint == "" {
-		logger.Info("Signal Control is enabled but no Decision Maker or Dash0 API endpoints could be " +
+		logger.Info("SignalControl is enabled but no Decision Maker or Dash0 API endpoints could be " +
 			"derived from the operator configuration resource (and no explicit overrides are set). Signal " +
 			"Control will remain disabled in the collector config until a valid operator configuration with a " +
 			"Dash0 export is available.")

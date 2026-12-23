@@ -186,7 +186,7 @@ determine_container_images() {
   debuginfo_proxy_image_tag="$image_tag"
   debuginfo_proxy_image_digest=""
   debuginfo_proxy_image_pull_policy="$pull_policy"
-  # The Signal Control collector and Edge Proxy images are not built in this repo. By default we let the values.yaml
+  # The SignalControl collector and Edge Proxy images are not built in this repo. By default we let the values.yaml
   # pinned tag win (the published ghcr image), and only override when an explicit env var is set. Set
   # SIGNAL_CONTROL_COLLECTOR_IMAGE_{REPOSITORY,TAG,DIGEST,PULL_POLICY} or EDGE_PROXY_IMAGE_* to override the pinned
   # image.
@@ -1415,7 +1415,7 @@ deploy_signal_control_resource() {
     return
   fi
   local signal_control_resource="${1:-test-resources/customresources/dash0signalcontrol/dash0signalcontrol.yaml}"
-  echo "STEP $step_counter: deploy the Dash0 Signal Control resource"
+  echo "STEP $step_counter: deploy the Dash0 SignalControl resource"
   # helm install --wait does not wait for CRDs to reach the "Established" condition, so we need to do that
   # explicitly before applying the custom resource.
   kubectl wait --for=condition=Established --timeout=60s crd/dash0signalcontrols.operator.dash0.com
