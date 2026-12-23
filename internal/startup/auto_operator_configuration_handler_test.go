@@ -1441,6 +1441,98 @@ var _ = Describe(
 		)
 
 		It(
+			"should create the resource with Kubernetes object collection custom resources and update them via "+
+				"UpdateExtraConfig",
+			func() {
+				customResourcesJSON := json.RawMessage(
+					`[{"group":"cert-manager.io","resource":"certificates","includeUpdates":true}]`)
+				handler := NewAutoOperatorConfigurationResourceHandler(
+					k8sClient,
+					readyCheckExecuter,
+					operatorConfigurationValuesWithTokenAndTelemetryCollection,
+					util.ExtraConfig{KubernetesObjectCollectionCustomResourcesRaw: &customResourcesJSON},
+				)
+				handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+				_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+				Expect(err).ToNot(HaveOccurred())
+
+				Eventually(
+					func(g Gomega) {
+						operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+						err := k8sClient.Get(
+							ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+							&operatorConfiguration,
+						)
+						g.Expect(err).ToNot(HaveOccurred())
+						g.Expect(operatorConfiguration.Spec.KubernetesObjectCollection.CustomResources).To(Equal(
+							[]v1alpha1.KubernetesObjectCollectionCustomResource{{
+								Group:          "cert-manager.io",
+								Resource:       "certificates",
+								IncludeUpdates: new(true),
+							}}))
+					}, 5*time.Second, 100*time.Millisecond,
+				).Should(Succeed())
+
+				handler.UpdateExtraConfig(ctx, util.ExtraConfig{}, logger)
+
+				Eventually(
+					func(g Gomega) {
+						operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+						err := k8sClient.Get(
+							ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+							&operatorConfiguration,
+						)
+						g.Expect(err).ToNot(HaveOccurred())
+						g.Expect(operatorConfiguration.Spec.KubernetesObjectCollection.CustomResources).To(BeEmpty())
+					}, 5*time.Second, 100*time.Millisecond,
+				).Should(Succeed())
+			},
+		)
+
+		It("should create the resource with config map data collection", func() {
+			values := operatorConfigurationValuesWithTokenAndTelemetryCollection
+			values.CollectConfigMapData = true
+			handler := NewAutoOperatorConfigurationResourceHandler(
+				k8sClient,
+				readyCheckExecuter,
+				values,
+				util.ExtraConfig{},
+			)
+			handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+			_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+			Expect(err).ToNot(HaveOccurred())
+
+			Eventually(
+				func(g Gomega) {
+					operatorConfiguration := v1alpha1.Dash0OperatorConfiguration{}
+					err := k8sClient.Get(
+						ctx, types.NamespacedName{Name: util.OperatorConfigurationAutoResourceName},
+						&operatorConfiguration,
+					)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(operatorConfiguration.Spec.KubernetesObjectCollection.CollectConfigMapData).To(Equal(new(true)))
+				}, 5*time.Second, 100*time.Millisecond,
+			).Should(Succeed())
+		})
+
+		It(
+			"should fail to create the resource if the Kubernetes object collection custom resources are invalid JSON",
+			func() {
+				invalid := json.RawMessage(`{"group":"not-a-list"}`)
+				handler := NewAutoOperatorConfigurationResourceHandler(
+					k8sClient,
+					readyCheckExecuter,
+					operatorConfigurationValuesWithToken,
+					util.ExtraConfig{KubernetesObjectCollectionCustomResourcesRaw: &invalid},
+				)
+				handler.NotifyOperatorManagerJustBecameLeader(ctx, logger)
+				_, err := handler.CreateOrUpdateOperatorConfigurationResource(ctx, logger)
+				Expect(err).To(MatchError(ContainSubstring(
+					"invalid operator configuration: the Kubernetes object collection custom resources cannot be parsed")))
+			},
+		)
+
+		It(
 			"should fail to create the resource if the synthetics-worker instances are invalid JSON", func() {
 				invalid := json.RawMessage(`{"locationId":"not-a-list"}`)
 				handler := NewAutoOperatorConfigurationResourceHandler(

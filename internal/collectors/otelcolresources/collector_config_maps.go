@@ -172,6 +172,8 @@ type collectorConfigurationTemplateValues struct {
 	NamespacesWithEventCollection                    []string
 	NamespacesWithKubernetesObjectCollection         []string
 	CollectClusterScopedObjects                      bool
+	CollectConfigMapData                             bool
+	KubernetesObjectCollectionCustomResources        []CollectedCustomResource
 	NamespaceOttlFilter                              string
 	NamespacesWithPrometheusScraping                 []string
 	CustomFilters                                    customFilters
@@ -640,6 +642,8 @@ func newCollectorConfigurationTemplateValues(
 		NamespacesWithEventCollection:                    namespacesWithEventCollection,
 		NamespacesWithKubernetesObjectCollection:         namespacesWithKubernetesObjectCollection,
 		CollectClusterScopedObjects:                      config.CollectClusterScopedObjects,
+		CollectConfigMapData:                             config.CollectConfigMapData,
+		KubernetesObjectCollectionCustomResources:        config.KubernetesObjectCollectionCustomResources,
 		NamespaceOttlFilter:                              namespaceOttlFilter,
 		NamespacesWithPrometheusScraping:                 namespacesWithPrometheusScraping,
 		CustomFilters:                                    customTelemetryFilters,

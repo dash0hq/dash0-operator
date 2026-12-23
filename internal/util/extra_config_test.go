@@ -1823,6 +1823,7 @@ var extraConfigKeysToHelmValues = map[string]string{
 	"filter":                                                        "operator.filter",
 	"transform":                                                     "operator.transform",
 	"syntheticsWorkerInstances":                                     "operator.syntheticsWorker.instances",
+	"kubernetesObjectCollectionCustomResources":                     "operator.kubernetesObjectCollection.customResources",
 }
 
 // readDefaultsOfHelmChart assembles the extra configuration that the Helm chart renders with the defaults of its

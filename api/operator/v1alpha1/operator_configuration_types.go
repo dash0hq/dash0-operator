@@ -458,20 +458,55 @@ type CollectNodeLabelsAndAnnotations struct {
 
 type KubernetesObjectCollection struct {
 	// Cluster-wide opt-in for collecting Kubernetes object manifests. Defaults to `false`. If enabled, the operator
-	// collects the manifests of pods and workloads in every namespace whose Dash0Monitoring resource has
-	// `kubernetesObjectCollection.enabled=true`, as well as those of nodes and persistent volumes. If disabled, no
-	// manifests are collected. It is a validation error to set it to `true` together with
-	// `telemetryCollection.enabled=false`.
+	// collects them in every namespace whose Dash0Monitoring resource has `kubernetesObjectCollection.enabled=true`,
+	// as well as the manifests of nodes and persistent volumes. It is a validation error to set it to `true` together
+	// with `telemetryCollection.enabled=false`.
 	//
 	// +kubebuilder:validation:Optional
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Opt-out for collecting the manifests of nodes and persistent volumes. Defaults to `true`. They are only collected
-	// if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring resource has opted into
-	// Kubernetes object collection.
+	// Opt-out for collecting the manifests of nodes, persistent volumes and cluster-scoped custom resources. Defaults to
+	// `true`. They are only collected if `kubernetesObjectCollection.enabled` is `true` and at least one Dash0Monitoring
+	// resource has opted into Kubernetes object collection.
 	//
 	// +kubebuilder:validation:Optional
 	CollectClusterScopedObjects *bool `json:"collectClusterScopedObjects,omitempty"`
+
+	// Opt-in for collecting config map data, see the docs before enabling it. Defaults to `false`.
+	//
+	// +kubebuilder:validation:Optional
+	CollectConfigMapData *bool `json:"collectConfigMapData,omitempty"`
+
+	// Custom resource kinds to collect in addition to the built-in kinds.
+	//
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=100
+	// +listType=map
+	// +listMapKey=group
+	// +listMapKey=resource
+	CustomResources []KubernetesObjectCollectionCustomResource `json:"customResources,omitempty"`
+}
+
+// KubernetesObjectCollectionCustomResource is a custom resource kind to collect.
+type KubernetesObjectCollectionCustomResource struct {
+	// The API group, for example `cert-manager.io`.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Group string `json:"group"`
+
+	// The plural resource name, for example `certificates`.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Resource string `json:"resource"`
+
+	// Opt-in for collecting updates of objects. Defaults to `false`.
+	//
+	// +kubebuilder:validation:Optional
+	IncludeUpdates *bool `json:"includeUpdates,omitempty"`
 }
 
 type TelemetryCollection struct {
