@@ -57,7 +57,7 @@ COPY dotnet/download-instrumentation.sh .
 RUN ./download-instrumentation.sh
 
 # install Python artifacts (glibc)
-FROM python:3.14.10-trixie AS build-python-glibc
+FROM python:3.14.11-trixie AS build-python-glibc
 RUN mkdir -p /dash0-instrumentation/python
 WORKDIR /dash0-instrumentation/python
 # The pin file (images/instrumentation/python/dash0-python-distribution-version) holds the PyPI version of
