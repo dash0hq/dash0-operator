@@ -1206,6 +1206,192 @@ spec:
                     - enabled
                     type: object
                 type: object
+              ruleSelection:
+                description: |-
+                  Selects the spam filters, signal-to-metrics rules and transformation rules the SignalControl collector runs, by
+                  the labels of the rules (spec.labels of each rule resource). When absent, the collector runs every rule. Sampling
+                  rules, time series aggregations, the signal-to-metrics rules the collector defines itself, and enabled
+                  signal-to-metrics rules for logs with dropMatched are never excluded.
+
+                  The selection applies per collector, not per data source. Dash0 does not run signal-to-metrics or transformation
+                  rules a second time for telemetry the SignalControl collector has processed, so an excluded rule of these types
+                  is applied to none of the telemetry that passes through this collector. An excluded spam filter drops the
+                  telemetry in Dash0 instead, after this collector's metrics have already counted it. This setting is optional.
+                properties:
+                  includeRulesWithoutLabels:
+                    description: |-
+                      Whether rules without labels are kept. Setting it to false requires at least one group in matchAny. When it is
+                      false and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and
+                      logs a warning. This setting is optional, it defaults to true.
+                    type: boolean
+                  matchAny:
+                    description: |-
+                      The label groups. A rule is kept when it carries every label of at least one group. When absent or empty, every
+                      rule is kept. This setting is optional.
+                    items:
+                      description: RuleLabelGroup matches a rule that carries all
+                        of its labels.
+                      properties:
+                        all:
+                          description: The labels a rule needs to carry to match this
+                            group, at least one. Labels are case-sensitive.
+                          items:
+                            maxLength: 128
+                            minLength: 1
+                            pattern: ^[A-Za-z0-9]([A-Za-z0-9._:/=-]{0,126}[A-Za-z0-9])?$
+                            type: string
+                          maxItems: 32
+                          type: array
+                          x-kubernetes-list-type: set
+                      required:
+                      - all
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a label group needs at least one label
+                        rule: size(self.all) > 0
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  overrides:
+                    description: |-
+                      Overrides replace the default selection for one rule type as a whole. An override that is absent uses the default
+                      selection, an empty override ({}) keeps every rule of its type. This setting is optional.
+                    properties:
+                      filterRules:
+                        description: The selection for spam filters. This setting
+                          is optional.
+                        properties:
+                          includeRulesWithoutLabels:
+                            description: |-
+                              Whether rules without labels are kept. Setting it to false requires at least one group in matchAny. When it is
+                              false and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and
+                              logs a warning. This setting is optional, it defaults to true.
+                            type: boolean
+                          matchAny:
+                            description: |-
+                              The label groups. A rule is kept when it carries every label of at least one group. When absent or empty, every
+                              rule is kept. This setting is optional.
+                            items:
+                              description: RuleLabelGroup matches a rule that carries
+                                all of its labels.
+                              properties:
+                                all:
+                                  description: The labels a rule needs to carry to
+                                    match this group, at least one. Labels are case-sensitive.
+                                  items:
+                                    maxLength: 128
+                                    minLength: 1
+                                    pattern: ^[A-Za-z0-9]([A-Za-z0-9._:/=-]{0,126}[A-Za-z0-9])?$
+                                    type: string
+                                  maxItems: 32
+                                  type: array
+                                  x-kubernetes-list-type: set
+                              required:
+                              - all
+                              type: object
+                              x-kubernetes-validations:
+                              - message: a label group needs at least one label
+                                rule: size(self.all) > 0
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                        x-kubernetes-validations:
+                        - message: includeRulesWithoutLabels can only be false when
+                            matchAny has at least one label group
+                          rule: '!has(self.includeRulesWithoutLabels) || self.includeRulesWithoutLabels
+                            || (has(self.matchAny) && size(self.matchAny) > 0)'
+                      signalToMetricsRules:
+                        description: The selection for signal-to-metrics rules. This
+                          setting is optional.
+                        properties:
+                          includeRulesWithoutLabels:
+                            description: |-
+                              Whether rules without labels are kept. Setting it to false requires at least one group in matchAny. When it is
+                              false and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and
+                              logs a warning. This setting is optional, it defaults to true.
+                            type: boolean
+                          matchAny:
+                            description: |-
+                              The label groups. A rule is kept when it carries every label of at least one group. When absent or empty, every
+                              rule is kept. This setting is optional.
+                            items:
+                              description: RuleLabelGroup matches a rule that carries
+                                all of its labels.
+                              properties:
+                                all:
+                                  description: The labels a rule needs to carry to
+                                    match this group, at least one. Labels are case-sensitive.
+                                  items:
+                                    maxLength: 128
+                                    minLength: 1
+                                    pattern: ^[A-Za-z0-9]([A-Za-z0-9._:/=-]{0,126}[A-Za-z0-9])?$
+                                    type: string
+                                  maxItems: 32
+                                  type: array
+                                  x-kubernetes-list-type: set
+                              required:
+                              - all
+                              type: object
+                              x-kubernetes-validations:
+                              - message: a label group needs at least one label
+                                rule: size(self.all) > 0
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                        x-kubernetes-validations:
+                        - message: includeRulesWithoutLabels can only be false when
+                            matchAny has at least one label group
+                          rule: '!has(self.includeRulesWithoutLabels) || self.includeRulesWithoutLabels
+                            || (has(self.matchAny) && size(self.matchAny) > 0)'
+                      transformationRules:
+                        description: The selection for transformation rules. This
+                          setting is optional.
+                        properties:
+                          includeRulesWithoutLabels:
+                            description: |-
+                              Whether rules without labels are kept. Setting it to false requires at least one group in matchAny. When it is
+                              false and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and
+                              logs a warning. This setting is optional, it defaults to true.
+                            type: boolean
+                          matchAny:
+                            description: |-
+                              The label groups. A rule is kept when it carries every label of at least one group. When absent or empty, every
+                              rule is kept. This setting is optional.
+                            items:
+                              description: RuleLabelGroup matches a rule that carries
+                                all of its labels.
+                              properties:
+                                all:
+                                  description: The labels a rule needs to carry to
+                                    match this group, at least one. Labels are case-sensitive.
+                                  items:
+                                    maxLength: 128
+                                    minLength: 1
+                                    pattern: ^[A-Za-z0-9]([A-Za-z0-9._:/=-]{0,126}[A-Za-z0-9])?$
+                                    type: string
+                                  maxItems: 32
+                                  type: array
+                                  x-kubernetes-list-type: set
+                              required:
+                              - all
+                              type: object
+                              x-kubernetes-validations:
+                              - message: a label group needs at least one label
+                                rule: size(self.all) > 0
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                        x-kubernetes-validations:
+                        - message: includeRulesWithoutLabels can only be false when
+                            matchAny has at least one label group
+                          rule: '!has(self.includeRulesWithoutLabels) || self.includeRulesWithoutLabels
+                            || (has(self.matchAny) && size(self.matchAny) > 0)'
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: includeRulesWithoutLabels can only be false when matchAny
+                    has at least one label group
+                  rule: '!has(self.includeRulesWithoutLabels) || self.includeRulesWithoutLabels
+                    || (has(self.matchAny) && size(self.matchAny) > 0)'
               sampling:
                 description: Configuration for the dash0sampling processor in the
                   collector pipeline.

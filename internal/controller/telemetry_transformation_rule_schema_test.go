@@ -50,6 +50,7 @@ var _ = Describe("Dash0TelemetryTransformationRule schema", func() {
 		rule := telemetryTransformationRuleSchemaFixture()
 		rule.Spec.Display = &dash0v1alpha1.Dash0TelemetryTransformationRuleDisplay{Name: "Checkout logs"}
 		rule.Spec.Priority = ptr.To(0)
+		rule.Spec.Labels = dash0common.RuleLabels{"cluster:small-a", "shared"}
 		rule.Spec.Conditions = []string{`resource.attributes["service.name"] == "checkout"`, `severity_number >= 17`}
 		rule.Spec.Transformations = []dash0v1alpha1.Dash0TelemetryTransformationRuleTransformation{
 			{Name: "Set attributes", Statements: []string{`set(attributes["first"], true)`, `set(body, "checkout")`}},

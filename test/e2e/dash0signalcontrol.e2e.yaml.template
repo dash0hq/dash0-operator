@@ -11,3 +11,12 @@ spec:
   sampling:
     decisionMakerEndpoint: {{ .DecisionMakerEndpoint | quote }}
   controlPlaneApiEndpoint: {{ .ControlPlaneApiEndpoint | quote }}
+  ruleSelection:
+    matchAny:
+      - all: ["cluster:e2e"]
+      - all: ["shared"]
+    includeRulesWithoutLabels: false
+    overrides:
+      filterRules: {}
+      transformationRules:
+        includeRulesWithoutLabels: true

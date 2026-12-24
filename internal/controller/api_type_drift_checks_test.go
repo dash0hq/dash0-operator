@@ -146,7 +146,6 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SamplingSpec](),
 		allowedDifferences: map[string]string{
-			"only in client: labels": "not supported by Dash0SamplingRule yet",
 			"required only in client: conditions.spec": "the custom resource does not require a spec for error " +
 				"conditions, which have no settings; transformToSamplingApiPayload adds an empty spec",
 			"type: conditions.spec.rate: string in CRD, number in client": "custom resources avoid floating point " +
@@ -158,9 +157,6 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.SpamFilterSpec](),
-		allowedDifferences: map[string]string{
-			"only in client: labels": "not supported by Dash0SpamFilter yet",
-		},
 	}},
 	{"Dash0SignalToMetrics", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0signaltometrics.yaml",
@@ -169,7 +165,6 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		clientType: reflect.TypeFor[dash0apiclient.SignalToMetricsSpec](),
 		allowedDifferences: map[string]string{
 			"only in client: alternativeDatasetId": "not supported by Dash0SignalToMetrics yet",
-			"only in client: labels":               "not supported by Dash0SignalToMetrics yet",
 			"only in client: targetDatasetMode":    "not supported by Dash0SignalToMetrics yet",
 		},
 	}},
@@ -178,18 +173,12 @@ var namedCrdSchemaDriftChecks = []namedCrdSchemaDriftCheck{
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TimeSeriesAggregationSpec](),
-		allowedDifferences: map[string]string{
-			"only in client: labels": "not supported by Dash0TimeSeriesAggregation yet",
-		},
 	}},
 	{"Dash0TelemetryTransformationRule", crdSchemaDriftCheck{
 		crdFile:    "operator.dash0.com_dash0telemetrytransformationrules.yaml",
 		version:    "v1alpha1",
 		schemaPath: "spec",
 		clientType: reflect.TypeFor[dash0apiclient.TelemetryTransformationRuleSpec](),
-		allowedDifferences: map[string]string{
-			"only in client: labels": "not supported by Dash0TelemetryTransformationRule yet",
-		},
 	}},
 	{"Dash0Dataset", crdSchemaDriftCheck{
 		crdFile:    "dash0.com_dash0datasets.yaml",
