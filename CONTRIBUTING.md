@@ -845,6 +845,27 @@ the Slack channel that also receives the results of the end-to-end tests (secret
 summaries have them as well. If a submission fails before its branch has been pushed, the workflow posts a failure
 message to that channel instead.
 
+Every day, the workflow `.github/workflows/community-catalogs-release-check.yaml` checks whether the catalogs that
+clusters install from have the latest release, once it has been published on GitHub for 48 hours: the OpenShift
+community catalog in each OpenShift version that `operators/dash0-operator/ci.yaml` of `community-operators-prod` lists
+(read via the API of the Red Hat Ecosystem Catalog), and the catalog image `quay.io/operatorhubio/catalog:latest` of
+operatorhub.io. A catalog that is behind is reported to the same Slack channel, on every run until it has caught up.
+Typical causes are a pull request that has not been opened or merged yet, workflow runs of a pull request to
+`k8s-operatorhub/community-operators` that wait for the approval of a maintainer of that repository (the first pull
+request of each author), a run of the release workflow of `k8s-operatorhub/community-operators` after the merge that is
+still waiting for other runs or has failed (see the Actions runs of that repository), and a failed pipeline in
+`community-operators-prod`, e.g. of the catalog update pull request that `rh-operator-bundle-bot` opens after the
+merge. In `community-operators-prod`, the comment `/pipeline restart operator-hosted-pipeline` restarts the
+tests before the merge and `/pipeline restart operator-release-pipeline` the release after the merge (see
+"Troubleshooting for Community Operators" above). In `k8s-operatorhub/community-operators`, the comment `/retest`
+restarts failed tests. A release that is left out on purpose is reported as well, until a newer release is in that
+catalog. A catalog that cannot be checked, e.g. because one of its sources is unavailable, is reported as not checked,
+and the other catalog is checked anyway; the workflow run has the error. A failure message without any line for a
+catalog means that the release to check could not be determined or that the job did not finish. A run that succeeds
+after a failed one reports the resolution to the channel, except for manual runs with a `version`: their failure
+messages are not followed by a resolution message. If the previous run cannot be determined, e.g. because the GitHub
+API is unavailable, the resolution is reported anyway.
+
 ## Testing with Kyverno
 
 [test-resources/bin/deploy-kyverno.sh](test-resources/bin/deploy-kyverno.sh) installs Kyverno and the upstream Kyverno

@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: Copyright 2026 Dash0 Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Community Catalogs Release Check
+# Manual runs that check a given version have a title of their own, so that the step "previous" can leave them out.
+run-name: ${{ inputs.version && format('{0} of {1}', github.workflow, inputs.version) || github.workflow }}
+
+# Checks every day whether the OpenShift community catalog and the catalog of operatorhub.io have the latest release,
+# which becomes due 48 hours after it has been published on GitHub, see
+# .github/workflows/scripts/community-catalogs-release-check.sh. The pipelines that publish a submission after its pull
+# request has been merged can fail without notifying anyone, so a catalog that is behind is reported to the Slack
+# channel given by SLACK_CHANNEL_ID, on every run until it has caught up. The next run that succeeds reports the
+# resolution to the same channel. Manual runs that check a given version take no part in this: a failure that they
+# report is not followed by a resolution.
+
+on:
+  schedule:
+    - cron: "20 08 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          The release to check (x.y.z), no matter when it was published. Without it, the highest release that has been
+          published more than 48 hours ago is checked.
+        type: string
+        required: false
+
+# Runs one after the other, so that overlapping runs do not both report the resolution. With queue: max, a waiting run
+# is not canceled when another one is queued (up to 100 waiting runs).
+concurrency:
+  group: community-catalogs-release-check-concurrency-group
+  queue: max
+
+jobs:
+  check_community_catalogs:
+    name: Check the Community Catalogs for the Latest Release
+    runs-on: ubuntu-latest
+    # The steps that install opm and each request of the script have time limits of their own, the job timeout is above
+    # their sum, so that an unresponsive source does not keep the other catalog from being checked.
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # make opm uses go env to determine the operating system and architecture of the opm binary. Only the check of the
+      # operatorhub.io catalog needs opm: without it, the script reports that catalog as not checked and still checks
+      # the OpenShift community catalog. A step that exceeds its timeout fails, which continue-on-error covers too.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+
+      - name: install opm
+        continue-on-error: true
+        timeout-minutes: 3
+        run: make opm
+
+      - name: run check
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          .github/workflows/scripts/community-catalogs-release-check.sh
+
+      # Compares with the completed run or attempt that started last, among the runs with the default title (scheduled
+      # runs and manual runs without version) on the same branch, so that a manual run on another branch, e.g. to test a
+      # change, does not affect the runs on the default branch. The run list has only the latest attempt of each run
+      # (startedAt is its start), so for each run that is being re-run, this one included, the previous attempt is
+      # added. Only the conclusions success, failure, cancelled and timed_out count, which leaves out e.g. a
+      # startup_failure. If this step fails, the resolution is reported anyway, as it holds true either way.
+      - name: determine the conclusion of the previous run
+        id: previous
+        if: success() && !inputs.version
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow_file=${GITHUB_WORKFLOW_REF%%@*}
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "${workflow_file##*/}" --branch "$GITHUB_REF_NAME" \
+            --limit 100 --json databaseId,displayTitle,status,conclusion,startedAt,attempt \
+            --jq 'map(select(.displayTitle == env.GITHUB_WORKFLOW))')
+          for previous_attempt in $(jq -r '.[] | select(.status != "completed" and .attempt > 1)
+              | "\(.databaseId)/attempts/\(.attempt - 1)"' <<< "$runs"); do
+            attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$previous_attempt" \
+              --jq '{status, conclusion, startedAt: .run_started_at}')
+            runs=$(jq --argjson attempt "$attempt" '. + [$attempt]' <<< "$runs")
+          done
+          conclusion=$(jq -r 'map(select(.status == "completed"
+              and (.conclusion | IN("success", "failure", "cancelled", "timed_out"))))
+            | max_by(.startedAt).conclusion // ""' <<< "$runs")
+          echo "conclusion of the previous run: ${conclusion:-none}"
+          echo "conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+
+      - name: send Slack notification on resolution
+        id: resolution
+        if: >-
+          success() && !inputs.version && (steps.previous.outcome == 'failure'
+          || contains(fromJSON('["failure", "cancelled", "timed_out"]'), steps.previous.outputs.conclusion))
+        uses: ./.github/actions/slack-notification
+        with:
+          status: success
+          subject: Community catalogs release check
+          botToken: ${{ secrets.SLACK_BOT_TOKEN }}
+          channelId: ${{ secrets.SLACK_CHANNEL_ID }}
+          extraContext: |
+            Resolved: all community catalogs have the release ${{ steps.check.outputs.version }} or a newer one
+
+      # cancelled() covers a job that exceeds timeout-minutes, for which failure() is false. A manual cancellation is
+      # reported as a failure as well. If only the resolution could not be sent, the run fails without a failure
+      # message, and the next run sends the resolution again.
+      - name: send Slack notification on failure
+        if: (failure() || cancelled()) && steps.resolution.outcome != 'failure'
+        uses: ./.github/actions/slack-notification
+        with:
+          status: failure
+          subject: Community catalogs release check
+          botToken: ${{ secrets.SLACK_BOT_TOKEN }}
+          channelId: ${{ secrets.SLACK_CHANNEL_ID }}
+          extraContext: ${{ steps.check.outputs.findings }}
