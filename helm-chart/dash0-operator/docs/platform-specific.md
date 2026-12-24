@@ -23,8 +23,24 @@ This document provides platform-specific guidance, compatibility notes, and work
 
 ## Notes on AWS EKS
 
-If your telemetry from an AWS EKS cluster is missing `cloud.provider`, `cloud.platform` and other `cloud.*` resource attributes, refer to the [resource detection processor documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md#amazon-eks).
-In particular, make sure that [IMDS](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-metadata.html) is available on your EKS nodes.
+On EKS, the collector DaemonSet adds the resource attributes `cloud.provider` (`aws`), `cloud.platform` (`aws_eks`) and `cloud.region` to the telemetry it processes.
+The operator reads the region from the OIDC issuer of the cluster (`https://oidc.eks.<region>.amazonaws.com/id/<id>`) in its own service account token, which needs no AWS permissions.
+The collector DaemonSet also adds `cloud.availability_zone` from the `topology.kubernetes.io/zone` label of the node.
+
+To add `cloud.account.id` as well, set `operator.aws.accountId` to the AWS account ID of the cluster:
+
+```yaml
+operator:
+  aws:
+    accountId: "123456789012"
+```
+
+The account ID needs to be a quoted string; on the command line, use `--set-string operator.aws.accountId=123456789012` instead of `--set`.
+If `operator.aws.accountId` is not set and the service account of the operator manager has an IAM role ([IRSA](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)), the operator uses the account ID of that role.
+
+These attributes only fill in what the [resource detection processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md#amazon-eks) has not detected.
+On nodes where the collector pods can reach [IMDS](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-metadata.html), the resource detection processor adds the `cloud.*` attributes and the `host.*` attributes of the node.
+On nodes with an IMDS hop limit of 1, for example on EKS Auto Mode, the collector pods cannot reach IMDS, since they do not use the host network.
 
 ## Notes on GKE Autopilot
 

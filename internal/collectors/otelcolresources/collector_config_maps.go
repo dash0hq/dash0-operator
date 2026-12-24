@@ -22,6 +22,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/targetallocator/taresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 )
 
 const (
@@ -186,6 +187,7 @@ type collectorConfigurationTemplateValues struct {
 	IsGkeAutopilot                                   bool
 	PseudoClusterUid                                 string
 	ClusterName                                      string
+	Eks                                              *cluster.EksCluster
 	OperatorVersion                                  string
 	NamespacesWithLogCollection                      []string
 	NamespacesWithEventCollection                    []string
@@ -676,6 +678,7 @@ func newCollectorConfigurationTemplateValues(
 		IsGkeAutopilot:                                   config.IsGkeAutopilot,
 		PseudoClusterUid:                                 string(config.PseudoClusterUid),
 		ClusterName:                                      config.ClusterName,
+		Eks:                                              config.Eks,
 		OperatorVersion:                                  config.Images.GetOperatorVersion(),
 		NamespacesWithLogCollection:                      namespacesWithLogCollection,
 		NamespacesWithEventCollection:                    namespacesWithEventCollection,

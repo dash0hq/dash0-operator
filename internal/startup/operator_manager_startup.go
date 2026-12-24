@@ -185,6 +185,7 @@ type commandLineArguments struct {
 	signalControlSceOnlyMode                                              bool
 	forceUseOpenTelemetryCollectorServiceUrl                              bool
 	isGkeAutopilot                                                        bool
+	awsAccountId                                                          string
 	isOpenShift                                                           bool
 	disableOpenTelemetryCollectorHostPorts                                bool
 	otlpGrpcHostPort                                                      int
@@ -832,6 +833,19 @@ func defineCommandLineArguments(fs *flag.FlagSet) *commandLineArguments {
 		"dash0-gke-autopilot",
 		false,
 		"Whether the operator is running on GKE Autopilot.",
+	)
+	fs.Func(
+		"dash0-aws-account-id",
+		"The AWS account ID of the cluster (twelve digits). On EKS, the collector daemonset adds it as the resource "+
+			"attribute cloud.account.id. If not set, the account ID is taken from the IAM role of the operator manager "+
+			"(IRSA), if it has one. Ignored on clusters that are not EKS clusters.",
+		func(value string) error {
+			if value != "" && !cluster.IsValidAwsAccountId(value) {
+				return fmt.Errorf("the AWS account ID must have twelve digits, but was %q", value)
+			}
+			cliArgs.awsAccountId = value
+			return nil
+		},
 	)
 	fs.BoolVar(
 		&cliArgs.isOpenShift,
@@ -1959,6 +1973,8 @@ func startOperatorManager(
 		cliArgs.ebpfProfilerServiceAccountName,
 		"is GKE Autopilot",
 		cliArgs.isGkeAutopilot,
+		"AWS account ID",
+		cliArgs.awsAccountId,
 		"is OpenShift",
 		cliArgs.isOpenShift,
 
@@ -2205,8 +2221,15 @@ func startDash0Controllers(
 		}
 
 		var nodeSELinuxIndication cluster.NodeSELinuxIndication
+		var eksCluster *cluster.EksCluster
 		if !cliArgs.signalControlSceOnlyMode {
 			nodeSELinuxIndication = cluster.DetectNodeSELinuxIndication(ctx, clientset, setupLog)
+			eksCluster = cluster.DetectEksCluster(
+				cluster.ServiceAccountTokenPath,
+				cliArgs.awsAccountId,
+				os.Getenv("AWS_ROLE_ARN"),
+				setupLog,
+			)
 		}
 		collectorConfig := util.CollectorConfig{
 			Images:                                 images,
@@ -2229,6 +2252,7 @@ func startDash0Controllers(
 			KubeletStatsAutoDetectEndpoint:         envVars.kubeletStatsAutoDetectEndpoint,
 			KubeletStatsReceiverConfig:             envVars.kubeletStatsReceiverConfig,
 			PseudoClusterUid:                       clusterUid,
+			Eks:                                    eksCluster,
 			KubernetesApiServerVersion:             kubernetesApiServerVersionInfo,
 			IsIPv6Cluster:                          isIPv6Cluster,
 			IsDocker:                               isDocker,

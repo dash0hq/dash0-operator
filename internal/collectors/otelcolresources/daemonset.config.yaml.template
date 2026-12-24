@@ -686,8 +686,15 @@ processors:
       - container.image.name
       - container.image.tag
       - container.image.tags
-      {{- if or .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
+      {{- if or .Eks .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
       labels:
+        {{- if .Eks }}
+        # Does not overwrite the availability zone the resource_detection processor read from the instance metadata
+        # service.
+        - tag_name: cloud.availability_zone
+          key: topology.kubernetes.io/zone
+          from: node
+        {{- end }}
         {{- if .CollectNamespaceLabelsAndAnnotationsEnabled }}
         - tag_name: k8s.namespace.label.$$1
           key_regex: (.*)
@@ -703,6 +710,8 @@ processors:
           key_regex: (.*)
           from: pod
         {{- end }}
+      {{- end }}
+      {{- if or .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
       annotations:
         {{- if .CollectNamespaceLabelsAndAnnotationsEnabled }}
         - tag_name: k8s.namespace.annotation.$$1
@@ -773,8 +782,15 @@ processors:
       - container.image.name
       - container.image.tag
       - container.image.tags
-      {{- if or .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
+      {{- if or .Eks .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
       labels:
+        {{- if .Eks }}
+        # Does not overwrite the availability zone the resource_detection processor read from the instance metadata
+        # service.
+        - tag_name: cloud.availability_zone
+          key: topology.kubernetes.io/zone
+          from: node
+        {{- end }}
         {{- if .CollectNamespaceLabelsAndAnnotationsEnabled }}
         - tag_name: k8s.namespace.label.$$1
           key_regex: (.*)
@@ -790,6 +806,8 @@ processors:
           key_regex: (.*)
           from: pod
         {{- end }}
+      {{- end }}
+      {{- if or .CollectNamespaceLabelsAndAnnotationsEnabled .CollectPodLabelsAndAnnotationsEnabled .CollectNodeLabelsAndAnnotationsEnabled }}
       annotations:
         {{- if .CollectNamespaceLabelsAndAnnotationsEnabled }}
         - tag_name: k8s.namespace.annotation.$$1
@@ -912,7 +930,9 @@ processors:
       - set(attributes["service.name"], attributes["k8s.pod.label.app.kubernetes.io/name"])         where attributes["service.name"] == nil and attributes["k8s.pod.label.app.kubernetes.io/name"] != nil
   {{- end }}
 
-  # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. The
+  # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. On EKS, it
+  # also adds the cloud.* attributes of the cluster unless already present, since the resource_detection processor
+  # cannot read them from the instance metadata service on nodes with a hop limit of 1. The
   # k8s_attributes processor only adds k8s.cluster.uid on pod-scoped telemetry, see
   # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49717. Since all telemetry collected here
   # originates from this cluster, we add k8s.cluster.uid here for all telemetry.
@@ -926,6 +946,14 @@ processors:
         - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
         {{- end }}
         - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+        {{- with .Eks }}
+        - 'set(resource.attributes["cloud.provider"], "aws") where resource.attributes["cloud.provider"] == nil'
+        - 'set(resource.attributes["cloud.platform"], "aws_eks") where resource.attributes["cloud.platform"] == nil'
+        - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
+        {{- if .AccountId }}
+        - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+        {{- end }}
+        {{- end }}
         - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
         - 'set(resource.attributes["dash0.operator.collector_role"], "daemonset")'
         - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
@@ -937,6 +965,14 @@ processors:
         - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
         {{- end }}
         - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+        {{- with .Eks }}
+        - 'set(resource.attributes["cloud.provider"], "aws") where resource.attributes["cloud.provider"] == nil'
+        - 'set(resource.attributes["cloud.platform"], "aws_eks") where resource.attributes["cloud.platform"] == nil'
+        - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
+        {{- if .AccountId }}
+        - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+        {{- end }}
+        {{- end }}
         - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
         - 'set(resource.attributes["dash0.operator.collector_role"], "daemonset")'
         - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
@@ -948,6 +984,14 @@ processors:
         - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
         {{- end }}
         - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+        {{- with .Eks }}
+        - 'set(resource.attributes["cloud.provider"], "aws") where resource.attributes["cloud.provider"] == nil'
+        - 'set(resource.attributes["cloud.platform"], "aws_eks") where resource.attributes["cloud.platform"] == nil'
+        - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
+        {{- if .AccountId }}
+        - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+        {{- end }}
+        {{- end }}
         - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
         - 'set(resource.attributes["dash0.operator.collector_role"], "daemonset")'
         - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
@@ -960,6 +1004,14 @@ processors:
         - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .ClusterName }}) where resource.attributes["k8s.cluster.name"] == nil'
         {{- end }}
         - 'set(resource.attributes["k8s.cluster.uid"], "{{ .PseudoClusterUid }}") where resource.attributes["k8s.cluster.uid"] == nil'
+        {{- with .Eks }}
+        - 'set(resource.attributes["cloud.provider"], "aws") where resource.attributes["cloud.provider"] == nil'
+        - 'set(resource.attributes["cloud.platform"], "aws_eks") where resource.attributes["cloud.platform"] == nil'
+        - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
+        {{- if .AccountId }}
+        - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+        {{- end }}
+        {{- end }}
         - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
         - 'set(resource.attributes["dash0.operator.collector_role"], "daemonset")'
         - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'

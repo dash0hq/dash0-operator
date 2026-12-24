@@ -282,6 +282,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		OtlpHttpHostPort:            ResolveOtlpHttpHostPort(m.collectorConfig.OtlpHttpHostPort),
 		DaemonSetServiceAccountName: m.collectorConfig.DaemonSetServiceAccountName,
 		ClusterName:                 clusterName,
+		Eks:                         m.collectorConfig.Eks,
 		PseudoClusterUid:            m.collectorConfig.PseudoClusterUid,
 		Images:                      m.collectorConfig.Images,
 		IsIPv6Cluster:               m.collectorConfig.IsIPv6Cluster,

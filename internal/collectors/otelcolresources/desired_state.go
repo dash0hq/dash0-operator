@@ -29,6 +29,7 @@ import (
 	"github.com/dash0hq/dash0-operator/images/pkg/common"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
 )
 
@@ -157,6 +158,9 @@ type oTelColConfig struct {
 	IsIPv6Cluster               bool
 	IsGkeAutopilot              bool
 	IsOpenShift                 bool
+	// Eks holds the AWS facts of the cluster that the collector daemonset adds as cloud.* resource attributes, nil if
+	// the cluster is not an EKS cluster.
+	Eks *cluster.EksCluster
 	// ServiceTrafficDistribution is the value for spec.trafficDistribution on the operator's services, or nil when the
 	// Kubernetes version does not enable the field by default. See cluster.ResolveServiceTrafficDistribution.
 	ServiceTrafficDistribution *string
