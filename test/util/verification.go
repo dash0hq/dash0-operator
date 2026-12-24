@@ -538,7 +538,7 @@ func verifyManagedFields(managedFields []metav1.ManagedFieldsEntry, opts ...Veri
 		Expect(managedFieldsFromOperator).To(HaveLen(1))
 		managedField := managedFieldsFromOperator[0]
 		Expect(string(managedField.Operation)).To(Equal("Update"))
-		fields := string(managedField.FieldsV1.Raw)
+		fields := managedField.FieldsV1.GetRawString()
 		Expect(fields).To(ContainSubstring("f:labels"))
 	} else {
 		Expect(managedFieldsFromOperator).To(HaveLen(0))

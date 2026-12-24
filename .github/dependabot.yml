@@ -57,9 +57,9 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     ignore:
-      # The fake client and the controllertest package of sigs.k8s.io/controller-runtime v0.25.3 and test/util (which
-      # uses metav1.FieldsV1.Raw) do not compile against the k8s.io modules v0.38.x. Remove these entries together with
-      # the update to a controller-runtime release that supports them.
+      # The fake client and the controllertest package of sigs.k8s.io/controller-runtime v0.25.3 do not compile against
+      # the k8s.io modules v0.38.x. Remove these entries together with the update to a controller-runtime release that
+      # supports them.
       - dependency-name: "k8s.io/api"
         versions: [">= 0.38.0, < 0.39.0"]
       - dependency-name: "k8s.io/apiextensions-apiserver"
