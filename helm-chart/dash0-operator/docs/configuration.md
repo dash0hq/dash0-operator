@@ -55,9 +55,11 @@ Here is a list of configuration options for this resource:
     * <a href="#operatorconfigurationresource.spec.export.dash0.authorization.token"><span id="operatorconfigurationresource.spec.export.dash0.authorization.token">**`spec.export.dash0.authorization.token`**</span></a>: Replace the value in the example above with the Dash0 authorization token of your organization.
       The authorization token for your Dash0 organization can be copied from https://app.dash0.com/settings/auth-tokens.
       The prefix `Bearer ` must not be included in the value.
-      Note that the value will be rendered verbatim into a Kubernetes ConfigMap object.
+      Note that the value will be stored verbatim in this resource and in the pod specifications of several workloads that the operator manages, for example its OpenTelemetry collectors.
+      With Helm, it is also stored in the container arguments of the operator manager (`operator.dash0Export.token`) or in a ConfigMap (`operator.exports`).
       Anyone with API access to the Kubernetes cluster will be able to read the value.
       Use the `secretRef` property and a Kubernetes secret if you want to avoid that.
+      Neither option protects the token from users who can write Dash0Monitoring resources, see [Write Access to Dash0 Monitoring Resources](#write-access-to-dash0-monitoring-resources).
 
     * <a href="#operatorconfigurationresource.spec.export.dash0.authorization.secretRef"><span id="operatorconfigurationresource.spec.export.dash0.authorization.secretRef">**`spec.export.dash0.authorization.secretRef`**</span></a>: A reference to an existing Kubernetes secret in the Dash0 operator's namespace.
       See the section [Using a Kubernetes Secret for the Dash0 Authorization Token](#using-a-kubernetes-secret-for-the-dash0-authorization-token) for an example file that uses a `secretRef`.
@@ -365,6 +367,21 @@ or, alternatively, by using the `dash0-monitoring.yaml` file created earlier:
 ```console
 kubectl delete --namespace my-nodejs-applications -f dash0-monitoring.yaml
 ```
+
+### Write Access to Dash0 Monitoring Resources
+
+> **Warning:** Users who can write Dash0Monitoring resources can obtain the value of every secret in the operator namespace and the tokens of all exports, including tokens that are provided as literal values.
+
+This usually includes the token for the Dash0 API.
+An environment variable reference with an invalid name, such as `${env:invalid-name}`, stops telemetry collection in all namespaces, since the OpenTelemetry collectors cannot resolve it and exit when they load their configuration.
+
+Recommendation: Grant write access to Dash0Monitoring resources only to users who may see these secrets and tokens, and install the operator into a namespace of its own.
+
+With Helm, users only have write access if one of their roles grants it explicitly.
+With OLM, every user with the role `admin` or `edit` in a namespace can write the Dash0Monitoring resources of that namespace, because [OLM adds the permissions for the custom resources of an operator to these roles](https://olm.operatorframework.io/docs/concepts/crds/operatorgroup/#rbac), and restores them if they are removed.
+On OpenShift, this applies to every authenticated user by default, since every authenticated user can create projects and gets the role `admin` in them.
+To restrict this access, reject such requests during admission, for example with a [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
+With the Helm CLI, a literal token that has been removed from the Helm values stays exposed until the last revision that contains it is gone, since [Helm keeps the values of previous revisions](https://helm.sh/docs/topics/advanced/#storage-backends) in secrets in the operator namespace.
 
 ### Additional Configuration Per Namespace
 
@@ -997,6 +1014,7 @@ See [Disabling Auto-Instrumentation for a Runtime in the Whole Cluster](auto-ins
 
 If you want to provide the Dash0 authorization token via a Kubernetes secret instead of providing the token as a string, create the secret in the namespace where the Dash0 operator is installed.
 This also applies when providing a per-namespace export and API-sync config via a monitoring resource, i.e. the operator will always try to look up the auth token secret in the operator namespace.
+As a consequence, users who can write Dash0Monitoring resources can obtain the value of every secret in the operator namespace, see [Write Access to Dash0 Monitoring Resources](#write-access-to-dash0-monitoring-resources).
 If you followed the guide above, the name of that namespace is `dash0-system`.
 The authorization token for your Dash0 organization can be copied from https://app.dash0.com/settings/auth-tokens.
 You can freely choose the name of the secret and the key of the token within the secret.
