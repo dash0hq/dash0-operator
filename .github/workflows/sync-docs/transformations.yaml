@@ -220,7 +220,6 @@ files:
     description: Let Dash0, for example its observability and SRE assistant Agent0, run read-only kubectl commands in your cluster, and learn about the security mechanisms around it.
     tags:
       - agent0
-      - kubectl
       - kubernetes
       - ai-assisted-observability
       - dash0-operator
