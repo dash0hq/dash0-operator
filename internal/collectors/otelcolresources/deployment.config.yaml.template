@@ -106,6 +106,8 @@ receivers:
         enabled: true
       k8s.namespace.phase:
         enabled: false
+      k8s.pod.status_reason:
+        enabled: true
   {{- end }}
 
   {{- if $hasEventCollectionEnabledForAtLeastOneNamespace }}
