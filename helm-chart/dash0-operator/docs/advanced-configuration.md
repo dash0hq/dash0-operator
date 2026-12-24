@@ -792,6 +792,7 @@ spec:
 
 The secret has to exist in the namespace of the Dash0 operator (that is, the namespace the operator has been deployed to).
 The `valueFrom.secretKeyRef` mechanism is supported for both `grpc` and `http` exports, and works the same way for header values provided via a Dash0 monitoring resource.
+As a consequence, users who can write Dash0Monitoring resources can obtain the value of every secret in the operator namespace, see [Write Access to Dash0 Monitoring Resources](configuration.md#write-access-to-dash0-monitoring-resources).
 
 ### Exporting to Multiple Backends
 
