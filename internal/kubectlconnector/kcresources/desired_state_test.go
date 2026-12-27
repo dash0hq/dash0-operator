@@ -28,7 +28,7 @@ import (
 const (
 	testOperatorNamespace = "dash0-system"
 	testNamePrefix        = "dash0-operator-test"
-	testImage             = "ghcr.io/dash0hq/kubectl-connector:1.2.3"
+	testImage             = "ghcr.io/dash0hq/agent0-connector:1.2.3"
 	testPseudoClusterUid  = "test-cluster-uid"
 )
 
@@ -814,7 +814,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				}))
 				Expect(container.Env).To(ContainElement(corev1.EnvVar{
 					Name: "OTEL_RESOURCE_ATTRIBUTES",
-					Value: "service.namespace=dash0-operator,service.name=kubectl-connector,service.version=" +
+					Value: "service.namespace=dash0-operator,service.name=agent0-connector,service.version=" +
 						OperatorVersionTest,
 				}))
 			})

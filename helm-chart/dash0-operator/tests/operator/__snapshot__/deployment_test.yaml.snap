@@ -93,7 +93,7 @@ deployment should match snapshot (default values):
                 - name: DASH0_FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE
                   value: ghcr.io/dash0hq/filelog-offset-volume-ownership:0.0.0
                 - name: DASH0_KUBECTL_CONNECTOR_IMAGE
-                  value: ghcr.io/dash0hq/kubectl-connector:0.0.0
+                  value: ghcr.io/dash0hq/agent0-connector:0.0.0
                 - name: DASH0_SYNTHETICS_WORKER_IMAGE
                   value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
                 - name: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION
@@ -286,7 +286,7 @@ deployment should match snapshot when using cert-manager:
                 - name: DASH0_FILELOG_OFFSET_VOLUME_OWNERSHIP_IMAGE
                   value: ghcr.io/dash0hq/filelog-offset-volume-ownership:0.0.0
                 - name: DASH0_KUBECTL_CONNECTOR_IMAGE
-                  value: ghcr.io/dash0hq/kubectl-connector:0.0.0
+                  value: ghcr.io/dash0hq/agent0-connector:0.0.0
                 - name: DASH0_SYNTHETICS_WORKER_IMAGE
                   value: ghcr.io/dash0hq/dash0-synthetics-worker:0.4.0
                 - name: DASH0_ENABLE_DOTNET_AUTO_INSTRUMENTATION

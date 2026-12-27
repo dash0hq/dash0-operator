@@ -27,7 +27,12 @@ import (
 // DeploymentName, ServiceAccountName, ClusterRoleName and ClusterRoleBindingName.
 const (
 	kubectlConnectorNameSuffix = "kubectl-connector"
-	containerName              = "kubectl-connector"
+
+	// containerName keeps the name from before the rename, as does the image ghcr.io/dash0hq/agent0-connector: the GKE
+	// Autopilot WorkloadAllowlist the connector pod matches (gkeAutopilotAllowlistValue) only accepts this container name
+	// and image. Both are renamed together with the switch to an allowlist version that accepts kubectl-connector. The
+	// container name is also the service.name of the connector's self-monitoring telemetry.
+	containerName = "agent0-connector"
 
 	// legacyNameSuffix is the name under which operator versions before the rename (0.159.0 up to the last release with
 	// the name agent0-connector) created the kubectl connector resources, for example "<namePrefix>-agent0-connector". The

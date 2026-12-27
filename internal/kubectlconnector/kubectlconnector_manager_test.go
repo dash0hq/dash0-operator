@@ -40,7 +40,7 @@ func newResourceManager() *kcresources.KubectlConnectorResourceManager {
 		k8sClient.Scheme(),
 		OperatorManagerDeployment,
 		util.Agent0ConnectorConfig{
-			Images:            util.Images{Agent0ConnectorImage: "ghcr.io/dash0hq/kubectl-connector:test"},
+			Images:            util.Images{Agent0ConnectorImage: "ghcr.io/dash0hq/agent0-connector:test"},
 			OperatorNamespace: OperatorNamespace,
 			NamePrefix:        agent0ConnectorTestNamePrefix,
 			ServerAddress:     "https://example.com:4317",
