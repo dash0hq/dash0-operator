@@ -347,7 +347,7 @@ if [[ "$use_local_chart" = "true" ]]; then
   helm_command+=" --set operator.targetAllocatorImage.repository=${image_repository_prefix}target-allocator"
   helm_command+=" --set operator.targetAllocatorImage.tag=$image_tag"
   helm_command+=" --set operator.targetAllocatorImage.pullPolicy=Always"
-  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}kubectl-connector"
+  helm_command+=" --set operator.kubectlConnectorImage.repository=${image_repository_prefix}agent0-connector"
   helm_command+=" --set operator.kubectlConnectorImage.tag=$image_tag"
   helm_command+=" --set operator.kubectlConnectorImage.pullPolicy=Always"
   helm_command+=" --set operator.debuginfoProxyImage.repository=${image_repository_prefix}debuginfo-proxy"
