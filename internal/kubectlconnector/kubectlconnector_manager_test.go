@@ -167,7 +167,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		Expect(status.Deployed).To(BeFalse())
 		Expect(status.Reason).To(Equal(StatusReasonDisabled))
 		Expect(status.Message).To(ContainSubstring("disabled in the Dash0 operator configuration resource"))
-		Expect(recordedEvents()).To(ContainElement(ContainSubstring("Agent0ConnectorDisabled")))
+		Expect(recordedEvents()).To(ContainElement(ContainSubstring("KubectlConnectorDisabled")))
 	})
 
 	It("honors an opt-out in the deprecated spec.agent0Connector.enabled of an existing resource", func() {
@@ -225,7 +225,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		Expect(resource.Status.KubectlConnector.Deployed).To(BeTrue())
 		Expect(resource.Status.KubectlConnector.LastTransitionTime.UTC()).To(Equal(previousTransition.UTC()))
 		Expect(resource.Status.Agent0Connector).To(Equal(resource.Status.KubectlConnector))
-		Expect(recordedEvents()).ToNot(ContainElement(ContainSubstring("Agent0ConnectorDeployed")))
+		Expect(recordedEvents()).ToNot(ContainElement(ContainSubstring("KubectlConnectorDeployed")))
 	})
 
 	It("reports the kubectl connector as disabled only once while it stays disabled", func() {
@@ -233,7 +233,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		manager := newManager()
 		_, err := manager.ReconcileKubectlConnector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(recordedEvents()).To(ContainElement(ContainSubstring("Agent0ConnectorDisabled")))
+		Expect(recordedEvents()).To(ContainElement(ContainSubstring("KubectlConnectorDisabled")))
 
 		// Reconciling again must not queue the event a second time, the outcome has not changed.
 		_, err = manager.ReconcileKubectlConnector(ctx, TriggeredByDash0OperatorConfigurationResourceReconcile)
@@ -276,7 +276,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		expectAgent0ConnectorResourcesToExist(ctx)
 
 		manager.UpdateExtraConfig(ctx, util.ExtraConfig{
-			Agent0ConnectorTolerations: []corev1.Toleration{
+			KubectlConnectorTolerations: []corev1.Toleration{
 				{
 					Key:      "kubectl-connector-key",
 					Operator: corev1.TolerationOpExists,
@@ -299,7 +299,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		leaderElection.SetLeader(false)
 
 		manager.UpdateExtraConfig(ctx, util.ExtraConfig{
-			Agent0ConnectorTolerations: []corev1.Toleration{{Key: "kubectl-connector-key", Operator: corev1.TolerationOpExists}},
+			KubectlConnectorTolerations: []corev1.Toleration{{Key: "kubectl-connector-key", Operator: corev1.TolerationOpExists}},
 		}, logd.FromContext(ctx))
 		expectAgent0ConnectorResourcesToNotExist(ctx)
 
@@ -333,9 +333,9 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		}
 		CreateOperatorConfigurationResourceWithSpec(ctx, k8sClient, spec)
 		manager := newManagerWithExtraConfig(util.ExtraConfig{
-			Agent0ConnectorMaxConcurrentCommands:  3,
-			Agent0ConnectorAllowedKubectlCommands: map[string]bool{"get": true},
-			Agent0ConnectorTolerations: []corev1.Toleration{
+			KubectlConnectorMaxConcurrentCommands:  3,
+			KubectlConnectorAllowedKubectlCommands: map[string]bool{"get": true},
+			KubectlConnectorTolerations: []corev1.Toleration{
 				{Key: "helm-key", Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule},
 			},
 		})
@@ -388,7 +388,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		Expect(status.Message).To(ContainSubstring(`the verb "delete" is not allowed`))
 		Expect(status.LastTransitionTime).ToNot(BeZero())
 
-		Expect(recordedEvents()).To(ConsistOf(ContainSubstring("Agent0ConnectorNotDeployed")))
+		Expect(recordedEvents()).To(ConsistOf(ContainSubstring("KubectlConnectorNotDeployed")))
 	})
 
 	It("keeps the operator configuration resource available while the kubectl connector is misconfigured", func() {
@@ -438,7 +438,7 @@ var _ = Describe("The kubectl connector manager", Ordered, func() {
 		status := expectAgent0ConnectorStatus(ctx)
 		Expect(status.Deployed).To(BeTrue())
 		Expect(status.Reason).To(Equal(StatusReasonDeployed))
-		Expect(recordedEvents()).To(ConsistOf(ContainSubstring("Agent0ConnectorDeployed")))
+		Expect(recordedEvents()).To(ConsistOf(ContainSubstring("KubectlConnectorDeployed")))
 		expectAgent0ConnectorResourcesToExist(ctx)
 	})
 
@@ -490,7 +490,7 @@ func disableAgent0ConnectorInOperatorConfigurationResource(ctx context.Context) 
 // extraConfigWithWriteVerb returns custom cluster role rules with a write verb, e.g. an invalid configuration.
 func extraConfigWithWriteVerb() util.ExtraConfig {
 	return util.ExtraConfig{
-		Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+		KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 			{
 				APIGroups: []string{""},
 				Resources: []string{"pods"},

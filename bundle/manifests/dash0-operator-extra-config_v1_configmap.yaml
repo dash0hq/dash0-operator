@@ -189,15 +189,15 @@ data:
             operator: In
             values:
             - linux
-    agent0ConnectorContainerResources:
+    kubectlConnectorContainerResources:
       gomemlimit: ""
       limits:
         memory: 256Mi
       requests:
         memory: 64Mi
-    agent0ConnectorMaxConcurrentCommands: 2
-    agent0ConnectorEnablePprof: false
-    agent0ConnectorAllowedKubectlCommands:
+    kubectlConnectorMaxConcurrentCommands: 2
+    kubectlConnectorEnablePprof: false
+    kubectlConnectorAllowedKubectlCommands:
       api-resources: true
       api-versions: true
       auth: true
@@ -208,9 +208,9 @@ data:
       logs: false
       top: true
       version: true
-    agent0ConnectorTolerations:
+    kubectlConnectorTolerations:
       []
-    agent0ConnectorNodeAffinity:
+    kubectlConnectorNodeAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
         nodeSelectorTerms:
         - matchExpressions:

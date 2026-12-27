@@ -207,7 +207,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 	Context("when custom cluster role rules are configured", func() {
 		It("grants the custom rules instead of the default rules", func() {
 			created, _, err := manager.CreateOrUpdateKubectlConnectorResources(ctx, util.ExtraConfig{
-				Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+				KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 					{
 						APIGroups: []string{""},
 						Resources: []string{"configmaps", "pods"},
@@ -231,7 +231,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 
 		It("falls back to the default rules when the custom rules are removed again", func() {
 			created, _, err := manager.CreateOrUpdateKubectlConnectorResources(ctx, util.ExtraConfig{
-				Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+				KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 					{
 						APIGroups: []string{""},
 						Resources: []string{"pods"},
@@ -262,7 +262,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 		It("aborts and creates nothing when the custom rules are not read-only", func() {
 			// The Helm chart rejects such a rule already; this covers an extra config map that has been edited directly.
 			created, updated, err := manager.CreateOrUpdateKubectlConnectorResources(ctx, util.ExtraConfig{
-				Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+				KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 					{
 						APIGroups: []string{""},
 						Resources: []string{"pods"},
@@ -290,7 +290,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 			Expect(created).To(BeTrue())
 
 			_, _, err = manager.CreateOrUpdateKubectlConnectorResources(ctx, util.ExtraConfig{
-				Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+				KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 					{
 						APIGroups: []string{"*"},
 						Resources: []string{"*"},

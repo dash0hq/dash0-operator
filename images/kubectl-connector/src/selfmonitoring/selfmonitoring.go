@@ -17,7 +17,7 @@ import (
 
 const (
 	// MeterName is the name of the connector's meter, and the prefix of the name of every metric it reports.
-	MeterName = "dash0.operator.agent0_connector"
+	MeterName = "dash0.operator.kubectl_connector"
 
 	// CommandUnknown is the value of the command attribute for a command request that has been rejected before its
 	// kubectl command was established. The content of a command request is generated upstream, so putting it into a

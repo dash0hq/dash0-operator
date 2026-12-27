@@ -477,6 +477,8 @@ The first step renamed the Helm values and the fields of the `Dash0OperatorConfi
 The prefix `dash0-operator` stands for the Helm release name or `operator.managedResourceNamePrefix`.
 The cluster roles the Helm chart renders for the operator manager follow the same pattern: `dash0-operator-manager-agent0-connector` and `dash0-operator-manager-agent0-connector-ro` before the second step, `dash0-operator-manager-kubectl-connector` and `dash0-operator-manager-kubectl-connector-ro` from the second step on.
 The pod label `app.kubernetes.io/name` changes from `dash0-agent0-connector` to `dash0-kubectl-connector`, the container name from `agent0-connector` to `kubectl-connector`, and the environment variables of the container from `DASH0_AGENT0_CONNECTOR_*` to `DASH0_KUBECTL_CONNECTOR_*`.
+The Kubernetes events the operator records for the connector on the `Dash0OperatorConfiguration` resource change their reasons from `Agent0ConnectorDeployed`, `Agent0ConnectorNotDeployed` and `Agent0ConnectorDisabled` to `KubectlConnectorDeployed`, `KubectlConnectorNotDeployed` and `KubectlConnectorDisabled`, and their reporting controller from `dash0-agent0-connector` to `dash0-kubectl-connector`.
+The connector's self-monitoring metrics change their prefix from `dash0.operator.agent0_connector.` to `dash0.operator.kubectl_connector.`, for example `dash0.operator.kubectl_connector.command.requests`.
 
 Reading the YAML of Kubernetes resources works from operator version 0.159.0 on, under either set of names.
 The names of the Helm values only matter for configuring the connector, they have no influence on which use cases are available.
@@ -489,6 +491,9 @@ This works from every earlier operator version, including the versions before th
 The operator only creates the new deployment once the old deployment and its pod are gone, since two connectors that connect to Dash0 for the same cluster would keep replacing each other's connection.
 The kubectl connector is therefore unavailable for a few seconds during the upgrade: the time the old pod needs to terminate plus the time the new pod needs to start.
 Only resources with the old names that carry the labels the operator has set on them are deleted.
+
+If you filter or alert on the event reasons or the metrics of the connector, switch them to the new names, see [Names and Operator Versions](#names-and-operator-versions).
+Metrics recorded before the upgrade keep their old names.
 
 If you mirror the operator's images into a private registry, mirror `ghcr.io/dash0hq/kubectl-connector` before you upgrade.
 With `global.image.registry`, the chart pulls `<registry>/dash0hq/kubectl-connector`; a pull-through cache needs no change.

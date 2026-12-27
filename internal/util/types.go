@@ -25,7 +25,7 @@ type Action string
 const (
 	ActionInstrumentation        Action = "Instrumentation"
 	ActionUninstrumentation      Action = "Uninstrumentation"
-	ActionAgent0ConnectorDeploy  Action = "Agent0ConnectorDeployment"
+	ActionKubectlConnectorDeploy Action = "KubectlConnectorDeployment"
 	ActionSyntheticsWorkerDeploy Action = "SyntheticsWorkerDeployment"
 	ActionSynchronization        Action = "Synchronization"
 )
@@ -46,9 +46,9 @@ const (
 
 // Event reasons unrelated to workload instrumentation:
 const (
-	ReasonAgent0ConnectorDeployed    Reason = "Agent0ConnectorDeployed"
-	ReasonAgent0ConnectorNotDeployed Reason = "Agent0ConnectorNotDeployed"
-	ReasonAgent0ConnectorDisabled    Reason = "Agent0ConnectorDisabled"
+	ReasonKubectlConnectorDeployed    Reason = "KubectlConnectorDeployed"
+	ReasonKubectlConnectorNotDeployed Reason = "KubectlConnectorNotDeployed"
+	ReasonKubectlConnectorDisabled    Reason = "KubectlConnectorDisabled"
 
 	ReasonSyntheticsWorkerDeployed    Reason = "SyntheticsWorkerDeployed"
 	ReasonSyntheticsWorkerNotDeployed Reason = "SyntheticsWorkerNotDeployed"

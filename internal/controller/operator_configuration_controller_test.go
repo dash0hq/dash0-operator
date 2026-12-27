@@ -1566,7 +1566,7 @@ func newAgent0ConnectorManagerWithInvalidClusterRoleRules() *kubectlconnector.Ku
 		},
 	)
 	extraConfig := util.ExtraConfigDefaults
-	extraConfig.Agent0ConnectorClusterRoleRules = []rbacv1.PolicyRule{
+	extraConfig.KubectlConnectorClusterRoleRules = []rbacv1.PolicyRule{
 		{
 			APIGroups: []string{""},
 			Resources: []string{"pods"},

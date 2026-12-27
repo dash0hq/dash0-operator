@@ -40,7 +40,7 @@ const allowedKubectlCommandsSettings = "(via the Helm value operator.kubectlConn
 // Maintenance note: The list of supported commands is duplicated in the template
 // dash0-operator.kubectlConnectorAllowedKubectlCommands in helm-chart/dash0-operator/templates/_helpers.tpl and in
 // operator.kubectlConnector.allowedKubectlCommands in helm-chart/dash0-operator/values.yaml, see
-// TestHelmChartListsEverySupportedKubectlCommand. The operator's Agent0ConnectorAllowedKubectlCommands type in
+// TestHelmChartListsEverySupportedKubectlCommand. The operator's KubectlConnectorAllowedKubectlCommands type in
 // api/operator/v1alpha1/component_settings_types.go needs one field per command as well.
 var supportedKubectlCommands = map[string]struct{}{
 	"api-resources":    {},

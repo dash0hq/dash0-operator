@@ -241,7 +241,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				}
 
 				clusterRole := getClusterRole(assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{
-					Agent0ConnectorClusterRoleRules: customRules,
+					KubectlConnectorClusterRoleRules: customRules,
 				}))
 
 				Expect(clusterRole.Rules).To(HaveLen(len(customRules)))
@@ -254,7 +254,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 			It("falls back to the default rules when the custom rule list is empty", func() {
 				clusterRole := getClusterRole(assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{
-					Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{},
+					KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{},
 				}))
 
 				Expect(clusterRole.Rules).To(HaveLen(len(defaultKubectlConnectorRbacRules)))
@@ -264,7 +264,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				// The extra config outlives the reconcile that reads it, so the assembled cluster role must not alias its
 				// rules; see cloneRbacRules.
 				extraConfig := util.ExtraConfig{
-					Agent0ConnectorClusterRoleRules: []rbacv1.PolicyRule{
+					KubectlConnectorClusterRoleRules: []rbacv1.PolicyRule{
 						{
 							APIGroups: []string{""},
 							Resources: []string{"pods"},
@@ -278,9 +278,9 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				clusterRole.Rules[0].Resources[0] = "modified"
 				clusterRole.Rules[0].Verbs[0] = "modified"
 
-				Expect(extraConfig.Agent0ConnectorClusterRoleRules[0].APIGroups).To(ConsistOf(""))
-				Expect(extraConfig.Agent0ConnectorClusterRoleRules[0].Resources).To(ConsistOf("pods"))
-				Expect(extraConfig.Agent0ConnectorClusterRoleRules[0].Verbs).To(ConsistOf("get", "list"))
+				Expect(extraConfig.KubectlConnectorClusterRoleRules[0].APIGroups).To(ConsistOf(""))
+				Expect(extraConfig.KubectlConnectorClusterRoleRules[0].Resources).To(ConsistOf("pods"))
+				Expect(extraConfig.KubectlConnectorClusterRoleRules[0].Verbs).To(ConsistOf("get", "list"))
 			})
 		})
 
@@ -540,7 +540,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 		})
 
 		It("sets the pprof port environment variable when pprof is enabled", func() {
-			extraConfig := util.ExtraConfig{Agent0ConnectorEnablePprof: true}
+			extraConfig := util.ExtraConfig{KubectlConnectorEnablePprof: true}
 			container := getDeployment(
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, extraConfig),
 			).Spec.Template.Spec.Containers[0]
@@ -556,7 +556,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 		})
 
 		It("passes the number of concurrent commands from the extra config", func() {
-			extraConfig := util.ExtraConfig{Agent0ConnectorMaxConcurrentCommands: 6}
+			extraConfig := util.ExtraConfig{KubectlConnectorMaxConcurrentCommands: 6}
 			container := getDeployment(
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, extraConfig),
 			).Spec.Template.Spec.Containers[0]
@@ -565,7 +565,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 		})
 
 		It("passes the enabled kubectl commands from the extra config as a sorted list", func() {
-			extraConfig := util.ExtraConfig{Agent0ConnectorAllowedKubectlCommands: map[string]bool{
+			extraConfig := util.ExtraConfig{KubectlConnectorAllowedKubectlCommands: map[string]bool{
 				"version": true,
 				"get":     true,
 				"logs":    false,
@@ -587,7 +587,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 		})
 
 		It("passes an empty list when every kubectl command is disabled", func() {
-			extraConfig := util.ExtraConfig{Agent0ConnectorAllowedKubectlCommands: map[string]bool{
+			extraConfig := util.ExtraConfig{KubectlConnectorAllowedKubectlCommands: map[string]bool{
 				"get":  false,
 				"logs": false,
 			}}
@@ -650,10 +650,10 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 		It("renders additional labels and annotations on the workload and the pods", func() {
 			deployment := getDeployment(assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{
-				Agent0ConnectorLabels:         map[string]string{"a0c-label": "a0c-label-value"},
-				Agent0ConnectorAnnotations:    map[string]string{"a0c-annotation": "a0c-annotation-value"},
-				Agent0ConnectorPodLabels:      map[string]string{"a0c-pod-label": "a0c-pod-label-value"},
-				Agent0ConnectorPodAnnotations: map[string]string{"a0c-pod-annotation": "a0c-pod-annotation-value"},
+				KubectlConnectorLabels:         map[string]string{"a0c-label": "a0c-label-value"},
+				KubectlConnectorAnnotations:    map[string]string{"a0c-annotation": "a0c-annotation-value"},
+				KubectlConnectorPodLabels:      map[string]string{"a0c-pod-label": "a0c-pod-label-value"},
+				KubectlConnectorPodAnnotations: map[string]string{"a0c-pod-annotation": "a0c-pod-annotation-value"},
 			}))
 
 			Expect(deployment.ObjectMeta.Labels).To(HaveKeyWithValue("a0c-label", "a0c-label-value"))
@@ -667,7 +667,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 		It("renders the container resources and GOMEMLIMIT from the extra config", func() {
 			extraConfig := util.ExtraConfig{
-				Agent0ConnectorContainerResources: util.ResourceRequirementsWithGoMemLimit{
+				KubectlConnectorContainerResources: util.ResourceRequirementsWithGoMemLimit{
 					Requests: corev1.ResourceList{
 						corev1.ResourceMemory: resource.MustParse("32Mi"),
 					},
@@ -693,7 +693,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 		It("derives GOMEMLIMIT from the memory limit when none is configured", func() {
 			extraConfig := util.ExtraConfig{
-				Agent0ConnectorContainerResources: util.ResourceRequirementsWithGoMemLimit{
+				KubectlConnectorContainerResources: util.ResourceRequirementsWithGoMemLimit{
 					Limits: corev1.ResourceList{
 						corev1.ResourceMemory: resource.MustParse("256Mi"),
 					},
@@ -710,7 +710,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 		It("renders tolerations and node affinity from the extra config", func() {
 			extraConfig := util.ExtraConfig{
-				Agent0ConnectorTolerations: []corev1.Toleration{
+				KubectlConnectorTolerations: []corev1.Toleration{
 					{
 						Key:      "kubectl-connector-key",
 						Operator: corev1.TolerationOpEqual,
@@ -718,7 +718,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 						Effect:   corev1.TaintEffectNoSchedule,
 					},
 				},
-				Agent0ConnectorNodeAffinity: &corev1.NodeAffinity{
+				KubectlConnectorNodeAffinity: &corev1.NodeAffinity{
 					RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
 						NodeSelectorTerms: []corev1.NodeSelectorTerm{
 							{
@@ -746,7 +746,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 			Expect(podSpec.Tolerations[0].Effect).To(Equal(corev1.TaintEffectNoSchedule))
 
 			Expect(podSpec.Affinity).ToNot(BeNil())
-			Expect(podSpec.Affinity.NodeAffinity).To(Equal(extraConfig.Agent0ConnectorNodeAffinity))
+			Expect(podSpec.Affinity.NodeAffinity).To(Equal(extraConfig.KubectlConnectorNodeAffinity))
 		})
 
 		It("leaves tolerations and affinity unset when the extra config has neither", func() {
@@ -760,8 +760,8 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 
 		It("does not let additional labels override operator-managed labels", func() {
 			deployment := getDeployment(assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{
-				Agent0ConnectorLabels:    map[string]string{util.AppKubernetesIoNameLabel: "custom-value"},
-				Agent0ConnectorPodLabels: map[string]string{util.AppKubernetesIoNameLabel: "custom-value"},
+				KubectlConnectorLabels:    map[string]string{util.AppKubernetesIoNameLabel: "custom-value"},
+				KubectlConnectorPodLabels: map[string]string{util.AppKubernetesIoNameLabel: "custom-value"},
 			}))
 
 			// the operator-managed value wins over the additional label

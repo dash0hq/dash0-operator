@@ -63,7 +63,7 @@ func (m *KubectlConnectorResourceManager) CreateOrUpdateKubectlConnectorResource
 	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
 	logger logd.Logger,
 ) (bool, bool, error) {
-	if err := validateClusterRoleRules(extraConfig.Agent0ConnectorClusterRoleRules); err != nil {
+	if err := validateClusterRoleRules(extraConfig.KubectlConnectorClusterRoleRules); err != nil {
 		logger.ErrorTelemetryCollectionIssue(err, "the custom cluster role rules for the kubectl connector "+
 			"(Helm value operator.kubectlConnector.clusterRole.rules or "+
 			"operator.kubectlConnector.clusterRole.additionalRules) are invalid, not creating or updating the "+

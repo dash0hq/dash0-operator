@@ -1266,7 +1266,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 
 		It("should return a warning for a setting that overrides a different value provided via the Helm chart", func() {
 			extraConfig := util.ExtraConfigDefaults
-			extraConfig.Agent0ConnectorMaxConcurrentCommands = 3
+			extraConfig.KubectlConnectorMaxConcurrentCommands = 3
 			handler := NewOperatorConfigurationValidationWebhookHandler(
 				k8sClient, true, true, false, false, extraConfig, util.ExtraConfigDefaults)
 			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(componentsSpec))
@@ -1280,7 +1280,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 			handler := NewOperatorConfigurationValidationWebhookHandler(
 				k8sClient, true, true, false, false, util.ExtraConfigDefaults, util.ExtraConfigDefaults)
 			extraConfig := util.ExtraConfigDefaults
-			extraConfig.Agent0ConnectorMaxConcurrentCommands = 3
+			extraConfig.KubectlConnectorMaxConcurrentCommands = 3
 			handler.UpdateExtraConfig(ctx, extraConfig, logd.FromContext(ctx))
 			response := handler.Handle(ctx, operatorConfigurationAdmissionRequest(componentsSpec))
 			Expect(response.Allowed).To(BeTrue())
@@ -1367,7 +1367,7 @@ var _ = Describe("The validation webhook for the operator configuration resource
 
 			It("should allow an update of other fields without checking spec.components again", func() {
 				extraConfig := util.ExtraConfigDefaults
-				extraConfig.Agent0ConnectorMaxConcurrentCommands = 3
+				extraConfig.KubectlConnectorMaxConcurrentCommands = 3
 				handler := NewOperatorConfigurationValidationWebhookHandler(
 					k8sClient, true, true, false, false, extraConfig, util.ExtraConfigDefaults)
 				spec := *invalidSpec.DeepCopy()
