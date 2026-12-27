@@ -103,6 +103,23 @@ func TestResolveClientID(t *testing.T) {
 	})
 }
 
+func TestGetEnv(t *testing.T) {
+	t.Run("falls back to the name that operator versions before the rename use", func(t *testing.T) {
+		t.Setenv("DASH0_AGENT0_CONNECTOR_AUTH_TOKEN", "legacy-token")
+		if value := getEnv(authTokenEnvVarName); value != "legacy-token" {
+			t.Errorf("expected the value of DASH0_AGENT0_CONNECTOR_AUTH_TOKEN, got %q", value)
+		}
+	})
+
+	t.Run("prefers the new name when both are set", func(t *testing.T) {
+		t.Setenv("DASH0_AGENT0_CONNECTOR_AUTH_TOKEN", "legacy-token")
+		t.Setenv("DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN", "token")
+		if value := getEnv(authTokenEnvVarName); value != "token" {
+			t.Errorf("expected the value of DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN, got %q", value)
+		}
+	})
+}
+
 func TestResolveKubectlTmpDir(t *testing.T) {
 	logger := discardLogger()
 	t.Setenv(kubectl.KubectlTmpEnvVarName, "/var/cache/kubectl")

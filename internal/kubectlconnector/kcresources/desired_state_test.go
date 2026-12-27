@@ -493,42 +493,42 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 			Expect(container.Env).To(ContainElement(corev1.EnvVar{Name: "K8S_CLUSTER_UID", Value: testPseudoClusterUid}))
 		})
 
-		It("passes the server address as the DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS environment variable", func() {
+		It("passes the server address as the DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS environment variable", func() {
 			container := getDeployment(
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{}),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS", Value: Agent0ConnectorServerAddress}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS", Value: Agent0ConnectorServerAddress}))
 		})
 
-		It("does not set the DASH0_AGENT0_CONNECTOR_INSECURE environment variable by default", func() {
+		It("does not set the DASH0_KUBECTL_CONNECTOR_INSECURE environment variable by default", func() {
 			container := getDeployment(
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{}),
 			).Spec.Template.Spec.Containers[0]
 			for _, envVar := range container.Env {
-				Expect(envVar.Name).ToNot(Equal("DASH0_AGENT0_CONNECTOR_INSECURE"))
+				Expect(envVar.Name).ToNot(Equal("DASH0_KUBECTL_CONNECTOR_INSECURE"))
 			}
 		})
 
-		It("sets DASH0_AGENT0_CONNECTOR_INSECURE when TLS is disabled", func() {
+		It("sets DASH0_KUBECTL_CONNECTOR_INSECURE when TLS is disabled", func() {
 			config := testConfig()
 			config.Insecure = true
 			container := getDeployment(
 				assembleDesiredStateOrFail(config, authTokenEnvVar, util.ExtraConfig{}),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_INSECURE", Value: "true"}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_INSECURE", Value: "true"}))
 		})
 
 		It(
-			"does not set the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN environment variable when no authorization is "+
+			"does not set the DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN environment variable when no authorization is "+
 				"configured",
 			func() {
 				container := getDeployment(
 					assembleDesiredStateOrFail(testConfig(), nil, util.ExtraConfig{}),
 				).Spec.Template.Spec.Containers[0]
 				for _, envVar := range container.Env {
-					Expect(envVar.Name).ToNot(Equal("DASH0_AGENT0_CONNECTOR_AUTH_TOKEN"))
+					Expect(envVar.Name).ToNot(Equal("DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN"))
 				}
 			})
 
@@ -552,7 +552,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{}),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "2"}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "2"}))
 		})
 
 		It("passes the number of concurrent commands from the extra config", func() {
@@ -561,7 +561,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, extraConfig),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "6"}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS", Value: "6"}))
 		})
 
 		It("passes the enabled kubectl commands from the extra config as a sorted list", func() {
@@ -575,7 +575,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, extraConfig),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: "events,get,version"}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: "events,get,version"}))
 		})
 
 		It("passes an empty list when the extra config has no value", func() {
@@ -583,7 +583,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, util.ExtraConfig{}),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: ""}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: ""}))
 		})
 
 		It("passes an empty list when every kubectl command is disabled", func() {
@@ -595,7 +595,7 @@ var _ = Describe("The desired state of the kubectl connector resources", func() 
 				assembleDesiredStateOrFail(testConfig(), authTokenEnvVar, extraConfig),
 			).Spec.Template.Spec.Containers[0]
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: ""}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS", Value: ""}))
 		})
 
 		It("mounts a writable tmp volume for kubectl's cache", func() {

@@ -24,10 +24,6 @@ inputs:
     description: "path to dockerfile, defaults to ${context}/Dockerfile"
     required: false
     default: ''
-  legacyImageName:
-    description: "a former name of the container image (without registry prefix), the image is pushed under this name as well"
-    required: false
-    default: ''
 
 outputs:
   digest:
@@ -54,7 +50,6 @@ runs:
       with:
         images: |
           ghcr.io/dash0hq/${{ inputs.imageName }}
-          ${{ inputs.legacyImageName != '' && format('ghcr.io/dash0hq/{0}', inputs.legacyImageName) || '' }}
         tags: |
           type=semver,pattern={{major}}.{{minor}}.{{patch}}
           type=semver,pattern={{major}}.{{minor}}

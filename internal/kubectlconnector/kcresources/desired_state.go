@@ -37,18 +37,18 @@ const (
 
 	// authTokenEnvVarName is the environment variable through which the kubectl connector workload receives the Dash0
 	// authorization token (either a literal token value or resolved from a Kubernetes secret reference).
-	authTokenEnvVarName = "DASH0_AGENT0_CONNECTOR_AUTH_TOKEN"
+	authTokenEnvVarName = "DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN"
 
 	// maxConcurrentCommandsEnvVarName is the environment variable through which the kubectl connector workload receives
 	// how many command requests it may execute at the same time.
-	maxConcurrentCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_MAX_CONCURRENT_COMMANDS"
+	maxConcurrentCommandsEnvVarName = "DASH0_KUBECTL_CONNECTOR_MAX_CONCURRENT_COMMANDS"
 
 	// allowedKubectlCommandsEnvVarName is the environment variable through which the kubectl connector workload
 	// receives the comma-separated list of kubectl commands it may execute (see the Helm value
 	// operator.kubectlConnector.allowedKubectlCommands or spec.components.kubectlConnector.allowedKubectlCommands). The
 	// variable is required, the kubectl connector terminates with an error if it is absent, empty, cannot be parsed, or
 	// contains a kubectl command the kubectl connector does not support.
-	allowedKubectlCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS"
+	allowedKubectlCommandsEnvVarName = "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS"
 
 	// defaultMaxConcurrentCommands is the number of command requests the kubectl connector executes at the same time when
 	// the extra config specifies a value below 1. It is bounded by memory: a request that returns the maximum output
@@ -639,7 +639,7 @@ func assembleDeployment(
 			},
 			{
 				// The address of the Dash0 backend service the kubectl connector workload connects to.
-				Name:  "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS",
+				Name:  "DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS",
 				Value: c.ServerAddress,
 			},
 			{
@@ -707,7 +707,7 @@ func assembleDeployment(
 	if c.Insecure {
 		container.Env = append(container.Env, corev1.EnvVar{
 			// Disables TLS for the connection to the Dash0 backend; only intended for local development.
-			Name:  "DASH0_AGENT0_CONNECTOR_INSECURE",
+			Name:  "DASH0_KUBECTL_CONNECTOR_INSECURE",
 			Value: "true",
 		})
 	}

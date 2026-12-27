@@ -48,7 +48,7 @@ func TestKubectlEnv(t *testing.T) {
 
 	t.Run("drops every variable kubectl does not need, including the auth token", func(t *testing.T) {
 		const authToken = "auth_the-connectors-own-token"
-		t.Setenv("DASH0_AGENT0_CONNECTOR_AUTH_TOKEN", authToken)
+		t.Setenv("DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN", authToken)
 		t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer "+authToken)
 		for _, entry := range kubectlEnv("/tmp") {
 			if strings.Contains(entry, authToken) {

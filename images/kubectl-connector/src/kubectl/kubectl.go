@@ -70,7 +70,7 @@ const (
 var commandTimeout = defaultCommandTimeout
 
 // kubectlEnvPassThrough names the environment variables of this process that the kubectl subprocess inherits,
-// everything else is dropped (e.g. DASH0_AGENT0_CONNECTOR_AUTH_TOKEN). kubectl only receives the env vars it actually
+// everything else is dropped (e.g. DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN). kubectl only receives the env vars it actually
 // needs. KUBECONFIG is deliberately absent, the connector talks to the API server of its own cluster through the
 // in-cluster configuration.
 var kubectlEnvPassThrough = []string{

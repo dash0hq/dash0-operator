@@ -14,7 +14,7 @@ import (
 // list of kubectl commands the connector may execute (set from the Helm value
 // operator.kubectlConnector.allowedKubectlCommands, or spec.components.kubectlConnector.allowedKubectlCommands). The
 // variable is required.
-const AllowedKubectlCommandsEnvVarName = "DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS"
+const AllowedKubectlCommandsEnvVarName = "DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS"
 
 // AllowedKubectlCommands is the set of kubectl commands the connector may execute. It is never empty, always a subset
 // of supportedKubectlCommands and never contains a command listed in unconditionallyRejectedKubectlCommands.
@@ -24,7 +24,7 @@ type AllowedKubectlCommands struct {
 }
 
 // ParseAllowedKubectlCommands parses a comma-separated list of kubectl commands, as passed via
-// DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS. Whitespace around an entry is ignored. It returns an error if the
+// DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS. Whitespace around an entry is ignored. It returns an error if the
 // value is empty, if it contains an empty entry, or if an entry is not a supported kubectl command or names a command
 // the connector rejects unconditionally (e.g. "describe"); the error lists every such entry.
 func ParseAllowedKubectlCommands(value string) (AllowedKubectlCommands, error) {

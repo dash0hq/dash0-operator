@@ -48,16 +48,16 @@ func TestParseAllowedKubectlCommands(t *testing.T) {
 }
 
 func TestParseAllowedKubectlCommandsRejectsInvalidValues(t *testing.T) {
-	notSetOrEmpty := "the environment variable DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS is not set or empty, " +
+	notSetOrEmpty := "the environment variable DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS is not set or empty, " +
 		"at least one kubectl command needs to be allowed"
 	emptyEntry := func(value string) string {
 		return fmt.Sprintf(
-			"the environment variable DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS contains an empty entry: %q",
+			"the environment variable DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS contains an empty entry: %q",
 			value,
 		)
 	}
 	unsupported := func(kubectlCommands string) string {
-		return "the environment variable DASH0_AGENT0_CONNECTOR_ALLOWED_KUBECTL_COMMANDS contains kubectl commands " +
+		return "the environment variable DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS contains kubectl commands " +
 			"that the agent0-connector does not support: " + kubectlCommands
 	}
 	tests := []struct {

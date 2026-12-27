@@ -309,7 +309,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 	})
 
 	Context("when resolving the authorization for the kubectl connector workload", func() {
-		It("passes a literal token as the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN environment variable", func() {
+		It("passes a literal token as the DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN environment variable", func() {
 			created, _, err := manager.CreateOrUpdateKubectlConnectorResources(
 				ctx,
 				util.ExtraConfig{},
@@ -324,7 +324,7 @@ var _ = Describe("The kubectl connector resource manager", Ordered, func() {
 				corev1.EnvVar{Name: authTokenEnvVarName, Value: agent0ConnectorAuthToken}))
 		})
 
-		It("resolves a secret ref into the DASH0_AGENT0_CONNECTOR_AUTH_TOKEN environment variable", func() {
+		It("resolves a secret ref into the DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN environment variable", func() {
 			manager = newAgent0ConnectorResourceManager(dash0common.Authorization{
 				SecretRef: &dash0common.SecretRef{
 					Name: "dash0-kubectl-connector-authorization-secret",
