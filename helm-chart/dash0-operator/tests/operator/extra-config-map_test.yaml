@@ -1439,8 +1439,8 @@ tests:
                 resources: ["pods"]
                 verbs: ["get", "list"]
     asserts:
-      # The operator does not read the rules when it does not manage the agent0-connector, and the
-      # -manager-agent0-connector-ro cluster role which would have to hold them is not rendered either.
+      # The operator does not read the rules when it does not manage the kubectl connector, and the
+      # -manager-kubectl-connector-ro cluster role which would have to hold them is not rendered either.
       - notMatchRegex:
           path: data['extra.yaml']
           pattern: agent0ConnectorClusterRoleRules

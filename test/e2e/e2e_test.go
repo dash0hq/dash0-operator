@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
+	"github.com/dash0hq/dash0-operator/internal/kubectlconnector/kcresources"
 	"github.com/dash0hq/dash0-operator/internal/startup"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
@@ -1312,7 +1313,7 @@ spec:
 			})
 
 			It("should not deploy the agent0-connector since the default for kubectlConnector.enabled is `false`", func() {
-				agent0ConnectorDeployment := operatorHelmReleaseName + "-agent0-connector"
+				agent0ConnectorDeployment := kcresources.DeploymentName(operatorHelmReleaseName)
 				By("verifying that the agent0-connector deployment does not exist")
 				Expect(runAndIgnoreOutput(
 					exec.Command(

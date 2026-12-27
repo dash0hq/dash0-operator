@@ -76,6 +76,39 @@ var _ = Describe("operator manager startup", func() {
 		})
 	})
 
+	Context("kubectl connector environment variables", func() {
+		AfterEach(func() {
+			for _, key := range []string{
+				"DASH0_KUBECTL_CONNECTOR_ENABLED", "DASH0_AGENT0_CONNECTOR_ENABLED",
+				"DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS", "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS",
+			} {
+				Expect(os.Unsetenv(key)).To(Succeed())
+			}
+		})
+
+		It("reads the current name when the former name is not set", func() {
+			Expect(os.Setenv("DASH0_KUBECTL_CONNECTOR_ENABLED", "true")).To(Succeed())
+			names := newKubectlConnectorEnvVarNames()
+
+			Expect(names.name(kubectlConnectorEnabledEnvVarName)).To(Equal("DASH0_KUBECTL_CONNECTOR_ENABLED"))
+			Expect(names.legacyNamesInUse).To(BeEmpty())
+		})
+
+		It("reads the former name when it is set, also when the current name is set as well", func() {
+			// The cluster service version of the OLM bundle sets DASH0_KUBECTL_CONNECTOR_ENABLED=false, a Subscription that
+			// predates the rename sets DASH0_AGENT0_CONNECTOR_ENABLED=true.
+			Expect(os.Setenv("DASH0_KUBECTL_CONNECTOR_ENABLED", "false")).To(Succeed())
+			Expect(os.Setenv("DASH0_AGENT0_CONNECTOR_ENABLED", "true")).To(Succeed())
+			Expect(os.Setenv("DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS", "example.com:443")).To(Succeed())
+			names := newKubectlConnectorEnvVarNames()
+
+			Expect(readOptionalBoolFromEnvironmentVariable(names.name(kubectlConnectorEnabledEnvVarName), false)).To(BeTrue())
+			Expect(os.Getenv(names.name(kubectlConnectorServerAddressEnvVarName))).To(Equal("example.com:443"))
+			Expect(names.legacyNamesInUse).To(ConsistOf(
+				"DASH0_AGENT0_CONNECTOR_ENABLED", "DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS"))
+		})
+	})
+
 	Context("logging", func() {
 		DescribeTable("mirrors the resolved stdout log level onto the OTel bridge to Dash0",
 			func(level zapcore.Level) {

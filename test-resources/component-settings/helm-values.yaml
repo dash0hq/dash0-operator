@@ -58,7 +58,7 @@ operator:
       labels:
         dash0.com/component-settings-test: helm
   kubectlConnector:
-    # only rendered if the agent0-connector is enabled
+    # only rendered if the kubectl connector is enabled
     maxConcurrentCommands: 4
     allowedKubectlCommands:
       # Not kept: spec.components.kubectlConnector.allowedKubectlCommands is merged with the defaults, not the Helm values.
