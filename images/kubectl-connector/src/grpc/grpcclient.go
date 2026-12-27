@@ -101,7 +101,7 @@ const (
 	healthyStreamThreshold = 1 * time.Minute
 
 	// defaultHeartbeatInterval is how often a heartbeat is sent on the command request stream. The stream carries no
-	// data while no commands arrive, and proxies between the agent0-connector and the backend can reset a stream that
+	// data while no commands arrive, and proxies between the kubectl connector and the backend can reset a stream that
 	// has been idle for too long, e.g. the Dash0 ingress gateway after 5 minutes. HTTP/2 keepalive pings do not count as
 	// stream activity. The interval leaves room for a few missed heartbeats.
 	defaultHeartbeatInterval = 30 * time.Second
@@ -175,7 +175,7 @@ func (s *Subscriber) RunSubscriber(ctx context.Context, logger *slog.Logger) {
 		}
 
 		// Always wait before reconnecting, reconnecting immediately would spin in a tight loop. The delay is jittered to
-		// avoid synchronized reconnect storms across many agent0-connector pods.
+		// avoid synchronized reconnect storms across many kubectl connector pods.
 		wait := jitter(reconnectDelay)
 		if err != nil {
 			logger.Warn("command request stream ended, reconnecting", "error", err, "retryIn", wait)
@@ -599,7 +599,7 @@ func (s *Subscriber) executeWithPanicBoundary(
 		resp = &pb.CommandResponse{
 			RequestId: req.GetRequestId(),
 			ExitCode:  exitCodePanicked,
-			Stderr: "dash0 agent0-connector could not execute the command: it failed in a way the connector does " +
+			Stderr: "dash0 kubectl connector could not execute the command: it failed in a way the connector does " +
 				"not handle",
 		}
 	}()

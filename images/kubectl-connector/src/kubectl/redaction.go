@@ -168,7 +168,7 @@ const urlFieldNameSuffix = "url"
 //
 // A path segment that resolves to a list is applied to every element of that list, see resolveFieldPath.
 var queryParameterFieldsPerResourceKind = map[string][]string{
-	// Prometheus Operator (monitoring.coreos.com), which the default RBAC rules of the agent0-connector grant read
+	// Prometheus Operator (monitoring.coreos.com), which the default RBAC rules of the kubectl connector grant read
 	// access to.
 	"ServiceMonitor": {"spec.endpoints.params"},
 	"PodMonitor":     {"spec.podMetricsEndpoints.params"},
@@ -1262,7 +1262,7 @@ func renderResponseDocument(format string, document any) (string, error) {
 func withholdResponse(resp *pb.CommandResponse, reason error) {
 	resp.Stdout = ""
 	resp.Stderr = fmt.Sprintf(
-		"dash0 agent0-connector withheld the response of this command because the secrets it might contain "+
+		"dash0 kubectl connector withheld the response of this command because the secrets it might contain "+
 			"could not be redacted: %s",
 		reason,
 	)

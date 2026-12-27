@@ -555,14 +555,14 @@ func (r *OperatorConfigurationReconciler) reconcileAgent0Connector(
 	logger logd.Logger,
 ) error {
 	if r.agent0ConnectorManager == nil {
-		logger.Debug("agent0-connector manager is not initialized, skipping agent0-connector reconciliation")
+		logger.Debug("kubectl connector manager is not initialized, skipping kubectl connector reconciliation")
 		return nil
 	}
 	if _, err := r.agent0ConnectorManager.ReconcileKubectlConnector(
 		ctx,
 		kubectlconnector.TriggeredByDash0OperatorConfigurationResourceReconcile,
 	); err != nil {
-		logger.Error(err, "Failed to reconcile the agent0-connector resources, requeuing reconcile request.")
+		logger.Error(err, "Failed to reconcile the kubectl connector resources, requeuing reconcile request.")
 		return err
 	}
 	return nil

@@ -58,7 +58,7 @@ func TestParseAllowedKubectlCommandsRejectsInvalidValues(t *testing.T) {
 	}
 	unsupported := func(kubectlCommands string) string {
 		return "the environment variable DASH0_KUBECTL_CONNECTOR_ALLOWED_KUBECTL_COMMANDS contains kubectl commands " +
-			"that the agent0-connector does not support: " + kubectlCommands
+			"that the kubectl connector does not support: " + kubectlCommands
 	}
 	tests := []struct {
 		name          string
