@@ -108,6 +108,9 @@ type CollectorConfig struct {
 	// Eks holds the AWS facts of the cluster, detected at operator manager startup, nil if the cluster is not an EKS
 	// cluster. See cluster.DetectEksCluster.
 	Eks *cluster.EksCluster
+	// Gke holds the Google Cloud facts of the cluster, detected at operator manager startup, nil if the cluster is not a
+	// GKE cluster. See cluster.DetectGkeCluster.
+	Gke *cluster.GkeCluster
 	// KubernetesApiServerVersion is the Kubernetes API server version, detected at operator manager startup; its
 	// Detected flag reports whether that detection succeeded. Used to decide whether the operator's services can carry
 	// spec.trafficDistribution.

@@ -2222,6 +2222,7 @@ func startDash0Controllers(
 
 		var nodeSELinuxIndication cluster.NodeSELinuxIndication
 		var eksCluster *cluster.EksCluster
+		var gkeCluster *cluster.GkeCluster
 		if !cliArgs.signalControlSceOnlyMode {
 			nodeSELinuxIndication = cluster.DetectNodeSELinuxIndication(ctx, clientset, setupLog)
 			eksCluster = cluster.DetectEksCluster(
@@ -2230,6 +2231,7 @@ func startDash0Controllers(
 				os.Getenv("AWS_ROLE_ARN"),
 				setupLog,
 			)
+			gkeCluster = cluster.DetectGkeCluster(cluster.ServiceAccountTokenPath, setupLog)
 		}
 		collectorConfig := util.CollectorConfig{
 			Images:                                 images,
@@ -2253,6 +2255,7 @@ func startDash0Controllers(
 			KubeletStatsReceiverConfig:             envVars.kubeletStatsReceiverConfig,
 			PseudoClusterUid:                       clusterUid,
 			Eks:                                    eksCluster,
+			Gke:                                    gkeCluster,
 			KubernetesApiServerVersion:             kubernetesApiServerVersionInfo,
 			IsIPv6Cluster:                          isIPv6Cluster,
 			IsDocker:                               isDocker,

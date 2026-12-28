@@ -5,6 +5,7 @@ This document provides platform-specific guidance, compatibility notes, and work
 ## Table of Contents
 
 - [AWS EKS](#notes-on-aws-eks)
+- [GKE](#notes-on-gke)
 - [GKE Autopilot](#notes-on-gke-autopilot)
   - [Managing the AllowlistSynchronizer Manually](#managing-the-allowlistsynchronizer-manually)
 - [OpenShift](#notes-on-openshift)
@@ -42,6 +43,19 @@ If `operator.aws.accountId` is not set and the service account of the operator m
 These attributes only fill in what the [resource detection processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md#amazon-eks) has not detected.
 On nodes where the collector pods can reach [IMDS](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-metadata.html), the resource detection processor adds the `cloud.*` attributes and the `host.*` attributes of the node.
 On nodes with an IMDS hop limit of 1, for example on EKS Auto Mode, the collector pods cannot reach IMDS, since they do not use the host network.
+
+## Notes on GKE
+
+On GKE, the collector DaemonSet adds the resource attributes `cloud.provider` (`gcp`), `cloud.platform` (`gcp_kubernetes_engine`), `cloud.account.id` (the project ID), `cloud.region` and `k8s.cluster.name` to the telemetry it processes.
+The [resource detection processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md) reads them from the GKE metadata server, together with the `host.id` and `host.name` of the node.
+If the collector pods cannot reach the metadata server, for example because of a network policy, the collector uses the values from the issuer of the operator's own service account token (`https://container.googleapis.com/v1/projects/<project-id>/locations/<location>/clusters/<name>`), except for `host.id` and `host.name`.
+This needs no configuration and no Google Cloud permissions.
+
+The collector DaemonSet also adds attributes from the labels of the node:
+- `cloud.availability_zone` from `topology.kubernetes.io/zone`, that is, the zone of the node, not the location of the cluster
+- `host.type` from `node.kubernetes.io/instance-type`
+
+If a cluster name is [configured](configuration.md#operatorconfigurationresource.spec.clusterName), the name from the metadata server still takes precedence for `k8s.cluster.name`; the configured name is only used if the metadata server does not provide one.
 
 ## Notes on GKE Autopilot
 

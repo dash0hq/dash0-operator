@@ -188,6 +188,7 @@ type collectorConfigurationTemplateValues struct {
 	PseudoClusterUid                                 string
 	ClusterName                                      string
 	Eks                                              *cluster.EksCluster
+	Gke                                              *cluster.GkeCluster
 	OperatorVersion                                  string
 	NamespacesWithLogCollection                      []string
 	NamespacesWithEventCollection                    []string
@@ -679,6 +680,7 @@ func newCollectorConfigurationTemplateValues(
 		PseudoClusterUid:                                 string(config.PseudoClusterUid),
 		ClusterName:                                      config.ClusterName,
 		Eks:                                              config.Eks,
+		Gke:                                              config.Gke,
 		OperatorVersion:                                  config.Images.GetOperatorVersion(),
 		NamespacesWithLogCollection:                      namespacesWithLogCollection,
 		NamespacesWithEventCollection:                    namespacesWithEventCollection,
