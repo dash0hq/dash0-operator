@@ -3533,8 +3533,8 @@ spec:
 					"\"kubectl cluster-info\" should have been rejected; stdout was: %s", response.Stdout)
 				g.Expect(response.Stdout).To(BeEmpty())
 				g.Expect(response.Stderr).To(Equal(
-					"dash0 agent0-connector rejected the command: the kubectl command \"cluster-info\" has been " +
-						"disabled in the configuration of the agent0-connector (via the Helm value " +
+					"dash0 kubectl connector rejected the command: the kubectl command \"cluster-info\" has been " +
+						"disabled in the configuration of the kubectl connector (via the Helm value " +
 						"operator.kubectlConnector.allowedKubectlCommands, or " +
 						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
@@ -3567,7 +3567,7 @@ spec:
 				)
 				g.Expect(response.Stdout).To(BeEmpty())
 				g.Expect(response.Stderr).To(Equal(
-					"dash0 agent0-connector rejected the command: \"kubectl describe\" is not supported, because its " +
+					"dash0 kubectl connector rejected the command: \"kubectl describe\" is not supported, because its " +
 						"output cannot be redacted reliably; read the resource with \"kubectl get ... -o yaml\" or " +
 						"\"-o json\" instead",
 				))
@@ -3619,8 +3619,8 @@ spec:
 					"\"kubectl -An events version\" should have been rejected; stdout was: %s", response.Stdout)
 				g.Expect(response.Stdout).To(BeEmpty())
 				g.Expect(response.Stderr).To(Equal(
-					"dash0 agent0-connector rejected the command: the kubectl command \"events\" has been " +
-						"disabled in the configuration of the agent0-connector (via the Helm value " +
+					"dash0 kubectl connector rejected the command: the kubectl command \"events\" has been " +
+						"disabled in the configuration of the kubectl connector (via the Helm value " +
 						"operator.kubectlConnector.allowedKubectlCommands, or " +
 						"spec.components.kubectlConnector.allowedKubectlCommands of the Dash0OperatorConfiguration " +
 						"resource), the only allowed kubectl commands are " +
