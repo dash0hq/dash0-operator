@@ -48,4 +48,4 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         shell: bash
-        run: .github/workflows/scripts/update-agent0-connector-kubectl.sh
+        run: .github/workflows/scripts/update-kubectl-connector-kubectl.sh
