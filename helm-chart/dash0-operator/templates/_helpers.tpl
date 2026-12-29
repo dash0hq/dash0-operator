@@ -405,13 +405,13 @@ Null is allowed, the default for the respective setting applies then.
 {{/*
 Renders the RBAC rules for the kubectl connector's cluster role as yaml:
 * the custom rules from operator.kubectlConnector.clusterRole.rules when there are any, which replace the default rules,
-* the default rules from files/agent0-connector-default-cluster-role-rules.yaml plus the rules from
+* the default rules from files/kubectl-connector-default-cluster-role-rules.yaml plus the rules from
   operator.kubectlConnector.clusterRole.additionalRules when there are any additional rules,
 * the default rules otherwise.
 Setting both operator.kubectlConnector.clusterRole.rules and operator.kubectlConnector.clusterRole.additionalRules fails
 the installation.
 
-The -manager-agent0-connector-ro cluster role renders the rules through this template, and so does the extra config map
+The -manager-kubectl-connector-ro cluster role renders the rules through this template, and so does the extra config map
 from which the operator reads them, so the permissions the operator grants to the kubectl connector service account and
 the read permissions the operator holds itself (which Kubernetes' privilege escalation prevention requires it to hold)
 always come from the same list.
@@ -428,7 +428,7 @@ the rule file stay in the file and out of the rendered manifests.
 {{- if $clusterRole.rules }}
 {{- include "dash0-operator.kubectlConnectorCustomClusterRoleRules" (dict "rules" $clusterRole.rules "valuePath" "operator.kubectlConnector.clusterRole.rules") }}
 {{- else }}
-{{- $defaultRulesFile := "files/agent0-connector-default-cluster-role-rules.yaml" }}
+{{- $defaultRulesFile := "files/kubectl-connector-default-cluster-role-rules.yaml" }}
 {{- $defaultRulesRaw := .Files.Get $defaultRulesFile }}
 {{- $defaultRules := $defaultRulesRaw | fromYamlArray }}
 {{- /* fromYamlArray reports a parse error as a single-element list holding the error message, which is truthy, hence
@@ -458,7 +458,7 @@ A rule also has to be a well-formed RBAC policy rule, which is checked here as w
 installation instead of being rejected by the API server when the manifest is applied.
 
 The allowed verbs, the self subject review carve-out and the shape checks are duplicated in validateClusterRoleRules
-and validateRuleShape in internal/agent0connector/a0cresources/desired_state.go, which apply the same checks to the
+and validateRuleShape in internal/kubectlconnector/kcresources/desired_state.go, which apply the same checks to the
 rules the operator reads from the extra config map. Both need to be changed together.
 */}}
 {{- define "dash0-operator.kubectlConnectorCustomClusterRoleRules" -}}
@@ -524,10 +524,10 @@ rules the operator reads from the extra config map. Both need to be changed toge
 Validates operator.kubectlConnector.allowedKubectlCommands and renders it as yaml. The setting can only restrict the
 kubectl commands the kubectl connector supports, hence every key has to be one of these commands, and every value has to
 be a boolean. At least one kubectl command has to be enabled, the kubectl connector would terminate on startup otherwise.
-The list of supported commands mirrors supportedKubectlCommands in images/agent0-connector/src/kubectl/validation.go,
+The list of supported commands mirrors supportedKubectlCommands in images/kubectl-connector/src/kubectl/validation.go,
 minus the commands that are rejected unconditionally (like "describe"). Both need to be changed together, a command
 that the Helm chart accepts but the kubectl connector does not support makes the kubectl connector terminate on startup.
-TestHelmChartListsEverySupportedKubectlCommand in images/agent0-connector/src/kubectl/allowed_commands_test.go checks
+TestHelmChartListsEverySupportedKubectlCommand in images/kubectl-connector/src/kubectl/allowed_commands_test.go checks
 that they are in sync.
 */}}
 {{- define "dash0-operator.kubectlConnectorAllowedKubectlCommands" -}}

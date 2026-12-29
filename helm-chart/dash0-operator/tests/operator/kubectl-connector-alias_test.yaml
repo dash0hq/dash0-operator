@@ -25,7 +25,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            name: DASH0_KUBECTL_CONNECTOR_ENABLED
             value: "true"
         template: operator/deployment.yaml
         documentSelector:
@@ -34,7 +34,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
             value: "old.example.com:443"
         template: operator/deployment.yaml
         documentSelector:
@@ -43,7 +43,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
             value: "old-token"
         template: operator/deployment.yaml
         documentSelector:
@@ -52,7 +52,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_INSECURE
+            name: DASH0_KUBECTL_CONNECTOR_INSECURE
             value: "true"
         template: operator/deployment.yaml
         documentSelector:
@@ -60,11 +60,11 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 5'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 5'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: true'
+          pattern: 'kubectlConnectorEnablePprof: true'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
@@ -73,11 +73,11 @@ tests:
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         template: operator/cluster-roles.yaml
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
 
   - it: should keep the defaults of operator.kubectlConnector for settings that are not set under the old name
     set:
@@ -89,11 +89,11 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 2'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 2'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: false'
+          pattern: 'kubectlConnectorEnablePprof: false'
         template: operator/extra-config-map.yaml
 
   - it: should merge allowedKubectlCommands of the old name with the defaults
@@ -108,7 +108,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: '(?s)agent0ConnectorAllowedKubectlCommands:.*get: true.*logs: true'
+          pattern: '(?s)kubectlConnectorAllowedKubectlCommands:.*get: true.*logs: true'
         template: operator/extra-config-map.yaml
 
   - it: should apply custom cluster role rules from the old name
@@ -133,7 +133,7 @@ tests:
         template: operator/cluster-roles.yaml
         documentSelector:
           path: metadata.name
-          value: dash0-operator-manager-agent0-connector-ro
+          value: dash0-operator-manager-kubectl-connector-ro
 
   - it: should still fail when the old name enables the connector without a server address
     set:
@@ -179,7 +179,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
             value: "new.example.com:443"
         template: operator/deployment.yaml
         documentSelector:
@@ -188,7 +188,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+            name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME
             value: "new-secret"
         template: operator/deployment.yaml
         documentSelector:
@@ -196,7 +196,7 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 3'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 3'
         template: operator/extra-config-map.yaml
 
   - it: should not print a deprecation notice when only the new names are used
@@ -223,7 +223,7 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            name: DASH0_KUBECTL_CONNECTOR_ENABLED
             value: "true"
         template: operator/deployment.yaml
         documentSelector:
@@ -247,7 +247,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+            name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
             value: "old.example.com:443"
         template: operator/deployment.yaml
         documentSelector:
@@ -256,7 +256,7 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_TOKEN
+            name: DASH0_KUBECTL_CONNECTOR_TOKEN
             value: "new-token"
         template: operator/deployment.yaml
         documentSelector:
@@ -264,7 +264,7 @@ tests:
           value: dash0-operator-controller
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 7'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 7'
         template: operator/extra-config-map.yaml
       - matchRegex:
           path: raw
@@ -286,7 +286,7 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_ENABLED
+            name: DASH0_KUBECTL_CONNECTOR_ENABLED
             value: "true"
         template: operator/deployment.yaml
         documentSelector:
@@ -294,12 +294,12 @@ tests:
           value: dash0-operator-controller
       - notMatchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof'
+          pattern: 'kubectlConnectorEnablePprof'
         template: operator/extra-config-map.yaml
       - containsDocument:
           kind: ClusterRole
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         template: operator/cluster-roles.yaml
         not: true
 
@@ -316,7 +316,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorEnablePprof: false'
+          pattern: 'kubectlConnectorEnablePprof: false'
         template: operator/extra-config-map.yaml
 
   - it: should let an old 0 win over a new non-default number
@@ -332,7 +332,7 @@ tests:
     asserts:
       - matchRegex:
           path: data['extra.yaml']
-          pattern: 'agent0ConnectorMaxConcurrentCommands: 0'
+          pattern: 'kubectlConnectorMaxConcurrentCommands: 0'
         template: operator/extra-config-map.yaml
 
   # image
@@ -351,13 +351,13 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            name: DASH0_KUBECTL_CONNECTOR_IMAGE
             value: "new-repo:1.2.3"
         template: operator/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
+            name: DASH0_KUBECTL_CONNECTOR_IMAGE_PULL_POLICY
             value: Never
         template: operator/deployment.yaml
 
@@ -376,13 +376,13 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            name: DASH0_KUBECTL_CONNECTOR_IMAGE
             value: "old-repo:99.100.101"
         template: operator/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_IMAGE_PULL_POLICY
+            name: DASH0_KUBECTL_CONNECTOR_IMAGE_PULL_POLICY
             value: Always
         template: operator/deployment.yaml
 
@@ -412,6 +412,6 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: DASH0_AGENT0_CONNECTOR_IMAGE
+            name: DASH0_KUBECTL_CONNECTOR_IMAGE
             value: "old-repo:1.2.3"
         template: operator/deployment.yaml

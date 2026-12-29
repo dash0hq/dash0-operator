@@ -76,12 +76,12 @@ tests:
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         not: true
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         not: true
 
   - it: should bind kubectl connector permissions if kubectl connector is enabled
@@ -93,12 +93,12 @@ tests:
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         documentIndex: 4
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         documentIndex: 5
 
   - it: should bind kubectl connector management permissions independently of telemetry collection
@@ -118,10 +118,10 @@ tests:
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector-ro
+          name: dash0-operator-manager-kubectl-connector-ro
         documentIndex: 2
       - containsDocument:
           kind: ClusterRoleBinding
           apiVersion: rbac.authorization.k8s.io/v1
-          name: dash0-operator-manager-agent0-connector
+          name: dash0-operator-manager-kubectl-connector
         documentIndex: 3

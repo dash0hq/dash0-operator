@@ -73,15 +73,17 @@ spec:
           value: "collector:latest"
         - name: DASH0_COLLECTOR_IMAGE_PULL_POLICY
           value: Always
-        - name: DASH0_AGENT0_CONNECTOR_ENABLED
+        - name: DASH0_KUBECTL_CONNECTOR_ENABLED
           value: "true"
-        - name: DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS
+        - name: DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE
+          value: dash0-operator-manager-kubectl-connector
+        - name: DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS
           value: "olm-bundle-placeholder"
-        - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME
+        - name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME
           value: "olm-bundle-placeholder"
-        - name: DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY
+        - name: DASH0_KUBECTL_CONNECTOR_SECRET_REF_KEY
           value: "olm-bundle-placeholder"
-        - name: DASH0_AGENT0_CONNECTOR_INSECURE
+        - name: DASH0_KUBECTL_CONNECTOR_INSECURE
           value: "true"
         - name: DASH0_EBPF_PROFILER_ENABLED
           value: "true"
@@ -503,15 +505,16 @@ data:
 			container, _ := transformManagerContainer(deploymentManifest)
 
 			Expect(container.Env).To(ContainElement(
-				corev1.EnvVar{Name: "DASH0_AGENT0_CONNECTOR_ENABLED", Value: "false"}))
+				corev1.EnvVar{Name: "DASH0_KUBECTL_CONNECTOR_ENABLED", Value: "false"}))
 			for _, envVar := range container.Env {
 				Expect(agent0ConnectorSettingEnvVarNames).NotTo(ContainElement(envVar.Name))
 			}
+			Expect(findEnvVar(container.Env, "DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE")).To(BeNil())
 		})
 
 		It("fails if the chart was rendered without the agent0-connector", func() {
 			err := runTransform(deploymentWith(
-				"        - name: DASH0_AGENT0_CONNECTOR_ENABLED\n          value: \"true\"\n", ""))
+				"        - name: DASH0_KUBECTL_CONNECTOR_ENABLED\n          value: \"true\"\n", ""))
 			Expect(err).To(MatchError(ContainSubstring("render the chart with operator.kubectlConnector.enabled=true")))
 		})
 

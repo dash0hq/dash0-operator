@@ -49,7 +49,7 @@ const (
 
 	// The env var names mirror the constants in internal/startup/operator_manager_startup.go.
 	webhookServiceNameEnvVarName     = "DASH0_WEBHOOK_SERVICE_NAME"
-	agent0ConnectorEnabledEnvVarName = "DASH0_AGENT0_CONNECTOR_ENABLED"
+	agent0ConnectorEnabledEnvVarName = "DASH0_KUBECTL_CONNECTOR_ENABLED"
 	ebpfProfilerEnabledEnvVarName    = "DASH0_EBPF_PROFILER_ENABLED"
 	relatedImageEnvVarPrefix         = "RELATED_IMAGE_"
 
@@ -99,16 +99,18 @@ var (
 	// Helm installs. Under OLM, users create the Dash0OperatorConfiguration resource themselves.
 	operatorConfigurationArgPrefix = "operator-configuration-"
 
-	// agent0ConnectorSettingEnvVarNames are all agent0-connector settings the chart can render; olm/values-olm.yaml fills
-	// the mandatory ones with placeholders. They are set via the Subscription together with
-	// DASH0_AGENT0_CONNECTOR_ENABLED=true. A mandatory setting missing here fails the placeholder check, an optional one
-	// keeps its chart value in the bundle.
+	// agent0ConnectorSettingEnvVarNames are all kubectl connector settings the chart can render; olm/values-olm.yaml
+	// fills the mandatory ones with placeholders. They are set via the Subscription together with
+	// DASH0_KUBECTL_CONNECTOR_ENABLED=true. A mandatory setting missing here fails the placeholder check, an optional one
+	// keeps its chart value in the bundle. DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE names a cluster role that only the
+	// Helm chart renders; OLM installations have no such cluster role.
 	agent0ConnectorSettingEnvVarNames = []string{
-		"DASH0_AGENT0_CONNECTOR_SERVER_ADDRESS",
-		"DASH0_AGENT0_CONNECTOR_TOKEN",
-		"DASH0_AGENT0_CONNECTOR_SECRET_REF_NAME",
-		"DASH0_AGENT0_CONNECTOR_SECRET_REF_KEY",
-		"DASH0_AGENT0_CONNECTOR_INSECURE",
+		"DASH0_KUBECTL_CONNECTOR_SERVER_ADDRESS",
+		"DASH0_KUBECTL_CONNECTOR_TOKEN",
+		"DASH0_KUBECTL_CONNECTOR_SECRET_REF_NAME",
+		"DASH0_KUBECTL_CONNECTOR_SECRET_REF_KEY",
+		"DASH0_KUBECTL_CONNECTOR_INSECURE",
+		"DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE",
 	}
 
 	// ebpfProfilerImageEnvVarNames are the images of the eBPF profiler, which the chart only renders with
@@ -505,8 +507,8 @@ func parseArg(flags *flag.FlagSet, arg string) (string, string, error) {
 	return name, value, nil
 }
 
-// disableAgent0Connector turns off the agent0-connector, which is rendered with enabled=true so that the bundle carries
-// its RBAC rules. It is switched on via the Subscription.
+// disableAgent0Connector turns off the kubectl connector, which is rendered with enabled=true so that the bundle
+// carries its RBAC rules. It is switched on via the Subscription.
 func disableAgent0Connector(container *corev1.Container, log io.Writer) error {
 	if err := setEnvVar(container, agent0ConnectorEnabledEnvVarName, "false"); err != nil {
 		return fmt.Errorf("%w, render the chart with operator.kubectlConnector.enabled=true", err)
@@ -514,7 +516,7 @@ func disableAgent0Connector(container *corev1.Container, log io.Writer) error {
 	container.Env = slices.DeleteFunc(container.Env, func(envVar corev1.EnvVar) bool {
 		return slices.Contains(agent0ConnectorSettingEnvVarNames, envVar.Name)
 	})
-	fmt.Fprintf(log, "set %s to false and removed the agent0-connector settings\n", agent0ConnectorEnabledEnvVarName)
+	fmt.Fprintf(log, "set %s to false and removed the kubectl connector settings\n", agent0ConnectorEnabledEnvVarName)
 	return nil
 }
 

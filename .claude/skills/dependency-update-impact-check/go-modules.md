@@ -5,10 +5,10 @@ This file applies when the update changes the `require` lines of one of these mo
 | Module | Binary | Built by |
 |---|---|---|
 | `go.mod` (root) | operator manager | `Dockerfile` (`go build ... cmd/main.go`) |
-| `images/pkg/common/go.mod` | library, linked into the manager, configreloader, filelogoffsetsync and agent0-connector | – |
+| `images/pkg/common/go.mod` | library, linked into the manager, configreloader, filelogoffsetsync and kubectl connector | – |
 | `images/configreloader/src/go.mod` | configreloader | `images/configreloader/Dockerfile` |
 | `images/filelogoffsetsync/src/go.mod` | filelogoffsetsync | `images/filelogoffsetsync/Dockerfile` |
-| `images/agent0-connector/src/go.mod` | agent0-connector | `images/agent0-connector/Dockerfile` |
+| `images/kubectl-connector/src/go.mod` | kubectl connector | `images/kubectl-connector/Dockerfile` |
 
 Collector modules, including the collector modules in the root `go.mod`, `images/collector/src/telemetry/go.mod` and `images/collector/src/fileprovider/go.mod`, are covered by `collector.md`.
 The `go` directive and the golang images are covered by `base-images-and-toolchain.md`.
@@ -76,12 +76,12 @@ Only look at the packages that appear in the `go list -deps` output.
 * Pagination with the clientset and the client-go pager is described in `CLAUDE.md`.
   A change in `k8s.io/client-go/tools/pager` or in the continue-token handling affects `internal/instrumentation/instrumenter.go` and `internal/util/cluster/kubernetes_version.go`.
 
-## kubectl in the agent0-connector
+## kubectl in the kubectl connector
 
-kubectl updates come from `.github/workflows/update-agent0-connector-kubectl.yaml`.
-They change the kubectl image in `images/agent0-connector/Dockerfile` and the kubectl Go modules in `images/agent0-connector/src/go.mod`.
+kubectl updates come from `.github/workflows/update-kubectl-connector-kubectl.yaml`.
+They change the kubectl image in `images/kubectl-connector/Dockerfile` and the kubectl Go modules in `images/kubectl-connector/src/go.mod`.
 
-* This skill covers the functional side: changes in the output of the kubectl commands that the connector allows (see `supportedKubectlCommands`, `allowedSubcommandsPerKubectlCommand` and `knownOutputFormats` in `images/agent0-connector/src/kubectl/validation.go`, and `allowedFlags` in `kubectl.go`).
+* This skill covers the functional side: changes in the output of the kubectl commands that the connector allows (see `supportedKubectlCommands`, `allowedSubcommandsPerKubectlCommand` and `knownOutputFormats` in `images/kubectl-connector/src/kubectl/validation.go`, and `allowedFlags` in `kubectl.go`).
   This matters most for the `-o json` and `-o yaml` documents, which `redaction.go` parses and redacts.
 * The security side, i.e. drift between the connector's argument parsing and the kubectl binary, is the subject of `/kubectl-parsing-drift-check`.
   Do not repeat that analysis.

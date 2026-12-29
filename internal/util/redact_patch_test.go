@@ -17,7 +17,7 @@ var _ = Describe("RedactSensitiveEnvVarsInPatch", func() {
 				"env": [
 					{"name": "OTELCOL_AUTH_TOKEN_DEFAULT_0", "value": "dummy-token"},
 					{"name": "SELF_MONITORING_AUTH_TOKEN", "value": "dummy-token"},
-					{"name": "DASH0_AGENT0_CONNECTOR_AUTH_TOKEN", "value": "dummy-token"},
+					{"name": "DASH0_KUBECTL_CONNECTOR_AUTH_TOKEN", "value": "dummy-token"},
 					{"name": "EDGE_PROXY_AUTH_TOKEN", "value": "dummy-token"},
 					{"name": "DASH0_HEADER_GRPC_DEFAULT_0", "value": "dummy-token"},
 					{"name": "OTEL_SERVICE_NAME", "value": "dash0-operator"}
