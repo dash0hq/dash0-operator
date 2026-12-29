@@ -4839,9 +4839,28 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					To(Equal(expectedStatements))
 			})
 
-			It("should not change the cluster metrics collector [Deployment]", func() {
-				Expect(assembleCollectorConfigOnGke(cmTypeDefDeployment, gke, "")).
-					To(Equal(assembleCollectorConfigOnGke(cmTypeDefDeployment, nil, "")))
+			It("should add the cloud attributes and the name of the cluster [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDeployment, gke, "")
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], gkeStatements, []any{regionStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{"trace_statements", "metric_statements", "log_statements"} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.region if the region is unknown [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(
+					cmTypeDefDeployment,
+					&cluster.GkeCluster{ProjectId: "my-project", Name: "my-gke-cluster"},
+					"",
+				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(expectedStatements[:1], gkeStatements, expectedStatements[1:])
+				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
+					To(Equal(expectedStatements))
 			})
 
 			It("should add the attributes only where they are missing [DaemonSet]", func() {
@@ -4867,11 +4886,12 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 				}
 			})
 
-			It("should prefer the configured cluster name over the name of the GKE cluster [DaemonSet]", func() {
-				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, gke, "configured-name")
-				Expect(executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{})).
-					To(HaveKeyWithValue("k8s.cluster.name", "configured-name"))
-			})
+			DescribeTable("should prefer the configured cluster name over the name of the GKE cluster",
+				func(cmTypeDef configMapTypeDefinition) {
+					collectorConfig := assembleCollectorConfigOnGke(cmTypeDef, gke, "configured-name")
+					Expect(executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{})).
+						To(HaveKeyWithValue("k8s.cluster.name", "configured-name"))
+				}, daemonSetAndDeployment)
 
 			It("should add the availability zone and the host type from the labels of the node [DaemonSet]", func() {
 				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, gke, "")

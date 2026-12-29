@@ -46,14 +46,16 @@ On nodes with an IMDS hop limit of 1, for example on EKS Auto Mode, the collecto
 
 ## Notes on GKE
 
-On GKE, the collector DaemonSet adds the resource attributes `cloud.provider` (`gcp`), `cloud.platform` (`gcp_kubernetes_engine`), `cloud.account.id` (the project ID), `cloud.region` and `k8s.cluster.name` to the telemetry it processes.
-The [resource detection processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md) reads them from the GKE metadata server, together with the `host.id` and `host.name` of the node.
-If the collector pods cannot reach the metadata server, for example because of a network policy, the collector uses the values from the issuer of the operator's own service account token (`https://container.googleapis.com/v1/projects/<project-id>/locations/<location>/clusters/<name>`), except for `host.id` and `host.name`.
+On GKE, the collectors add the resource attributes `cloud.provider` (`gcp`), `cloud.platform` (`gcp_kubernetes_engine`), `cloud.account.id` (the project ID), `cloud.region` and `k8s.cluster.name` to the telemetry they process.
+The [resource detection processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/resourcedetectionprocessor/README.md) reads them from the GKE metadata server; the collector DaemonSet also adds the `host.id` and `host.name` of the node.
+If the collector pods cannot reach the metadata server, for example because of a network policy, they use the values from the issuer of the operator's own service account token (`https://container.googleapis.com/v1/projects/<project-id>/locations/<location>/clusters/<name>`), except for `host.id` and `host.name`.
 This needs no configuration and no Google Cloud permissions.
 
 The collector DaemonSet also adds attributes from the labels of the node:
 - `cloud.availability_zone` from `topology.kubernetes.io/zone`, that is, the zone of the node, not the location of the cluster
 - `host.type` from `node.kubernetes.io/instance-type`
+
+The cluster metrics collector does not add them, since cluster metrics and Kubernetes events do not belong to a single node.
 
 If a cluster name is [configured](configuration.md#operatorconfigurationresource.spec.clusterName), the name from the metadata server still takes precedence for `k8s.cluster.name`; the configured name is only used if the metadata server does not provide one.
 
