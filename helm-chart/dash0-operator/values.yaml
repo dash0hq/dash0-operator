@@ -400,8 +400,8 @@ operator:
   # Settings for AWS clusters:
   aws:
     # The AWS account ID of the cluster, as a quoted string of twelve digits, for example "123456789012". On EKS, the
-    # collector DaemonSet adds it as the resource attribute cloud.account.id, along with cloud.provider, cloud.platform
-    # and cloud.region, which the operator detects automatically. This setting is optional. If it is not set and the
+    # collectors add it as the resource attribute cloud.account.id, along with cloud.provider, cloud.platform and
+    # cloud.region, which the operator detects automatically. This setting is optional. If it is not set and the
     # operator manager's service account has an IAM role (IRSA), the account ID of that role is used. The setting has no
     # effect on clusters that are not EKS clusters.
     accountId: ""

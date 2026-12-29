@@ -23,9 +23,10 @@ This document provides platform-specific guidance, compatibility notes, and work
 
 ## Notes on AWS EKS
 
-On EKS, the collector DaemonSet adds the resource attributes `cloud.provider` (`aws`), `cloud.platform` (`aws_eks`) and `cloud.region` to the telemetry it processes.
+On EKS, the collectors add the resource attributes `cloud.provider` (`aws`), `cloud.platform` (`aws_eks`) and `cloud.region` to the telemetry they process.
 The operator reads the region from the OIDC issuer of the cluster (`https://oidc.eks.<region>.amazonaws.com/id/<id>`) in its own service account token, which needs no AWS permissions.
 The collector DaemonSet also adds `cloud.availability_zone` from the `topology.kubernetes.io/zone` label of the node.
+The cluster metrics collector does not add it, since cluster metrics and Kubernetes events do not belong to a single node.
 
 To add `cloud.account.id` as well, set `operator.aws.accountId` to the AWS account ID of the cluster:
 

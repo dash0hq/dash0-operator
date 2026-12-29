@@ -4687,13 +4687,44 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					To(Equal(expectedStatements))
 			})
 
-			It("should not change the cluster metrics collector [Deployment]", func() {
+			It("should add the cloud attributes of the cluster [Deployment]", func() {
 				collectorConfig := assembleCollectorConfigOnEks(
 					cmTypeDefDeployment,
 					&cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
 				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], eksStatements, []any{accountIdStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{"trace_statements", "metric_statements", "log_statements"} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.account.id if the account ID is unknown [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDeployment, &cluster.EksCluster{Region: "us-west-2"})
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(expectedStatements[:1], eksStatements, expectedStatements[1:])
 				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
-					To(Equal(expectedStatementsWithoutClusterName(cmTypeDefDeployment)))
+					To(Equal(expectedStatements))
+			})
+
+			It("should add the cloud attributes after the resource detection [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDeployment, &cluster.EksCluster{Region: "us-west-2"})
+				pipelines := ReadFromMap(collectorConfig, []string{"service", "pipelines"}).(map[string]any)
+				checked := 0
+				for name, pipeline := range pipelines {
+					processors, _ := pipeline.(map[string]any)["processors"].([]any)
+					detection := slices.Index(processors, any("resource_detection"))
+					if detection < 0 {
+						continue
+					}
+					checked++
+					Expect(slices.Index(processors, any("transform/cluster_and_operator_attributes"))).
+						To(BeNumerically(">", detection), name)
+				}
+				Expect(checked).To(BeNumerically(">", 0))
 			})
 
 			It("should add the cloud attributes only where they are missing [DaemonSet]", func() {
