@@ -194,6 +194,19 @@ tests:
           apiVersion: rbac.authorization.k8s.io/v1
           name: dash0-operator-manager-instrument
         documentIndex: 3
+      - contains:
+          path: rules
+          content:
+            apiGroups:
+              - ""
+            resources:
+              - nodes/pods
+              - nodes/proxy
+            verbs:
+              - get
+        documentSelector:
+          path: metadata.name
+          value: dash0-operator-manager-collector
 
   - it: should not grant permissions for telemetry collection if telemetry collection is disabled
     set:
@@ -402,6 +415,7 @@ tests:
             apiGroups:
               - ""
             resources:
+              - nodes/pods
               - nodes/proxy
             verbs:
               - get

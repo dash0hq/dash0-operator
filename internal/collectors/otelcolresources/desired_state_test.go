@@ -1022,6 +1022,124 @@ var _ = Describe("The desired state of the OpenTelemetry Collector resources", f
 		Expect(hasRuleFor(withClusterScopedObjects, "cert-manager.io", "clusterissuers")).To(BeTrue())
 	})
 
+	It("should grant the daemonset collector access to the kubelet's /pods endpoint only via the given subresource",
+		func() {
+			kubeletPodsEndpointRules := func(clusterRole *rbacv1.ClusterRole) []rbacv1.PolicyRule {
+				var rules []rbacv1.PolicyRule
+				for _, rule := range clusterRole.Rules {
+					if slices.Contains(rule.Resources, nodesPodsSubresource) ||
+						slices.Contains(rule.Resources, nodesProxySubresource) {
+						rules = append(rules, rule)
+					}
+				}
+				return rules
+			}
+
+			withoutAccess := assembleClusterRoleForDaemonSet(&oTelColConfig{NamePrefix: namePrefix})
+			Expect(kubeletPodsEndpointRules(withoutAccess)).To(BeEmpty())
+			for _, subresource := range []string{nodesPodsSubresource, nodesProxySubresource} {
+				withAccess := assembleClusterRoleForDaemonSet(&oTelColConfig{
+					NamePrefix:                     namePrefix,
+					KubeletPodsEndpointSubresource: subresource,
+				})
+				Expect(kubeletPodsEndpointRules(withAccess)).To(ConsistOf(rbacv1.PolicyRule{
+					APIGroups: []string{""},
+					Resources: []string{subresource},
+					Verbs:     []string{"get"},
+				}))
+				Expect(withAccess.Rules).To(HaveLen(len(withoutAccess.Rules) + 1))
+			}
+		})
+
+	DescribeTable("should decide which node subresource the daemonset collector needs for the kubelet's /pods endpoint",
+		func(
+			isGkeAutopilot bool,
+			kubeletStatsReceiverConfig util.KubeletStatsReceiverConfig,
+			minimumKubeletVersionInfo cluster.KubernetesVersionInfo,
+			expectedSubresource string,
+		) {
+			subresource, reason := kubeletPodsEndpointSubresource(
+				isGkeAutopilot,
+				kubeletStatsReceiverConfig,
+				minimumKubeletVersionInfo,
+			)
+			Expect(subresource).To(Equal(expectedSubresource))
+			Expect(reason).ToNot(BeEmpty())
+		},
+		Entry("none if the kubeletstats receiver is disabled",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: false, AuthType: kubeletStatsAuthTypeServiceAccount},
+			kubeletVersion(35),
+			"",
+		),
+		Entry("none on GKE Autopilot",
+			true,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeServiceAccount},
+			kubeletVersion(35),
+			"",
+		),
+		Entry("none for the read-only endpoint",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeNone},
+			kubeletVersion(35),
+			"",
+		),
+		Entry("none for client certificate authentication",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeTls},
+			kubeletVersion(35),
+			"",
+		),
+		Entry("nodes/proxy while the minimum kubelet version is unknown",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeServiceAccount},
+			cluster.KubernetesVersionInfo{},
+			nodesProxySubresource,
+		),
+		Entry("nodes/proxy if a kubelet is older than 1.36",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeServiceAccount},
+			kubeletVersion(35),
+			nodesProxySubresource,
+		),
+		Entry("nodes/pods if all kubelets are on 1.36 or newer",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: kubeletStatsAuthTypeServiceAccount},
+			kubeletVersion(36),
+			nodesPodsSubresource,
+		),
+		Entry("nodes/proxy for auth_type kubeConfig, which goes through the API server's node proxy",
+			false,
+			util.KubeletStatsReceiverConfig{Enabled: true, AuthType: "kubeConfig"},
+			kubeletVersion(36),
+			nodesProxySubresource,
+		),
+		Entry("nodes/proxy for an endpoint with a path, like the API server's node proxy",
+			false,
+			util.KubeletStatsReceiverConfig{
+				Enabled:  true,
+				Endpoint: "https://kubernetes.default.svc/api/v1/nodes/${env:K8S_NODE_NAME}/proxy",
+				AuthType: kubeletStatsAuthTypeServiceAccount,
+			},
+			kubeletVersion(36),
+			nodesProxySubresource,
+		),
+	)
+
+	DescribeTable("should detect kubeletstats receiver endpoints with a path",
+		func(endpoint string, expected bool) {
+			Expect(endpointHasPath(endpoint)).To(Equal(expected))
+		},
+		Entry("node IP", kubeletStatsNodeIpEndpoint, false),
+		Entry("node IP (IPv6)", kubeletStatsNodeIpEndpointIpv6, false),
+		Entry("node name", kubeletStatsNodeNameEndpoint, false),
+		Entry("read-only endpoint", kubeletStatsReadOnlyEndpoint, false),
+		Entry("without scheme", "${env:K8S_NODE_NAME}:10250", false),
+		Entry("trailing slash", "https://${env:K8S_NODE_IP}:10250/", false),
+		Entry("API server node proxy", "https://kubernetes.default.svc/api/v1/nodes/${env:K8S_NODE_NAME}/proxy", true),
+		Entry("without scheme, with :// in the query", "kubernetes.default.svc/api/v1/nodes/n/proxy?x=https://y", true),
+	)
+
 	It("should use the SignalControl collector image only for the SignalControl collector", func() {
 		desiredState, err := assembleDesiredStateForUpsert(&oTelColConfig{
 			OperatorNamespace: OperatorNamespace,
@@ -3887,4 +4005,8 @@ func verifyAbsentSelfMonitoringEnvVarsForContainer(container *corev1.Container) 
 	}
 	Expect(protocol).To(BeEmpty())
 	Expect(parseHeadersFromEnvVar(envVars)).To(BeEmpty())
+}
+
+func kubeletVersion(minor int) cluster.KubernetesVersionInfo {
+	return cluster.KubernetesVersionInfo{Version: cluster.KubernetesVersion{Major: 1, Minor: minor}, Detected: true}
 }

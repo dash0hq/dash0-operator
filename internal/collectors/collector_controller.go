@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/dash0hq/dash0-operator/internal/collectors/otelcolresources"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
@@ -105,6 +106,10 @@ func (r *CollectorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&corev1.Secret{},
 			&handler.EnqueueRequestForObject{},
 			builder.WithPredicates(r.targetAllocatorMtlsClientCertSecretPredicate())).
+		WatchesRawSource(source.Channel(r.collectorManager.reconcileRequests,
+			handler.TypedEnqueueRequestsFromMapFunc(func(context.Context, struct{}) []reconcile.Request {
+				return []reconcile.Request{{}}
+			}))).
 		Complete(r)
 }
 

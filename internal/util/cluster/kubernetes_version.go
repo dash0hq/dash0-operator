@@ -56,6 +56,10 @@ var (
 	// imageVolumesGkeAutopilotMinimumVersion is the lowest GKE version in which GKE Autopilot allows image volumes.
 	imageVolumesGkeAutopilotMinimumVersion = GkeVersion{Major: 1, Minor: 37, Patch: 2, Build: 1042000}
 
+	// kubeletFineGrainedAuthzLockedVersion is the lowest kubelet version in which the feature gate
+	// KubeletFineGrainedAuthz is GA and locked to true. In 1.33 to 1.35, the gate is beta and can be switched off.
+	kubeletFineGrainedAuthzLockedVersion = KubernetesVersion{Major: 1, Minor: 36}
+
 	// trafficDistributionMinimumVersion is the lowest Kubernetes version that enables the service field
 	// spec.trafficDistribution by default (1.31, beta; GA in 1.33). 1.30 has the field but its feature gate defaults to
 	// false, so the API server prunes it.

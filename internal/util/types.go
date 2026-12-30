@@ -109,9 +109,13 @@ type CollectorConfig struct {
 	// Detected flag reports whether that detection succeeded. Used to decide whether the operator's services can carry
 	// spec.trafficDistribution.
 	KubernetesApiServerVersion cluster.KubernetesVersionInfo
-	IsIPv6Cluster              bool
-	IsDocker                   bool
-	DisableHostPorts           bool
+	// MinimumKubeletVersionDetector provides the minimum kubelet version among the cluster's nodes, which decides
+	// whether nodes/pods instead of nodes/proxy is sufficient for the collector daemonset to call the kubelet's /pods
+	// endpoint.
+	MinimumKubeletVersionDetector *cluster.MinimumKubeletVersionDetector
+	IsIPv6Cluster                 bool
+	IsDocker                      bool
+	DisableHostPorts              bool
 	// OtlpGrpcHostPort and OtlpHttpHostPort are the host ports the collector DaemonSet pods use for the gRPC/HTTP OTLP
 	// receivers, set from the Helm values operator.collectors.otlpGrpcHostPort / otlpHttpHostPort via the CLI flags
 	// --dash0-otel-collector-otlp-grpc-host-port / --dash0-otel-collector-otlp-http-host-port. They only take effect

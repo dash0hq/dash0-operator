@@ -652,9 +652,12 @@ rules:
   - list
   - watch
 {{- end }}
+# The operator grants the collector DaemonSet get on nodes/pods instead of nodes/proxy for the kubelet's /pods endpoint
+# if all kubelets are on version 1.36 or newer, so it needs to hold both.
 - apiGroups:
   - ""
   resources:
+  - nodes/pods
   - nodes/proxy
   verbs:
   - get
