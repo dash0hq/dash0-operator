@@ -12,6 +12,7 @@ import (
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 
 	. "github.com/dash0hq/dash0-operator/test/util"
 )
@@ -141,6 +142,7 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 			UseHostMetricsReceiver:            true,
 			PseudoClusterUid:                  "d7d3d4f2-7f8f-4f0a-9f1a-2f0b9e1c4a55",
 			ClusterName:                       matrixClusterName,
+			Eks:                               &cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
 			Images:                            util.Images{OperatorImage: "dash0-operator-controller:1.2.3"},
 			SignalControl:                     maximalSignalControlConfig(),
 			DevelopmentMode:                   true,
@@ -296,6 +298,14 @@ func toggleSmallSendingQueue(e *collectorConfigMatrixEntry, enabled bool) {
 	}
 }
 
+// matrixEksCluster returns the EKS cluster of a matrix entry, nil if the entry is not on EKS.
+func matrixEksCluster(onEks bool, accountId string) *cluster.EksCluster {
+	if !onEks {
+		return nil
+	}
+	return &cluster.EksCluster{Region: "us-west-2", AccountId: accountId}
+}
+
 // matrixSettings lists the configuration options that the collector configuration templates branch on. Every setting is
 // flipped in isolation against both baselines.
 func matrixSettings() []matrixSetting {
@@ -434,6 +444,18 @@ func matrixSettings() []matrixSetting {
 				} else {
 					e.config.ClusterName = ""
 				}
+			},
+		},
+		{
+			name: "eks",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.Eks = matrixEksCluster(enabled, "123456789012")
+			},
+		},
+		{
+			name: "eks-without-account-id",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.Eks = matrixEksCluster(enabled, "")
 			},
 		},
 		{

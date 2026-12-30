@@ -177,6 +177,12 @@ spec:
 {{- end }}
         - --dash0-force-use-otel-collector-service-url={{ .Values.operator.collectors.forceUseServiceUrl }}
         - --dash0-gke-autopilot={{ .Values.operator.gke.autopilot.enabled }}
+{{- with .Values.operator.aws.accountId }}
+{{- if not (and (kindIs "string" .) (regexMatch "^[0-9]{12}$" .)) }}
+{{- fail (printf "Error: operator.aws.accountId must be a quoted string of twelve digits, for example \"123456789012\", but was %v." .) -}}
+{{- end }}
+        - --dash0-aws-account-id={{ . }}
+{{- end }}
 {{- /* Without the argument, the operator detects OpenShift via K8S_POD_OPENSHIFT_SCC (used by the OLM bundle). */}}
 {{- if not (kindIs "invalid" .Values.operator.openShift.enabled) }}
         - --dash0-openshift={{ .Values.operator.openShift.enabled }}

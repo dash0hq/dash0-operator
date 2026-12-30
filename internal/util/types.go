@@ -105,6 +105,9 @@ type CollectorConfig struct {
 	// KubeletStatsAutoDetectEndpoint is false and is used verbatim instead of probing the node's kubelet.
 	KubeletStatsReceiverConfig *KubeletStatsReceiverConfig
 	PseudoClusterUid           types.UID
+	// Eks holds the AWS facts of the cluster, detected at operator manager startup, nil if the cluster is not an EKS
+	// cluster. See cluster.DetectEksCluster.
+	Eks *cluster.EksCluster
 	// KubernetesApiServerVersion is the Kubernetes API server version, detected at operator manager startup; its
 	// Detected flag reports whether that detection succeeded. Used to decide whether the operator's services can carry
 	// spec.trafficDistribution.

@@ -29,6 +29,7 @@ import (
 	"github.com/dash0hq/dash0-operator/images/pkg/common"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -4636,6 +4637,148 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 					"dash0.operator.uid":                  pseudoClusterUid,
 				}))
 			}, daemonSetAndDeployment)
+
+		Describe("on EKS", func() {
+			eksStatements := []any{
+				`set(resource.attributes["cloud.provider"], "aws") where resource.attributes["cloud.provider"] == nil`,
+				`set(resource.attributes["cloud.platform"], "aws_eks") where resource.attributes["cloud.platform"] == nil`,
+				`set(resource.attributes["cloud.region"], "us-west-2") where resource.attributes["cloud.region"] == nil`,
+			}
+			accountIdStatement :=
+				`set(resource.attributes["cloud.account.id"], "123456789012") where resource.attributes["cloud.account.id"] == nil`
+
+			assembleCollectorConfigOnEks := func(cmTypeDef configMapTypeDefinition, eks *cluster.EksCluster) map[string]any {
+				configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
+					OperatorNamespace: OperatorNamespace,
+					NamePrefix:        namePrefix,
+					Exporters:         cmTestSingleDefaultOtlpExporter(),
+					KubernetesInfrastructureMetricsCollectionEnabled: true,
+					PseudoClusterUid: pseudoClusterUid,
+					Eks:              eks,
+					Images:           util.Images{OperatorImage: "dash0-operator-controller:1.2.3"},
+					ProfilingEnabled: true,
+				}, monitoredNamespaces, nil, nil, false)
+				Expect(err).ToNot(HaveOccurred())
+				return parseConfigMapContent(configMap)
+			}
+
+			It("should add the cloud attributes of the cluster [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(
+					cmTypeDefDaemonSet,
+					&cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
+				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDaemonSet)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], eksStatements, []any{accountIdStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{
+					"trace_statements", "metric_statements", "log_statements", "profile_statements",
+				} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.account.id if the account ID is unknown [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDaemonSet, &cluster.EksCluster{Region: "us-west-2"})
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDaemonSet)
+				expectedStatements = slices.Concat(expectedStatements[:1], eksStatements, expectedStatements[1:])
+				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
+					To(Equal(expectedStatements))
+			})
+
+			It("should add the cloud attributes of the cluster [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(
+					cmTypeDefDeployment,
+					&cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
+				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], eksStatements, []any{accountIdStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{"trace_statements", "metric_statements", "log_statements"} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.account.id if the account ID is unknown [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDeployment, &cluster.EksCluster{Region: "us-west-2"})
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(expectedStatements[:1], eksStatements, expectedStatements[1:])
+				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
+					To(Equal(expectedStatements))
+			})
+
+			It("should add the cloud attributes after the resource detection [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDeployment, &cluster.EksCluster{Region: "us-west-2"})
+				pipelines := ReadFromMap(collectorConfig, []string{"service", "pipelines"}).(map[string]any)
+				checked := 0
+				for name, pipeline := range pipelines {
+					processors, _ := pipeline.(map[string]any)["processors"].([]any)
+					detection := slices.Index(processors, any("resource_detection"))
+					if detection < 0 {
+						continue
+					}
+					checked++
+					Expect(slices.Index(processors, any("transform/cluster_and_operator_attributes"))).
+						To(BeNumerically(">", detection), name)
+				}
+				Expect(checked).To(BeNumerically(">", 0))
+			})
+
+			It("should add the cloud attributes only where they are missing [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(
+					cmTypeDefDaemonSet,
+					&cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
+				)
+				Expect(executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{})).
+					To(Equal(map[string]any{
+						"cloud.provider":                      "aws",
+						"cloud.platform":                      "aws_eks",
+						"cloud.region":                        "us-west-2",
+						"cloud.account.id":                    "123456789012",
+						"k8s.cluster.uid":                     pseudoClusterUid,
+						"dash0.operator.collector_managed_by": "dash0-operator",
+						"dash0.operator.collector_role":       "daemonset",
+						"dash0.operator.version":              "1.2.3",
+						"dash0.operator.uid":                  pseudoClusterUid,
+					}))
+
+				resourceAttributes := executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{
+					"cloud.provider":   "aws",
+					"cloud.platform":   "aws_eks",
+					"cloud.region":     "us-west-2",
+					"cloud.account.id": "210987654321",
+				})
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.account.id", "210987654321"))
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.region", "us-west-2"))
+			})
+
+			It("should add the availability zone from the zone label of the node [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDaemonSet, &cluster.EksCluster{Region: "us-west-2"})
+				for _, processor := range []string{"k8s_attributes", "k8s_attributes/profiles"} {
+					labels := ReadFromMap(collectorConfig, []string{"processors", processor, "extract", "labels"})
+					Expect(labels).To(Equal([]any{
+						map[string]any{
+							"tag_name": "cloud.availability_zone",
+							"key":      "topology.kubernetes.io/zone",
+							"from":     "node",
+						},
+					}), processor)
+					Expect(ReadFromMap(collectorConfig, []string{"processors", processor, "extract"})).
+						ToNot(HaveKey("annotations"), processor)
+				}
+			})
+
+			It("should not add the availability zone if the cluster is not an EKS cluster [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnEks(cmTypeDefDaemonSet, nil)
+				for _, processor := range []string{"k8s_attributes", "k8s_attributes/profiles"} {
+					Expect(ReadFromMap(collectorConfig, []string{"processors", processor, "extract"})).
+						ToNot(HaveKey("labels"), processor)
+				}
+			})
+		})
 
 		It("should escape the cluster name for the internal telemetry resource of the SignalControl collector "+
 			"[SignalControl]", func() {
