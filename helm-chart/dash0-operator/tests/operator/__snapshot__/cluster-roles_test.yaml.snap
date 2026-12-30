@@ -520,6 +520,7 @@ cluster roles should match snapshot:
       - apiGroups:
           - ""
         resources:
+          - nodes/pods
           - nodes/proxy
         verbs:
           - get
@@ -1229,6 +1230,7 @@ cluster roles should match snapshot with kubectl connector enabled:
       - apiGroups:
           - ""
         resources:
+          - nodes/pods
           - nodes/proxy
         verbs:
           - get

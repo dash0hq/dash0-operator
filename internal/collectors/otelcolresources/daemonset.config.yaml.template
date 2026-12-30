@@ -208,8 +208,9 @@ receivers:
     - node
     - volume
   {{- /*
-  Collecting any metadata label requires the nodes/proxy permission, which will not be granted in GKE Autopilot
-  clusters, see:
+  Collecting any metadata label requires access to the kubelet's /pods endpoint (nodes/proxy, or nodes/pods if all
+  kubelets are on 1.36 or newer; the operator grants neither on GKE Autopilot, see kubeletPodsEndpointSubresource in
+  desired_state.go). nodes/proxy cannot be granted in GKE Autopilot clusters, see:
   - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/kubeletstatsreceiver/scraper.go#L112
   - https://cloud.google.com/kubernetes-engine/docs/how-to/disable-kubelet-readonly-port#:~:text=In%20Kubernetes%20clusters%2C%20including%20GKE,more%20secure%2C%20authenticated%20port%2010250%20.
     > If your workload uses the /pods endpoint on the insecure kubelet read-only port, you need to grant the
@@ -233,8 +234,8 @@ receivers:
         enabled: true
 
       {{- /*
-      The k8s.pod.(cpu|memory)_(limit|request)_utilization metrics require the nodes/proxy permission, which will not be
-      granted in GKE Autopilot clusters, see:
+      The k8s.pod.(cpu|memory)_(limit|request)_utilization metrics require access to the kubelet's /pods endpoint, like
+      extra_metadata_labels above, see:
       - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/kubeletstatsreceiver/scraper.go#L112
       - https://cloud.google.com/kubernetes-engine/docs/how-to/disable-kubelet-readonly-port#:~:text=In%20Kubernetes%20clusters%2C%20including%20GKE,more%20secure%2C%20authenticated%20port%2010250%20.
         > If your workload uses the /pods endpoint on the insecure kubelet read-only port, you need to grant the

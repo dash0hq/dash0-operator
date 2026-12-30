@@ -55,6 +55,7 @@ type OTelColResourceManager struct {
 	filelogOffsetHostPathProbeResult atomic.Pointer[hostPathProbeResult]
 	lastInconclusiveHostPathProbe    atomic.Pointer[string]
 	lastFilelogOffsetStorageDecision atomic.Pointer[string]
+	lastKubeletPodsEndpointDecision  atomic.Pointer[string]
 	// lastOttlValidationResults holds the validation results of the filters and transforms of the monitoring resources
 	// from the last reconciliation, see withoutInvalidFiltersAndTransforms.
 	lastOttlValidationResults atomic.Pointer[ottlValidationResults]
@@ -268,7 +269,11 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		Agent0ConnectorDeploymentName:                    kcresources.DeploymentName(m.collectorConfig.NamePrefix),
 		SyntheticsWorkerDeploymentNames:                  syntheticsWorkerDeploymentNames,
 		KubeletStatsReceiverConfig:                       kubeletStatsReceiverConfig,
-		AutoNamespaceMonitoringEnabled:                   operatorConfigurationResource.Spec.AutoMonitorNamespaces.IsEnabled(),
+		KubeletPodsEndpointSubresource: m.resolveKubeletPodsEndpointSubresource(
+			kubeletStatsReceiverConfig,
+			logger,
+		),
+		AutoNamespaceMonitoringEnabled: operatorConfigurationResource.Spec.AutoMonitorNamespaces.IsEnabled(),
 		// The hostmetrics receiver requires mapping the root file system as a volume mount, see
 		// https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/hostmetricsreceiver#collecting-host-metrics-from-inside-a-container-linux-only.
 		// Therefore, we disable the hostmetrics receiver on platforms where this is not possible or not supported:
@@ -981,6 +986,29 @@ func (m *OTelColResourceManager) determineKubeletstatsReceiverEndpoint(
 	// reconcile.
 	m.kubeletStatsReceiverConfig.Store(&kubeletStatsReceiverConfig)
 	return kubeletStatsReceiverConfig
+}
+
+// resolveKubeletPodsEndpointSubresource returns the node subresource for the collector daemonset's access to the
+// kubelet's /pods endpoint (see kubeletPodsEndpointSubresource) and logs the decision whenever it changes.
+func (m *OTelColResourceManager) resolveKubeletPodsEndpointSubresource(
+	kubeletStatsReceiverConfig util.KubeletStatsReceiverConfig,
+	logger logd.Logger,
+) string {
+	subresource, reason := kubeletPodsEndpointSubresource(
+		m.collectorConfig.IsGkeAutopilot,
+		kubeletStatsReceiverConfig,
+		m.collectorConfig.MinimumKubeletVersionDetector.Get(),
+	)
+	decision := fmt.Sprintf("The collector daemonset is granted get on %s for the kubelet's /pods endpoint, "+
+		"since %s.", subresource, reason)
+	if subresource == "" {
+		decision = fmt.Sprintf("The collector daemonset is granted no access to the kubelet's /pods endpoint, "+
+			"since %s.", reason)
+	}
+	if previous := m.lastKubeletPodsEndpointDecision.Swap(&decision); previous == nil || *previous != decision {
+		logger.Info(decision)
+	}
+	return subresource
 }
 
 // reportGoMemLimitInversions logs the GOMEMLIMIT inversions of the deployed collectors (see

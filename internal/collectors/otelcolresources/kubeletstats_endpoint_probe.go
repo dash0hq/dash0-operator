@@ -30,6 +30,7 @@ const (
 
 	kubeletStatsAuthTypeServiceAccount   = "serviceAccount"
 	kubeletStatsAuthTypeNone             = "none"
+	kubeletStatsAuthTypeTls              = "tls"
 	kubeletStatsSummaryPath              = "/stats/summary"
 	usingKubeletStatsReceiverEndpointMsg = "Using %s as kubeletstats receiver endpoint."
 

@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -30,6 +31,7 @@ import (
 	"github.com/dash0hq/dash0-operator/internal/kubectlconnector/kcresources"
 	"github.com/dash0hq/dash0-operator/internal/syntheticsworker/swresources"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	"github.com/dash0hq/dash0-operator/internal/util/resources"
 
@@ -622,6 +624,86 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			Expect(clusterRole.GetOwnerReferences()).To(HaveLen(1))
 			Expect(clusterRole.GetOwnerReferences()[0].UID).To(Equal(OperatorConfigurationResourceUid))
 		})
+
+		It("should replace nodes/proxy with nodes/pods in the daemonset collector cluster role once all kubelets are on 1.36",
+			func() {
+				minimumKubeletVersionDetector := cluster.NewMinimumKubeletVersionDetector()
+				managerWithKubeletVersion := NewOTelColResourceManager(
+					k8sClient,
+					discovery.NewDiscoveryClientForConfigOrDie(cfg),
+					k8sClient.Scheme(),
+					OperatorManagerDeployment,
+					util.CollectorConfig{
+						Images:            TestImages,
+						OperatorNamespace: OperatorNamespace,
+						NamePrefix:        ManagedResourceNamePrefixTest,
+						KubeletStatsReceiverConfig: &util.KubeletStatsReceiverConfig{
+							Endpoint: "https://${env:K8S_NODE_IP}:10250",
+							AuthType: "serviceAccount",
+						},
+						MinimumKubeletVersionDetector: minimumKubeletVersionDetector,
+						DevelopmentMode:               true,
+					},
+					leaderElectionAware,
+				)
+				kubeletPodsEndpointRules := func() []rbacv1.PolicyRule {
+					clusterRole := &rbacv1.ClusterRole{}
+					Expect(k8sClient.Get(
+						ctx,
+						client.ObjectKey{Name: DaemonSetClusterRoleName(ManagedResourceNamePrefixTest)},
+						clusterRole,
+					)).To(Succeed())
+					var rules []rbacv1.PolicyRule
+					for _, rule := range clusterRole.Rules {
+						if slices.Contains(rule.Resources, "nodes/pods") || slices.Contains(rule.Resources, "nodes/proxy") {
+							rules = append(rules, rule)
+						}
+					}
+					return rules
+				}
+
+				_, _, err := managerWithKubeletVersion.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx,
+					util.ExtraConfigDefaults,
+					DefaultOperatorConfigurationResourceWithUid(),
+					nil,
+					nil,
+					logger,
+				)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(kubeletPodsEndpointRules()).To(ConsistOf(rbacv1.PolicyRule{
+					APIGroups: []string{""},
+					Resources: []string{"nodes/proxy"},
+					Verbs:     []string{"get"},
+				}))
+
+				minimumKubeletVersionDetector.StartDetection(
+					ctx,
+					fake.NewClientset(&corev1.Node{
+						ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+						Status:     corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.36.2"}},
+					}),
+					nil,
+					logger,
+				)
+				Expect(minimumKubeletVersionDetector.WaitForDetection(ctx, 5*time.Second).Detected).To(BeTrue())
+
+				_, resourcesHaveBeenUpdated, err := managerWithKubeletVersion.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx,
+					util.ExtraConfigDefaults,
+					DefaultOperatorConfigurationResourceWithUid(),
+					nil,
+					nil,
+					logger,
+				)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resourcesHaveBeenUpdated).To(BeTrue())
+				Expect(kubeletPodsEndpointRules()).To(ConsistOf(rbacv1.PolicyRule{
+					APIGroups: []string{""},
+					Resources: []string{"nodes/pods"},
+					Verbs:     []string{"get"},
+				}))
+			})
 
 		It("should not add self-monitoring if it is disabled", func() {
 			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()

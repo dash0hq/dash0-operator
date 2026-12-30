@@ -2208,12 +2208,10 @@ func startDash0Controllers(
 		return err
 	}
 
-	startMinimumKubeletVersionDetection(
-		ctx,
-		clientset,
-		clusterInstrumentationConfig,
+	minimumKubeletVersionDetector := cluster.NewMinimumKubeletVersionDetector()
+	clusterInstrumentationConfig.SetKubernetesVersions(
 		kubernetesApiServerVersionInfo,
-		cliArgs.operatorConfigurationInstrumentationDelivery,
+		minimumKubeletVersionDetector,
 	)
 
 	clusterUid, err := cluster.ReadPseudoClusterUidOrFail(ctx, startupTasksK8sClient, setupLog)
@@ -2273,6 +2271,7 @@ func startDash0Controllers(
 			KubeletStatsReceiverConfig:             envVars.kubeletStatsReceiverConfig,
 			PseudoClusterUid:                       clusterUid,
 			KubernetesApiServerVersion:             kubernetesApiServerVersionInfo,
+			MinimumKubeletVersionDetector:          minimumKubeletVersionDetector,
 			IsIPv6Cluster:                          isIPv6Cluster,
 			IsDocker:                               isDocker,
 			DisableHostPorts:                       cliArgs.disableOpenTelemetryCollectorHostPorts,
@@ -2323,6 +2322,15 @@ func startDash0Controllers(
 			}
 		}
 	}
+
+	startMinimumKubeletVersionDetection(
+		ctx,
+		clientset,
+		minimumKubeletVersionDetector,
+		clusterInstrumentationConfig,
+		cliArgs.operatorConfigurationInstrumentationDelivery,
+		collectorManager,
+	)
 
 	agent0ConnectorManager, err := setupAgent0ConnectorManager(
 		mgr,
@@ -2894,18 +2902,16 @@ func createOrUpdateAutoOperatorConfigurationResource(
 	}
 }
 
+// startMinimumKubeletVersionDetection starts the minimum kubelet version detection. The collector manager is nil if
+// the operator manages no collectors.
 func startMinimumKubeletVersionDetection(
 	ctx context.Context,
 	clientset *kubernetes.Clientset,
+	minimumKubeletVersionDetector *cluster.MinimumKubeletVersionDetector,
 	clusterInstrumentationConfig *util.ClusterInstrumentationConfig,
-	kubernetesApiServerVersionInfo cluster.KubernetesVersionInfo,
 	requestedInstrumentationDelivery dash0v1alpha1.InstrumentationDelivery,
+	collectorManager *collectors.CollectorManager,
 ) {
-	minimumKubeletVersionDetector := cluster.NewMinimumKubeletVersionDetector()
-	clusterInstrumentationConfig.SetKubernetesVersions(
-		kubernetesApiServerVersionInfo,
-		minimumKubeletVersionDetector,
-	)
 	minimumKubeletVersionDetector.StartDetection(
 		ctx,
 		clientset,
@@ -2918,6 +2924,12 @@ func startMinimumKubeletVersionDetection(
 				"resolved instrumentation delivery",
 				clusterInstrumentationConfig.ResolveInstrumentationDelivery(),
 			)
+			if collectorManager != nil {
+				// The minimum kubelet version decides which permission the collector daemonset gets for the kubelet's
+				// /pods endpoint.
+				collectorManager.RequestReconciliation(
+					"since the minimum kubelet version among the cluster's nodes has been determined", setupLog)
+			}
 		},
 		setupLog,
 	)

@@ -29,6 +29,7 @@ import (
 	"github.com/dash0hq/dash0-operator/images/pkg/common"
 	"github.com/dash0hq/dash0-operator/internal/selfmonitoringapiaccess"
 	"github.com/dash0hq/dash0-operator/internal/util"
+	"github.com/dash0hq/dash0-operator/internal/util/cluster"
 	"github.com/dash0hq/dash0-operator/internal/util/pointers"
 )
 
@@ -144,10 +145,14 @@ type oTelColConfig struct {
 	Agent0ConnectorDeploymentName                    string
 	SyntheticsWorkerDeploymentNames                  []string
 	KubeletStatsReceiverConfig                       util.KubeletStatsReceiverConfig
-	UseHostMetricsReceiver                           bool
-	DisableHostPorts                                 bool
-	OtlpGrpcHostPort                                 int32
-	OtlpHttpHostPort                                 int32
+	// KubeletPodsEndpointSubresource is the node subresource (nodes/pods or nodes/proxy) that grants the collector
+	// daemonset access to the kubelet's /pods endpoint, empty if the daemonset does not call that endpoint with its
+	// service account token. See kubeletPodsEndpointSubresource.
+	KubeletPodsEndpointSubresource string
+	UseHostMetricsReceiver         bool
+	DisableHostPorts               bool
+	OtlpGrpcHostPort               int32
+	OtlpHttpHostPort               int32
 	// DaemonSetServiceAccountName is the name of an external service account for the collector daemonset, which the
 	// operator neither creates nor deletes. When empty, the daemonset uses the service account the operator manages.
 	DaemonSetServiceAccountName string
@@ -329,6 +334,9 @@ const (
 	probesHttpPort = 13133
 
 	rbacApiGroup = "rbac.authorization.k8s.io"
+
+	nodesPodsSubresource  = "nodes/pods"
+	nodesProxySubresource = "nodes/proxy"
 
 	defaultUser int64 = 65532
 	// The DaemonSet collector needs the root group to read the container log files, which container runtimes create
@@ -833,6 +841,64 @@ func assembleRoleBinding(config *oTelColConfig) *rbacv1.RoleBinding {
 }
 
 func assembleClusterRoleForDaemonSet(config *oTelColConfig) *rbacv1.ClusterRole {
+	rules := []rbacv1.PolicyRule{
+		// See the following links for more information on required permissions:
+		// - https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/kubeletstatsreceiver/README.md#role-based-access-control
+		// - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/k8sattributesprocessor/README.md#cluster-scoped-rbac
+		// - The prometheusreceiver
+		//   (https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/prometheusreceiver/README.md)
+		//   also requires permissions (depending on the configured scrape_configs) but has no dedicated
+		//   documentation on that.
+		{
+			APIGroups: []string{""},
+			Resources: []string{
+				"pods",
+				"namespaces",
+				"nodes",
+				"configmaps",
+				// required for Kubelet Metrics/Kubeletstats receiver and resourcedetection processor
+				"nodes/stats",
+				"persistentvolumes",
+				"persistentvolumeclaims",
+				// required for Prometheus receiver
+				"endpoints",
+				"services",
+			},
+			Verbs: []string{"get", "watch", "list"},
+		},
+	}
+	if config.KubeletPodsEndpointSubresource != "" {
+		rules = append(rules, rbacv1.PolicyRule{
+			APIGroups: []string{""},
+			// required for Kubeletstats receiver ({request|limit}_utilization metrics), and extra_metadata_labels.
+			Resources: []string{config.KubeletPodsEndpointSubresource},
+			Verbs:     []string{"get"},
+		})
+	}
+	rules = append(rules,
+		rbacv1.PolicyRule{
+			APIGroups: []string{"apps"},
+			Resources: []string{"daemonsets", "deployments", "replicasets", "statefulsets"},
+			Verbs:     []string{"get", "watch", "list"},
+		},
+		rbacv1.PolicyRule{
+			APIGroups: []string{"batch"},
+			Resources: []string{"jobs"},
+			Verbs:     []string{"get", "watch", "list"},
+		},
+		rbacv1.PolicyRule{
+			APIGroups: []string{"extensions"},
+			Resources: []string{"replicasets"},
+			Verbs:     []string{"get", "watch", "list"},
+		},
+		rbacv1.PolicyRule{
+			// Required for the EKS resource detector, to read the config map aws-auth in the namespace kube-system.
+			APIGroups:     []string{""},
+			Resources:     []string{"configmaps"},
+			Verbs:         []string{"get"},
+			ResourceNames: []string{"kube-system/aws-auth"},
+		},
+	)
 	return &rbacv1.ClusterRole{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "ClusterRole",
@@ -842,64 +908,51 @@ func assembleClusterRoleForDaemonSet(config *oTelColConfig) *rbacv1.ClusterRole 
 			Name:   DaemonSetClusterRoleName(config.NamePrefix),
 			Labels: labels(false),
 		},
-		Rules: []rbacv1.PolicyRule{
-			// See the following links for more information on required permissions:
-			// - https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/kubeletstatsreceiver/README.md#role-based-access-control
-			// - https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/k8sattributesprocessor/README.md#cluster-scoped-rbac
-			// - The prometheusreceiver
-			//   (https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/prometheusreceiver/README.md)
-			//   also requires permissions (depending on the configured scrape_configs) but has no dedicated
-			//   documentation on that.
-			{
-				APIGroups: []string{""},
-				Resources: []string{
-					"pods",
-					"namespaces",
-					"nodes",
-					"configmaps",
-					// required for Kubelet Metrics/Kubeletstats receiver and resourcedetection processor
-					"nodes/stats",
-					"persistentvolumes",
-					"persistentvolumeclaims",
-					// required for Prometheus receiver
-					"endpoints",
-					"services",
-				},
-				Verbs: []string{"get", "watch", "list"},
-			},
-			{
-				APIGroups: []string{""},
-				Resources: []string{
-					// required for Kubeletstats receiver ({request|limit}_utilization metrics), and
-					// extra_metadata_labels.
-					"nodes/proxy",
-				},
-				Verbs: []string{"get"},
-			},
-			{
-				APIGroups: []string{"apps"},
-				Resources: []string{"daemonsets", "deployments", "replicasets", "statefulsets"},
-				Verbs:     []string{"get", "watch", "list"},
-			},
-			{
-				APIGroups: []string{"batch"},
-				Resources: []string{"jobs"},
-				Verbs:     []string{"get", "watch", "list"},
-			},
-			{
-				APIGroups: []string{"extensions"},
-				Resources: []string{"replicasets"},
-				Verbs:     []string{"get", "watch", "list"},
-			},
-			{
-				// Required for the EKS resource detector, to read the config map aws-auth in the namespace kube-system.
-				APIGroups:     []string{""},
-				Resources:     []string{"configmaps"},
-				Verbs:         []string{"get"},
-				ResourceNames: []string{"kube-system/aws-auth"},
-			},
-		},
+		Rules: rules,
 	}
+}
+
+// kubeletPodsEndpointSubresource returns the node subresource the collector daemonset needs to call the kubelet's /pods
+// endpoint with its service account token (empty if none), plus the reason. kubeConfig and serviceAccount with an
+// endpoint path keep nodes/proxy, since they go through a proxy like the API server's node proxy, which checks it.
+func kubeletPodsEndpointSubresource(
+	isGkeAutopilot bool,
+	kubeletStatsReceiverConfig util.KubeletStatsReceiverConfig,
+	minimumKubeletVersionInfo cluster.KubernetesVersionInfo,
+) (string, string) {
+	authType := kubeletStatsReceiverConfig.AuthType
+	switch {
+	case !kubeletStatsReceiverConfig.Enabled:
+		return "", "the kubeletstats receiver is disabled"
+	case isGkeAutopilot:
+		return "", "the kubeletstats receiver does not call this endpoint on GKE Autopilot"
+	case authType == kubeletStatsAuthTypeNone || authType == kubeletStatsAuthTypeTls:
+		return "", fmt.Sprintf("the kubeletstats receiver does not use the service account token (auth_type %s)", authType)
+	case authType != kubeletStatsAuthTypeServiceAccount:
+		return nodesProxySubresource, fmt.Sprintf("the kubeletstats receiver uses auth_type %s", authType)
+	case endpointHasPath(kubeletStatsReceiverConfig.Endpoint):
+		return nodesProxySubresource, fmt.Sprintf(
+			"the kubeletstats receiver endpoint %s has a path, which indicates a proxy like the API server's node proxy",
+			kubeletStatsReceiverConfig.Endpoint)
+	case cluster.AllKubeletsAuthorizePodsViaNodesPods(minimumKubeletVersionInfo):
+		return nodesPodsSubresource, fmt.Sprintf(
+			"the minimum kubelet version among the cluster's nodes is %s", minimumKubeletVersionInfo)
+	case !minimumKubeletVersionInfo.Detected:
+		return nodesProxySubresource, "the minimum kubelet version among the cluster's nodes is not known (yet), " +
+			"nodes/pods is only sufficient if all kubelets are on version 1.36 or newer"
+	default:
+		return nodesProxySubresource, fmt.Sprintf("the minimum kubelet version among the cluster's nodes is %s, "+
+			"nodes/pods is only sufficient if all kubelets are on version 1.36 or newer", minimumKubeletVersionInfo)
+	}
+}
+
+// endpointHasPath reports whether anything follows the first / after the scheme of the kubeletstats receiver endpoint.
+// Like the receiver, it only recognizes the schemes https:// and http://. The endpoint is not parsed as a URL, since it
+// may contain placeholders like ${env:K8S_NODE_IP}.
+func endpointHasPath(endpoint string) bool {
+	endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "https://"), "http://")
+	_, path, hasPath := strings.Cut(endpoint, "/")
+	return hasPath && path != ""
 }
 
 func assembleClusterRoleBindingForDaemonSet(config *oTelColConfig) *rbacv1.ClusterRoleBinding {

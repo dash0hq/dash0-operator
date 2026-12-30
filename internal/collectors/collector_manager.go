@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/metadata"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
@@ -45,6 +46,9 @@ type CollectorManager struct {
 	// exportTlsReferences holds the secret and config map keys that the tls settings of the exports reference, as of the
 	// most recent reconciliation. The operator configuration reconciler watches these secrets and config maps.
 	exportTlsReferences atomic.Pointer[exporters.TlsReferences]
+	// reconcileRequests requests a reconciliation from the collector controller, see RequestReconciliation. It holds at
+	// most one pending request, since a reconciliation always reads the current state.
+	reconcileRequests chan event.TypedGenericEvent[struct{}]
 }
 
 type CollectorReconcileTrigger string
@@ -79,9 +83,22 @@ func NewCollectorManager(
 		signalControlFeatureEnabled: signalControlFeatureEnabled,
 		oTelColResourceManager:      oTelColResourceManager,
 		zoneCoverageReporter:        cluster.NewZoneCoverageReporter(nodeMetadataClient),
+		reconcileRequests:           make(chan event.TypedGenericEvent[struct{}], 1),
 	}
 	m.extraConfig.Store(&extraConfig)
 	return m
+}
+
+// RequestReconciliation requests a reconciliation of the collector resources from the collector controller. The
+// controller only runs on the leader, and serves a request that has been made before it started once it has started.
+// With operator.disableCollectorResourceWatches, there is no collector controller and the request is never served.
+func (m *CollectorManager) RequestReconciliation(reason string, logger logd.Logger) {
+	select {
+	case m.reconcileRequests <- event.TypedGenericEvent[struct{}]{}:
+		logger.Info(fmt.Sprintf("requested a reconciliation of the collector resources, %s", reason))
+	default:
+		logger.Debug(fmt.Sprintf("a reconciliation of the collector resources is already pending, %s", reason))
+	}
 }
 
 func (m *CollectorManager) UpdateExtraConfig(ctx context.Context, newConfig util.ExtraConfig, logger logd.Logger) {
@@ -163,6 +180,7 @@ func (m *CollectorManager) storeExportTlsReferences(
 //     of "our" config maps or similar), or on the target-allocator mTLS client cert secret.
 //  4. a file change event picked up by the extra config map watcher
 //  5. this replica becoming leader after warnings about GOMEMLIMIT inversions have been skipped
+//  6. a request via RequestReconciliation, made once the minimum kubelet version of the cluster's nodes is known
 //
 // Returns a boolean flag indicating whether the reconciliation has been performed (true) or has been cancelled, due
 // to another reconciliation already being in progress or because the resource has been deleted by the operator.
