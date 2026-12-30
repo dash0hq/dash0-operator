@@ -769,6 +769,9 @@ Each condition matches against an attribute `key` with an `operator` (e.g. `is`,
 
 The operator creates the spam filters in the dataset of the Dash0 API connection that applies to their namespace, see [Target Dataset of Synchronized Resources](#target-dataset-of-synchronized-resources).
 
+The optional `spec.labels` field holds the labels of the spam filter.
+A SignalControl collector with a rule selection runs only the spam filters that its selection keeps, see [Rule selection](signal-control-edge.md#rule-selection).
+
 You can opt out of synchronization for individual spam filter resources by adding the Kubernetes label `dash0.com/enable: false` to the spam filter resource.
 If this label is added to a spam filter which has previously been synchronized to Dash0, the operator will delete the corresponding spam filter in Dash0.
 Note that the `spec.instrumentWorkloads.labelSelector` in the monitoring resource does not affect the synchronization of spam filters, the label to opt out of synchronization is always `dash0.com/enable: false`, even if a non-default label selector has been set in `spec.instrumentWorkloads.labelSelector`.
@@ -1004,6 +1007,9 @@ spec:
   dropMatched: true
 ```
 
+The optional `spec.labels` field holds the labels of the signal-to-metrics rule.
+A SignalControl collector with a rule selection runs only the signal-to-metrics rules that its selection keeps, see [Rule selection](signal-control-edge.md#rule-selection).
+
 You can opt out of synchronization for individual signal-to-metrics resources by adding the Kubernetes label `dash0.com/enable: false` to the resource.
 If this label is added to a signal-to-metrics resource which has previously been synchronized to Dash0, the operator will delete the corresponding rule in Dash0.
 
@@ -1031,6 +1037,9 @@ The operator creates the rule in the dataset of the Dash0 API connection that ap
 The namespace selects the API configuration.
 It does not restrict which telemetry the rule transforms in the target dataset.
 Use `spec.conditions` to restrict matching telemetry when needed.
+
+The optional `spec.labels` field holds the labels of the transformation rule.
+A SignalControl collector with a rule selection runs only the transformation rules that its selection keeps, see [Rule selection](signal-control-edge.md#rule-selection).
 
 Here is an example rule.
 It is disabled and uses synthetic log data:

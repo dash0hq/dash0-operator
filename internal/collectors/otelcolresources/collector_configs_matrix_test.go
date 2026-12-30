@@ -224,6 +224,22 @@ func maximalSignalControlConfig() SignalControlConfig {
 		Dataset:          "default",
 		EdgeProxyEnabled: true,
 		EdgeProxyName:    "dash0-operator-edge-proxy",
+		RuleSelection: &SignalControlRuleSelection{
+			SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+				MatchAny:                  [][]string{{"cluster:small-a", "env:prod"}, {"true"}},
+				IncludeRulesWithoutLabels: "false",
+			},
+			Overrides: []SignalControlRuleSelectionOverride{
+				{Key: "filter_rules"},
+				{Key: "signal_to_metrics_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+					MatchAny:                  [][]string{{"shared"}},
+					IncludeRulesWithoutLabels: "false",
+				}},
+				{Key: "transformation_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+					IncludeRulesWithoutLabels: "true",
+				}},
+			},
+		},
 	}
 }
 

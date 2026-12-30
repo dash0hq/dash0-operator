@@ -119,6 +119,19 @@ type Dash0SignalControlSpec struct {
 	// +kubebuilder:validation:Optional
 	LoadReporting LoadReportingConfig `json:"loadReporting,omitempty"`
 
+	// Selects the spam filters, signal-to-metrics rules and transformation rules the SignalControl collector runs, by
+	// the labels of the rules (spec.labels of each rule resource). When absent, the collector runs every rule. Sampling
+	// rules, time series aggregations, the signal-to-metrics rules the collector defines itself, and enabled
+	// signal-to-metrics rules for logs with dropMatched are never excluded.
+	//
+	// The selection applies per collector, not per data source. Dash0 does not run signal-to-metrics or transformation
+	// rules a second time for telemetry the SignalControl collector has processed, so an excluded rule of these types
+	// is applied to none of the telemetry that passes through this collector. An excluded spam filter drops the
+	// telemetry in Dash0 instead, after this collector's metrics have already counted it. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	RuleSelection *RuleSelectionConfig `json:"ruleSelection,omitempty"`
+
 	// The Dash0 API endpoint used by the dash0settingsonedge extension to fetch settings and rules (it queries
 	// {endpoint}/api/edge/settings on the region-bound Dash0 public API). This setting is optional. When not set,
 	// it is derived from the first Dash0 export of the operator configuration resource, so that it matches the
@@ -572,6 +585,65 @@ type LoadReportingOutOfBandConfig struct {
 	//
 	// +kubebuilder:default=false
 	Enabled *bool `json:"enabled"`
+}
+
+// RuleSelectionConfig is the default rule selection, which applies to every rule type, plus optional overrides per
+// rule type.
+type RuleSelectionConfig struct {
+	RuleSelection `json:",inline"`
+
+	// Overrides replace the default selection for one rule type as a whole. An override that is absent uses the default
+	// selection, an empty override ({}) keeps every rule of its type. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	Overrides *RuleSelectionOverrides `json:"overrides,omitempty"`
+}
+
+// RuleSelection keeps a rule when the rule carries every label of at least one group in matchAny.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.includeRulesWithoutLabels) || self.includeRulesWithoutLabels || (has(self.matchAny) && size(self.matchAny) > 0)",message="includeRulesWithoutLabels can only be false when matchAny has at least one label group"
+type RuleSelection struct {
+	// The label groups. A rule is kept when it carries every label of at least one group. When absent or empty, every
+	// rule is kept. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=atomic
+	MatchAny []RuleLabelGroup `json:"matchAny,omitempty"`
+
+	// Whether rules without labels are kept. Setting it to false requires at least one group in matchAny. When it is
+	// false and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and
+	// logs a warning. This setting is optional, it defaults to true.
+	//
+	// +kubebuilder:validation:Optional
+	IncludeRulesWithoutLabels *bool `json:"includeRulesWithoutLabels,omitempty"`
+}
+
+// RuleLabelGroup matches a rule that carries all of its labels.
+//
+// +kubebuilder:validation:XValidation:rule="size(self.all) > 0",message="a label group needs at least one label"
+type RuleLabelGroup struct {
+	// The labels a rule needs to carry to match this group, at least one. Labels are case-sensitive.
+	//
+	// +kubebuilder:validation:Required
+	All dash0common.RuleLabels `json:"all"`
+}
+
+// RuleSelectionOverrides replace the default rule selection for individual rule types.
+type RuleSelectionOverrides struct {
+	// The selection for spam filters. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	FilterRules *RuleSelection `json:"filterRules,omitempty"`
+
+	// The selection for signal-to-metrics rules. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	SignalToMetricsRules *RuleSelection `json:"signalToMetricsRules,omitempty"`
+
+	// The selection for transformation rules. This setting is optional.
+	//
+	// +kubebuilder:validation:Optional
+	TransformationRules *RuleSelection `json:"transformationRules,omitempty"`
 }
 
 // Dash0SignalControlStatus defines the observed state of the Dash0SignalControl resource.

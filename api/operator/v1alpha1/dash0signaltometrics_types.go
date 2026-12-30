@@ -49,6 +49,14 @@ type Dash0SignalToMetricsSpec struct {
 	// matches them. Only allowed for logs rules with at least one filter other than is_any. Defaults to false.
 	// +kubebuilder:validation:Optional
 	DropMatched *bool `json:"dropMatched,omitempty"`
+
+	// Labels of this rule. A SignalControl collector whose Dash0SignalControl resource has a ruleSelection runs only
+	// the rules that the selection keeps, see spec.ruleSelection of the Dash0SignalControl resource. Each label is 1 to
+	// 128 characters of letters, digits, ".", "_", ":", "/", "=" and "-", and starts and ends with a letter or digit.
+	// Labels are case-sensitive, "key:value" is a convention only. At most 32 labels, each at most once. This setting
+	// is optional.
+	// +kubebuilder:validation:Optional
+	Labels dash0common.RuleLabels `json:"labels,omitempty"`
 }
 
 // Dash0SignalToMetricsDisplay defines display configuration.

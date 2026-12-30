@@ -198,6 +198,79 @@ spec:
   # ... other settings
 ```
 
+### Rule selection
+
+By default, the SignalControl collector runs every spam filter, signal-to-metrics rule and transformation rule of your Dash0 organization.
+When several clusters send telemetry to the same organization, most rules are usually meant for one of them only, and checking every signal against all rules costs CPU in every cluster.
+With a rule selection, the collector runs only the rules meant for its cluster.
+
+Rule selection works with labels.
+Every rule has an optional list of labels (`spec.labels`), which you set in Dash0 or on the rule resource, for example on a `Dash0SignalToMetrics` resource:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0SignalToMetrics
+metadata:
+  name: checkout-requests
+spec:
+  labels:
+    - cluster:small-a
+  # ... other settings
+```
+
+A label is 1 to 128 characters of letters, digits, `.`, `_`, `:`, `/`, `=` and `-`, and starts and ends with a letter or digit.
+Labels are case-sensitive, and `key:value` is a convention only.
+A rule has at most 32 labels.
+
+The `spec.ruleSelection` of the `Dash0SignalControl` resource selects the rules by their labels.
+It lists groups of labels in `matchAny`, and the collector keeps a rule when the rule carries every label of at least one group:
+
+```yaml
+apiVersion: operator.dash0.com/v1alpha1
+kind: Dash0SignalControl
+metadata:
+  name: dash0-signal-control
+spec:
+  ruleSelection:
+    matchAny:
+      - all: ["cluster:small-a"]
+      - all: ["shared"]
+  # ... other settings
+```
+
+The collector keeps rules without labels too, unless you set `includeRulesWithoutLabels: false`, which requires at least one group in `matchAny`.
+Adding a label to a rule therefore removes it from every collector whose selection does not match it.
+To keep a rule on every collector, give it a label that every selection matches, like `shared` in the example above.
+When `includeRulesWithoutLabels` is `false` and a rule type has rules but none of them carries labels, the collector keeps every rule of that type and logs a warning, so that rules that lost their labels do not stop running everywhere.
+
+The selection applies to spam filters, signal-to-metrics rules and transformation rules alike.
+To select one rule type differently, add an override for it under `overrides`, with the keys `filterRules`, `signalToMetricsRules` and `transformationRules`.
+An override replaces the selection for its rule type as a whole, and an empty override (`{}`) keeps every rule of its type:
+
+```yaml
+spec:
+  ruleSelection:
+    matchAny:
+      - all: ["cluster:small-a"]
+    overrides:
+      filterRules:
+        matchAny:
+          - all: ["env:prod"]
+        includeRulesWithoutLabels: false
+      transformationRules: {}
+```
+
+A few rules are never excluded: sampling rules, the signal-to-metrics rules the collector defines itself, and enabled signal-to-metrics rules for logs with `dropMatched`.
+Labels on sampling rules and time series aggregations only organize these rules in Dash0.
+
+The selection decides which rules run in this cluster, not which telemetry they apply to.
+Dash0 does not run signal-to-metrics rules or transformation rules a second time for telemetry the SignalControl collector has processed, so an excluded rule of these types is applied to none of the telemetry that passes through this collector.
+An excluded spam filter drops the telemetry in Dash0 instead, after the collector has derived signal-to-metrics and RED metrics from it.
+If the SignalControl collector receives telemetry from more than one source, for example from other clusters, select the rules of all of them.
+
+The collector reports how many rules the selection excluded with the gauge `dash0.edge_settings.rules_excluded`, by rule type.
+It logs a warning when a label group matches no rule, which usually is a typo in a label.
+
 ### Cardholder data redaction
 
 Cardholder data redaction removes payment card data from telemetry inside the cluster, so it never reaches Dash0 unredacted.

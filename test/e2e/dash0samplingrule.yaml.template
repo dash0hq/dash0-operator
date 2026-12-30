@@ -5,6 +5,9 @@ metadata:
   labels:
     app.kubernetes.io/name: sampling-rule-e2e-test
 spec:
+  labels:
+    - cluster:e2e
+    - shared
   enabled: true
   display:
     name: E2E test sampling rule

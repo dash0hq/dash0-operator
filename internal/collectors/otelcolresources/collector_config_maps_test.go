@@ -7210,6 +7210,112 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 		})
 	})
 
+	Describe("SignalControl rule selection [SignalControl]", func() {
+		settingsOnEdgeWith := func(ruleSelection *SignalControlRuleSelection, edgeProxy bool) map[string]any {
+			sc := SignalControlConfig{
+				Enabled:       true,
+				Endpoint:      "decision-maker.example.com:443",
+				ApiEndpoint:   "https://control-plane-api.dash0.com",
+				Dataset:       "default",
+				RuleSelection: ruleSelection,
+			}
+			if edgeProxy {
+				sc.EdgeProxyEnabled = true
+				sc.Endpoint = namePrefix + "-edge-proxy." + OperatorNamespace + ".svc.cluster.local:8011"
+			}
+			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{
+				OperatorNamespace: OperatorNamespace,
+				NamePrefix:        namePrefix,
+				Exporters:         cmTestSingleDefaultOtlpExporter(),
+				SignalControl:     sc,
+				KubernetesInfrastructureMetricsCollectionEnabled: true,
+			}, monitoredNamespaces, false)
+			Expect(err).ToNot(HaveOccurred())
+			extensions := parseConfigMapContent(configMap)["extensions"].(map[string]any)
+			return extensions["dash0settingsonedgeextension"].(map[string]any)
+		}
+
+		It("renders no rule_selection when none is set [SignalControl]", func() {
+			Expect(settingsOnEdgeWith(nil, false)).ToNot(HaveKey("rule_selection"))
+		})
+
+		DescribeTable("renders the rule selection [SignalControl]",
+			func(ruleSelection SignalControlRuleSelection, expected map[string]any) {
+				for _, edgeProxy := range []bool{false, true} {
+					Expect(settingsOnEdgeWith(&ruleSelection, edgeProxy)).
+						To(HaveKeyWithValue("rule_selection", expected), "edge proxy: %t", edgeProxy)
+				}
+			},
+			Entry("an empty selection",
+				SignalControlRuleSelection{},
+				map[string]any{},
+			),
+			Entry("label groups, keeping labels that YAML would read as other types as strings",
+				SignalControlRuleSelection{SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+					MatchAny: [][]string{{"cluster:small-a", "env=prod"}, {"true"}, {"null", "1.0", "a/b.c_d-e"}},
+				}},
+				map[string]any{"match_any": []any{
+					map[string]any{"all": []any{"cluster:small-a", "env=prod"}},
+					map[string]any{"all": []any{"true"}},
+					map[string]any{"all": []any{"null", "1.0", "a/b.c_d-e"}},
+				}},
+			),
+			Entry("excluding rules without labels",
+				SignalControlRuleSelection{SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+					MatchAny:                  [][]string{{"shared"}},
+					IncludeRulesWithoutLabels: "false",
+				}},
+				map[string]any{
+					"match_any":                    []any{map[string]any{"all": []any{"shared"}}},
+					"include_rules_without_labels": false,
+				},
+			),
+			Entry("overrides only, one of each shape",
+				SignalControlRuleSelection{Overrides: []SignalControlRuleSelectionOverride{
+					{Key: "filter_rules"},
+					{Key: "signal_to_metrics_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+						MatchAny:                  [][]string{{"cluster:small-a", "env:prod"}, {"shared"}},
+						IncludeRulesWithoutLabels: "false",
+					}},
+					{Key: "transformation_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+						IncludeRulesWithoutLabels: "true",
+					}},
+				}},
+				map[string]any{"overrides": map[string]any{
+					"filter_rules": map[string]any{},
+					"signal_to_metrics_rules": map[string]any{
+						"match_any": []any{
+							map[string]any{"all": []any{"cluster:small-a", "env:prod"}},
+							map[string]any{"all": []any{"shared"}},
+						},
+						"include_rules_without_labels": false,
+					},
+					"transformation_rules": map[string]any{"include_rules_without_labels": true},
+				}},
+			),
+			Entry("a default selection with an override",
+				SignalControlRuleSelection{
+					SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+						MatchAny: [][]string{{"cluster:small-a"}},
+					},
+					Overrides: []SignalControlRuleSelectionOverride{
+						{Key: "signal_to_metrics_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+							MatchAny: [][]string{{"null"}},
+						}},
+					},
+				},
+				map[string]any{
+					"match_any": []any{map[string]any{"all": []any{"cluster:small-a"}}},
+					"overrides": map[string]any{
+						"signal_to_metrics_rules": map[string]any{
+							"match_any": []any{map[string]any{"all": []any{"null"}}},
+						},
+					},
+				},
+			),
+		)
+	})
+
 	Describe("SignalControl load reporting [SignalControl]", func() {
 		assembleWith := func(loadReporting bool, outOfBand bool) map[string]any {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{

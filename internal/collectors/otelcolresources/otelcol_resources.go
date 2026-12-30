@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1251,7 +1252,47 @@ func signalControlConfigFromResource(
 		Insecure:                           insecure,
 		EdgeProxyEnabled:                   edgeProxyEnabled,
 		EdgeProxyName:                      namePrefix + "-edge-proxy",
+		RuleSelection:                      signalControlRuleSelection(resource.Spec.RuleSelection),
 	}
+}
+
+func signalControlRuleSelection(ruleSelection *dash0v1alpha1.RuleSelectionConfig) *SignalControlRuleSelection {
+	if ruleSelection == nil {
+		return nil
+	}
+	result := &SignalControlRuleSelection{
+		SignalControlRuleSelectionCondition: signalControlRuleSelectionCondition(ruleSelection.RuleSelection),
+	}
+	if ruleSelection.Overrides == nil {
+		return result
+	}
+	for _, override := range []struct {
+		key       string
+		selection *dash0v1alpha1.RuleSelection
+	}{
+		{"filter_rules", ruleSelection.Overrides.FilterRules},
+		{"signal_to_metrics_rules", ruleSelection.Overrides.SignalToMetricsRules},
+		{"transformation_rules", ruleSelection.Overrides.TransformationRules},
+	} {
+		if override.selection != nil {
+			result.Overrides = append(result.Overrides, SignalControlRuleSelectionOverride{
+				Key:                                 override.key,
+				SignalControlRuleSelectionCondition: signalControlRuleSelectionCondition(*override.selection),
+			})
+		}
+	}
+	return result
+}
+
+func signalControlRuleSelectionCondition(selection dash0v1alpha1.RuleSelection) SignalControlRuleSelectionCondition {
+	condition := SignalControlRuleSelectionCondition{}
+	for _, group := range selection.MatchAny {
+		condition.MatchAny = append(condition.MatchAny, group.All)
+	}
+	if selection.IncludeRulesWithoutLabels != nil {
+		condition.IncludeRulesWithoutLabels = strconv.FormatBool(*selection.IncludeRulesWithoutLabels)
+	}
+	return condition
 }
 
 // deriveDash0EndpointsAndDataset returns the Decision Maker endpoint, the edge settings API endpoint (see

@@ -31,6 +31,17 @@ var templatesWithOwnDot = map[string]func(*collectorConfigurationTemplateValues)
 	"sendingQueue": func(values *collectorConfigurationTemplateValues) []any {
 		return []any{values.ExporterBatching, values.ExporterBatching.NonDash0()}
 	},
+	"ruleSelectionCondition": func(values *collectorConfigurationTemplateValues) []any {
+		if values.SignalControl.RuleSelection == nil {
+			return nil
+		}
+		overrides := values.SignalControl.RuleSelection.Overrides
+		dots := make([]any, 0, len(overrides))
+		for _, override := range overrides {
+			dots = append(dots, override.SignalControlRuleSelectionCondition)
+		}
+		return dots
+	},
 	"exporterTls": func(values *collectorConfigurationTemplateValues) []any {
 		allExporters := values.Exporters.allExporters()
 		dots := make([]any, 0, len(allExporters))

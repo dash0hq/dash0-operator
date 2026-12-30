@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 )
 
@@ -20,6 +21,7 @@ var _ = Describe("Converting a Dash0SignalToMetrics to the API client's SignalTo
 
 		Expect(roundTripped["kind"]).To(Equal("Dash0SignalToMetrics"))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
+			"labels":  []any{"cluster:small-a", "shared"},
 			"enabled": false,
 			"display": map[string]any{
 				"name": "Checkout request duration",
@@ -119,6 +121,7 @@ func fullyPopulatedSignalToMetrics() *dash0v1alpha1.Dash0SignalToMetrics {
 			},
 		},
 		Spec: dash0v1alpha1.Dash0SignalToMetricsSpec{
+			Labels:  dash0common.RuleLabels{"cluster:small-a", "shared"},
 			Enabled: false,
 			Display: dash0v1alpha1.Dash0SignalToMetricsDisplay{
 				Name: "Checkout request duration",

@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	dash0common "github.com/dash0hq/dash0-operator/api/operator/common"
 	dash0v1alpha1 "github.com/dash0hq/dash0-operator/api/operator/v1alpha1"
 )
 
@@ -36,6 +37,7 @@ var _ = Describe("Converting a Dash0SamplingRule to the API client's SamplingDef
 			},
 		}))
 		Expect(roundTripped["spec"]).To(Equal(map[string]any{
+			"labels":  []any{"cluster:small-a", "shared"},
 			"enabled": true,
 			"display": map[string]any{"name": "Full Sampling Rule"},
 			"conditions": map[string]any{
@@ -108,6 +110,7 @@ func fullyPopulatedSamplingRule() *dash0v1alpha1.Dash0SamplingRule {
 			},
 		},
 		Spec: dash0v1alpha1.Dash0SamplingRuleSpec{
+			Labels:  dash0common.RuleLabels{"cluster:small-a", "shared"},
 			Enabled: true,
 			Display: &dash0v1alpha1.Dash0SamplingRuleDisplay{
 				Name: "Full Sampling Rule",

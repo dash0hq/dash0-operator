@@ -9,6 +9,9 @@ metadata:
     dash0.com/source: userdefined
     dash0.com/version: "1"
 spec:
+  labels:
+    - cluster:e2e
+    - shared
   enabled: true
   display:
     name: E2E test signal-to-metrics rule

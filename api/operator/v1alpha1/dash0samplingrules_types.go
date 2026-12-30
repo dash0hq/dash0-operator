@@ -43,6 +43,14 @@ type Dash0SamplingRuleSpec struct {
 
 	// +kubebuilder:validation:Optional
 	RateLimit *Dash0SamplingRuleRateLimit `json:"rateLimit,omitempty"`
+
+	// Labels of this rule. Labels organize sampling rules in Dash0, a ruleSelection of the Dash0SignalControl resource
+	// does not apply to them: every SignalControl collector applies every sampling rule. Each label is 1 to 128
+	// characters of letters, digits, ".", "_", ":", "/", "=" and "-", and starts and ends with a letter or digit.
+	// Labels are case-sensitive, "key:value" is a convention only. At most 32 labels, each at most once. This setting
+	// is optional.
+	// +kubebuilder:validation:Optional
+	Labels dash0common.RuleLabels `json:"labels,omitempty"`
 }
 
 // Dash0SamplingRuleDisplay defines the display configuration

@@ -61,6 +61,14 @@ type Dash0TelemetryTransformationRuleSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=10
 	Examples []Dash0TelemetryTransformationRuleExample `json:"examples,omitempty"`
+
+	// Labels of this rule. A SignalControl collector whose Dash0SignalControl resource has a ruleSelection runs only
+	// the rules that the selection keeps, see spec.ruleSelection of the Dash0SignalControl resource. Each label is 1 to
+	// 128 characters of letters, digits, ".", "_", ":", "/", "=" and "-", and starts and ends with a letter or digit.
+	// Labels are case-sensitive, "key:value" is a convention only. At most 32 labels, each at most once. This setting
+	// is optional.
+	// +kubebuilder:validation:Optional
+	Labels dash0common.RuleLabels `json:"labels,omitempty"`
 }
 
 // Dash0TelemetryTransformationRuleDisplay defines the rule's display configuration.

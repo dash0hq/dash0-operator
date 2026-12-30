@@ -93,6 +93,25 @@ extensions:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- with .SignalControl.RuleSelection }}
+    {{- /* Labels are user input, hence each one is rendered with yamlString. */}}
+    rule_selection:{{ if not (or .MatchAny .IncludeRulesWithoutLabels .Overrides) }} {}{{ end }}
+{{- if .MatchAny }}
+      match_any:
+{{- range .MatchAny }}
+        - {{ template "ruleLabelGroup" . }}
+{{- end }}
+{{- end }}
+{{- if .IncludeRulesWithoutLabels }}
+      include_rules_without_labels: {{ .IncludeRulesWithoutLabels }}
+{{- end }}
+{{- if .Overrides }}
+      overrides:
+{{- range .Overrides }}
+        {{ .Key }}: {{ template "ruleSelectionCondition" .SignalControlRuleSelectionCondition }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if .SignalControl.LoadReportingEnabled }}
   {{- /* Reports the load to an ORCA-aware load balancer in front of this collector, such as Envoy with
   client_side_weighted_round_robin, in every OTLP gRPC response and, when enabled, on the out-of-band stream. */}}
@@ -1055,4 +1074,14 @@ Dash0-Dataset header and the accountant sums what arrives, so a second delivery 
 {{- if .SelfMonitoringLogsConfig }}
 {{- .SelfMonitoringLogsConfig }}
 {{- end }}
+{{- end }}
+
+{{- define "ruleLabelGroup" -}}
+{all: [{{ range $i, $label := . }}{{ if $i }}, {{ end }}{{ yamlString $label }}{{ end }}]}
+{{- end }}
+
+{{- define "ruleSelectionCondition" -}}
+{ {{- range $i, $group := .MatchAny }}{{ if eq $i 0 }}match_any: [{{ else }}, {{ end }}{{ template "ruleLabelGroup" $group }}{{ end }}
+{{- if .MatchAny }}]{{ end }}
+{{- if .IncludeRulesWithoutLabels }}{{ if .MatchAny }}, {{ end }}include_rules_without_labels: {{ .IncludeRulesWithoutLabels }}{{ end -}} }
 {{- end }}

@@ -2525,6 +2525,52 @@ var _ = Describe("signalControlConfigFromResource", func() {
 		Expect(config.SamplingFallbackSampleRatio).To(Equal("0"))
 	})
 
+	It("should render no rule selection when none is set", func() {
+		resource := &dash0v1alpha1.Dash0SignalControl{
+			Spec: dash0v1alpha1.Dash0SignalControlSpec{
+				Enabled:   boolPtr(true),
+				EdgeProxy: dash0v1alpha1.EdgeProxyConfig{Enabled: boolPtr(false)},
+			},
+		}
+		config := signalControlConfigFromResource(resource, operatorConfig, operatorNamespace, namePrefix, logger)
+		Expect(config.RuleSelection).To(BeNil())
+	})
+
+	It("should pass the rule selection through, with only the overrides that are set", func() {
+		resource := &dash0v1alpha1.Dash0SignalControl{
+			Spec: dash0v1alpha1.Dash0SignalControlSpec{
+				Enabled:   boolPtr(true),
+				EdgeProxy: dash0v1alpha1.EdgeProxyConfig{Enabled: boolPtr(false)},
+				RuleSelection: &dash0v1alpha1.RuleSelectionConfig{
+					RuleSelection: dash0v1alpha1.RuleSelection{
+						MatchAny: []dash0v1alpha1.RuleLabelGroup{
+							{All: []string{"cluster:small-a", "env:prod"}},
+							{All: []string{"shared"}},
+						},
+						IncludeRulesWithoutLabels: boolPtr(false),
+					},
+					Overrides: &dash0v1alpha1.RuleSelectionOverrides{
+						FilterRules:         &dash0v1alpha1.RuleSelection{},
+						TransformationRules: &dash0v1alpha1.RuleSelection{IncludeRulesWithoutLabels: boolPtr(true)},
+					},
+				},
+			},
+		}
+		config := signalControlConfigFromResource(resource, operatorConfig, operatorNamespace, namePrefix, logger)
+		Expect(config.RuleSelection).To(Equal(&SignalControlRuleSelection{
+			SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+				MatchAny:                  [][]string{{"cluster:small-a", "env:prod"}, {"shared"}},
+				IncludeRulesWithoutLabels: "false",
+			},
+			Overrides: []SignalControlRuleSelectionOverride{
+				{Key: "filter_rules"},
+				{Key: "transformation_rules", SignalControlRuleSelectionCondition: SignalControlRuleSelectionCondition{
+					IncludeRulesWithoutLabels: "true",
+				}},
+			},
+		}))
+	})
+
 	It("should default RED metrics tunables to nil max-time-series and no extra attributes", func() {
 		resource := &dash0v1alpha1.Dash0SignalControl{
 			Spec: dash0v1alpha1.Dash0SignalControlSpec{

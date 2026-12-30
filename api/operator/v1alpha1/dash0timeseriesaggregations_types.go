@@ -55,6 +55,13 @@ type Dash0TimeSeriesAggregationSpec struct {
 	// the rule matches; other metric types ignore it. Defaults to last.
 	// +kubebuilder:validation:Optional
 	GaugeAggregation *Dash0GaugeAggregation `json:"gaugeAggregation,omitempty"`
+
+	// Labels of this rule. Labels organize time series aggregations in Dash0, a ruleSelection of the Dash0SignalControl
+	// resource does not apply to them. Each label is 1 to 128 characters of letters, digits, ".", "_", ":", "/", "="
+	// and "-", and starts and ends with a letter or digit. Labels are case-sensitive, "key:value" is a convention only.
+	// At most 32 labels, each at most once. This setting is optional.
+	// +kubebuilder:validation:Optional
+	Labels dash0common.RuleLabels `json:"labels,omitempty"`
 }
 
 // Dash0GaugeAggregation is how gauges from several source time series are merged into one time series:

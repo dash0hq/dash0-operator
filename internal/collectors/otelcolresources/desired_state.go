@@ -70,6 +70,7 @@ type SignalControlConfig struct {
 	Insecure                           bool
 	EdgeProxyEnabled                   bool
 	EdgeProxyName                      string
+	RuleSelection                      *SignalControlRuleSelection
 }
 
 // UsesDiskReservoir reports whether the collector should provision the disk-backed trace reservoir (the
@@ -92,6 +93,25 @@ func durationStringOrEmpty(d *metav1.Duration) string {
 		return ""
 	}
 	return d.Duration.String()
+}
+
+// SignalControlRuleSelection is the rule_selection of the dash0settingsonedge extension. Overrides holds only the
+// overrides that are set, keyed by their collector configuration key.
+type SignalControlRuleSelection struct {
+	SignalControlRuleSelectionCondition
+	Overrides []SignalControlRuleSelectionOverride
+}
+
+type SignalControlRuleSelectionOverride struct {
+	Key string
+	SignalControlRuleSelectionCondition
+}
+
+// SignalControlRuleSelectionCondition holds one selection. IncludeRulesWithoutLabels is "true", "false", or "" when the
+// setting is absent and the collector applies its default.
+type SignalControlRuleSelectionCondition struct {
+	MatchAny                  [][]string
+	IncludeRulesWithoutLabels string
 }
 
 type SignalControlCardinalityRule struct {
