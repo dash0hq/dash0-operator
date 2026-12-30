@@ -170,6 +170,9 @@ OLM creates the custom resource definitions during the installation, and the `Da
 With Helm, the backend connection can be provided as Helm values when installing the operator.
 With OLM, configure it by creating a `Dash0OperatorConfiguration` resource, as described in [Configuring the Dash0 Backend Connection](../../helm-chart/dash0-operator/docs/configuration.md#configuring-the-dash0-backend-connection).
 If you reference the Dash0 authorization token via a Kubernetes secret, create the secret in the operator namespace `dash0-system`, see [Using a Kubernetes Secret for the Dash0 Authorization Token](../../helm-chart/dash0-operator/docs/configuration.md#using-a-kubernetes-secret-for-the-dash0-authorization-token).
+Under OLM, every user with the role `admin` or `edit` in a namespace can write the `Dash0Monitoring` resources of that namespace, and thereby obtain the value of every secret in the operator namespace and the tokens of all exports.
+On OpenShift, this applies to every authenticated user by default, since every authenticated user can create projects and gets the role `admin` in them.
+See [Write Access to Dash0 Monitoring Resources](../../helm-chart/dash0-operator/docs/configuration.md#write-access-to-dash0-monitoring-resources).
 
 ### Enabling Dash0 Monitoring for Namespaces
 
