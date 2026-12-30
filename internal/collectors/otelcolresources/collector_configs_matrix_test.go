@@ -143,6 +143,7 @@ func maximalMatrixBaseline() collectorConfigMatrixEntry {
 			PseudoClusterUid:                  "d7d3d4f2-7f8f-4f0a-9f1a-2f0b9e1c4a55",
 			ClusterName:                       matrixClusterName,
 			Eks:                               &cluster.EksCluster{Region: "us-west-2", AccountId: "123456789012"},
+			Gke:                               matrixGkeCluster(true, "europe-west1"),
 			Images:                            util.Images{OperatorImage: "dash0-operator-controller:1.2.3"},
 			SignalControl:                     maximalSignalControlConfig(),
 			DevelopmentMode:                   true,
@@ -306,6 +307,14 @@ func matrixEksCluster(onEks bool, accountId string) *cluster.EksCluster {
 	return &cluster.EksCluster{Region: "us-west-2", AccountId: accountId}
 }
 
+// matrixGkeCluster returns the GKE cluster of a matrix entry, nil if the entry is not on GKE.
+func matrixGkeCluster(onGke bool, region string) *cluster.GkeCluster {
+	if !onGke {
+		return nil
+	}
+	return &cluster.GkeCluster{ProjectId: "my-project", Region: region, Name: "my-gke-cluster"}
+}
+
 // matrixSettings lists the configuration options that the collector configuration templates branch on. Every setting is
 // flipped in isolation against both baselines.
 func matrixSettings() []matrixSetting {
@@ -456,6 +465,18 @@ func matrixSettings() []matrixSetting {
 			name: "eks-without-account-id",
 			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
 				e.config.Eks = matrixEksCluster(enabled, "")
+			},
+		},
+		{
+			name: "gke",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.Gke = matrixGkeCluster(enabled, "europe-west1")
+			},
+		},
+		{
+			name: "gke-without-region",
+			toggle: func(e *collectorConfigMatrixEntry, enabled bool) {
+				e.config.Gke = matrixGkeCluster(enabled, "")
 			},
 		},
 		{

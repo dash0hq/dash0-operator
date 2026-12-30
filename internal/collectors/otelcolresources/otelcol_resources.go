@@ -283,6 +283,7 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 		DaemonSetServiceAccountName: m.collectorConfig.DaemonSetServiceAccountName,
 		ClusterName:                 clusterName,
 		Eks:                         m.collectorConfig.Eks,
+		Gke:                         m.collectorConfig.Gke,
 		PseudoClusterUid:            m.collectorConfig.PseudoClusterUid,
 		Images:                      m.collectorConfig.Images,
 		IsIPv6Cluster:               m.collectorConfig.IsIPv6Cluster,

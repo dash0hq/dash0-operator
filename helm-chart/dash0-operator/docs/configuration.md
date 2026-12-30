@@ -143,7 +143,7 @@ Here is a list of configuration options for this resource:
 
 * <a href="#operatorconfigurationresource.spec.clusterName"><span id="operatorconfigurationresource.spec.clusterName">**`spec.clusterName`**</span></a>: If set, the value will be added as the resource attribute `k8s.cluster.name` to all telemetry.
   This setting is optional.
-  By default, `k8s.cluster.name` will not be added to telemetry.
+  By default, `k8s.cluster.name` will not be added to telemetry, except on GKE, see [Notes on GKE](platform-specific.md#notes-on-gke).
 
 * <a href="#operatorconfigurationresource.spec.filter"><span id="operatorconfigurationresource.spec.filter">**`spec.filter`**</span></a>: An optional cluster-wide filter configuration to drop some of the collected telemetry before sending it to the configured telemetry backend.
   The structure is identical to the [filter configuration of a monitoring resource](#monitoringresource.spec.filter), see there for the list of available settings.

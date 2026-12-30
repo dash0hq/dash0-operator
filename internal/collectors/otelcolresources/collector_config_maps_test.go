@@ -4780,6 +4780,155 @@ var _ = Describe("The OpenTelemetry Collector ConfigMaps", func() {
 			})
 		})
 
+		Describe("on GKE", func() {
+			gke := &cluster.GkeCluster{ProjectId: "my-project", Region: "europe-west1", Name: "my-gke-cluster"}
+			clusterNameStatement :=
+				`set(resource.attributes["k8s.cluster.name"], "my-gke-cluster") where resource.attributes["k8s.cluster.name"] == nil`
+			gkeStatements := []any{
+				clusterNameStatement,
+				`set(resource.attributes["cloud.provider"], "gcp") where resource.attributes["cloud.provider"] == nil`,
+				`set(resource.attributes["cloud.platform"], "gcp_kubernetes_engine") where resource.attributes["cloud.platform"] == nil`,
+				`set(resource.attributes["cloud.account.id"], "my-project") where resource.attributes["cloud.account.id"] == nil`,
+			}
+			regionStatement :=
+				`set(resource.attributes["cloud.region"], "europe-west1") where resource.attributes["cloud.region"] == nil`
+
+			assembleCollectorConfigOnGke := func(
+				cmTypeDef configMapTypeDefinition,
+				gke *cluster.GkeCluster,
+				clusterName string,
+			) map[string]any {
+				configMap, err := cmTypeDef.assembleConfigMapFunction(&oTelColConfig{
+					OperatorNamespace: OperatorNamespace,
+					NamePrefix:        namePrefix,
+					Exporters:         cmTestSingleDefaultOtlpExporter(),
+					KubernetesInfrastructureMetricsCollectionEnabled: true,
+					PseudoClusterUid: pseudoClusterUid,
+					ClusterName:      clusterName,
+					Gke:              gke,
+					Images:           util.Images{OperatorImage: "dash0-operator-controller:1.2.3"},
+					ProfilingEnabled: true,
+				}, monitoredNamespaces, nil, nil, false)
+				Expect(err).ToNot(HaveOccurred())
+				return parseConfigMapContent(configMap)
+			}
+
+			It("should add the cloud attributes and the name of the cluster [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, gke, "")
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDaemonSet)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], gkeStatements, []any{regionStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{
+					"trace_statements", "metric_statements", "log_statements", "profile_statements",
+				} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.region if the region is unknown [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(
+					cmTypeDefDaemonSet,
+					&cluster.GkeCluster{ProjectId: "my-project", Name: "my-gke-cluster"},
+					"",
+				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDaemonSet)
+				expectedStatements = slices.Concat(expectedStatements[:1], gkeStatements, expectedStatements[1:])
+				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
+					To(Equal(expectedStatements))
+			})
+
+			It("should add the cloud attributes and the name of the cluster [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDeployment, gke, "")
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(
+					expectedStatements[:1], gkeStatements, []any{regionStatement}, expectedStatements[1:],
+				)
+				for _, statementsKey := range []string{"trace_statements", "metric_statements", "log_statements"} {
+					Expect(readClusterAndOperatorAttributeStatements(collectorConfig, statementsKey)).
+						To(Equal(expectedStatements), statementsKey)
+				}
+			})
+
+			It("should not add cloud.region if the region is unknown [Deployment]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(
+					cmTypeDefDeployment,
+					&cluster.GkeCluster{ProjectId: "my-project", Name: "my-gke-cluster"},
+					"",
+				)
+				expectedStatements := expectedStatementsWithoutClusterName(cmTypeDefDeployment)
+				expectedStatements = slices.Concat(expectedStatements[:1], gkeStatements, expectedStatements[1:])
+				Expect(readClusterAndOperatorAttributeStatements(collectorConfig, "log_statements")).
+					To(Equal(expectedStatements))
+			})
+
+			It("should add the attributes only where they are missing [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, gke, "")
+				resourceAttributes := executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{})
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.provider", "gcp"))
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.platform", "gcp_kubernetes_engine"))
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.account.id", "my-project"))
+				Expect(resourceAttributes).To(HaveKeyWithValue("cloud.region", "europe-west1"))
+				Expect(resourceAttributes).To(HaveKeyWithValue("k8s.cluster.name", "my-gke-cluster"))
+				Expect(resourceAttributes).ToNot(HaveKey("cloud.availability_zone"))
+
+				detectedAttributes := map[string]string{
+					"cloud.provider":   "detected-provider",
+					"cloud.platform":   "detected-platform",
+					"cloud.account.id": "detected-project",
+					"cloud.region":     "detected-region",
+					"k8s.cluster.name": "detected-name",
+				}
+				resourceAttributes = executeClusterAndOperatorAttributeStatements(collectorConfig, detectedAttributes)
+				for name, value := range detectedAttributes {
+					Expect(resourceAttributes).To(HaveKeyWithValue(name, value))
+				}
+			})
+
+			DescribeTable("should prefer the configured cluster name over the name of the GKE cluster",
+				func(cmTypeDef configMapTypeDefinition) {
+					collectorConfig := assembleCollectorConfigOnGke(cmTypeDef, gke, "configured-name")
+					Expect(executeClusterAndOperatorAttributeStatements(collectorConfig, map[string]string{})).
+						To(HaveKeyWithValue("k8s.cluster.name", "configured-name"))
+				}, daemonSetAndDeployment)
+
+			It("should add the availability zone and the host type from the labels of the node [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, gke, "")
+				for _, processor := range []string{"k8s_attributes", "k8s_attributes/profiles"} {
+					Expect(ReadFromMap(collectorConfig, []string{"processors", processor, "extract", "labels"})).
+						To(Equal([]any{
+							map[string]any{
+								"tag_name": "cloud.availability_zone",
+								"key":      "topology.kubernetes.io/zone",
+								"from":     "node",
+							},
+							map[string]any{
+								"tag_name": "host.type",
+								"key":      "node.kubernetes.io/instance-type",
+								"from":     "node",
+							},
+						}), processor)
+				}
+				Expect(ReadFromMap(collectorConfig, []string{"processors", "resource_detection", "gcp"})).
+					To(Equal(map[string]any{
+						"resource_attributes": map[string]any{
+							"cloud.availability_zone": map[string]any{"enabled": false},
+							"host.type":               map[string]any{"enabled": false},
+						},
+					}))
+			})
+
+			It("should keep the defaults of the gcp detector if the cluster is not a GKE cluster [DaemonSet]", func() {
+				collectorConfig := assembleCollectorConfigOnGke(cmTypeDefDaemonSet, nil, "")
+				Expect(ReadFromMap(collectorConfig, []string{"processors", "resource_detection"})).ToNot(HaveKey("gcp"))
+				for _, processor := range []string{"k8s_attributes", "k8s_attributes/profiles"} {
+					Expect(ReadFromMap(collectorConfig, []string{"processors", processor, "extract"})).
+						ToNot(HaveKey("labels"), processor)
+				}
+			})
+		})
+
 		It("should escape the cluster name for the internal telemetry resource of the SignalControl collector "+
 			"[SignalControl]", func() {
 			configMap, err := assembleSignalControlCollectorConfigMap(&oTelColConfig{

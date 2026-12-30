@@ -695,8 +695,9 @@ processors:
 
   # Adds k8s.cluster.name and k8s.cluster.uid unless already present, and the dash0.operator.* attributes. On EKS, it
   # also adds the cloud.* attributes of the cluster unless already present, since the resource_detection processor
-  # cannot read them from the instance metadata service on nodes with a hop limit of 1. The k8s_attributes processor
-  # only adds k8s.cluster.uid on pod-scoped telemetry, see
+  # cannot read them from the instance metadata service on nodes with a hop limit of 1. On GKE, it adds them, and the
+  # name of the cluster, in case the resource_detection processor cannot reach the metadata server. The k8s_attributes
+  # processor only adds k8s.cluster.uid on pod-scoped telemetry, see
   # https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/49717. Since all telemetry collected here
   # originates from this cluster, we add k8s.cluster.uid here for all telemetry.
   # This needs to run before the custom filters, since they can match on k8s.cluster.name.
@@ -715,6 +716,15 @@ processors:
           - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
           {{- if .AccountId }}
           - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+          {{- end }}
+          {{- end }}
+          {{- with .Gke }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .Name }}) where resource.attributes["k8s.cluster.name"] == nil'
+          - 'set(resource.attributes["cloud.provider"], "gcp") where resource.attributes["cloud.provider"] == nil'
+          - 'set(resource.attributes["cloud.platform"], "gcp_kubernetes_engine") where resource.attributes["cloud.platform"] == nil'
+          - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .ProjectId }}) where resource.attributes["cloud.account.id"] == nil'
+          {{- if .Region }}
+          - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
           {{- end }}
           {{- end }}
           - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
@@ -736,6 +746,15 @@ processors:
           - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
           {{- end }}
           {{- end }}
+          {{- with .Gke }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .Name }}) where resource.attributes["k8s.cluster.name"] == nil'
+          - 'set(resource.attributes["cloud.provider"], "gcp") where resource.attributes["cloud.provider"] == nil'
+          - 'set(resource.attributes["cloud.platform"], "gcp_kubernetes_engine") where resource.attributes["cloud.platform"] == nil'
+          - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .ProjectId }}) where resource.attributes["cloud.account.id"] == nil'
+          {{- if .Region }}
+          - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
+          {{- end }}
+          {{- end }}
           - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'
           - 'set(resource.attributes["dash0.operator.collector_role"], "deployment")'
           - 'set(resource.attributes["dash0.operator.version"], "{{ .OperatorVersion }}")'
@@ -753,6 +772,15 @@ processors:
           - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
           {{- if .AccountId }}
           - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .AccountId }}) where resource.attributes["cloud.account.id"] == nil'
+          {{- end }}
+          {{- end }}
+          {{- with .Gke }}
+          - 'set(resource.attributes["k8s.cluster.name"], {{ ottlStringInSingleQuotedYaml .Name }}) where resource.attributes["k8s.cluster.name"] == nil'
+          - 'set(resource.attributes["cloud.provider"], "gcp") where resource.attributes["cloud.provider"] == nil'
+          - 'set(resource.attributes["cloud.platform"], "gcp_kubernetes_engine") where resource.attributes["cloud.platform"] == nil'
+          - 'set(resource.attributes["cloud.account.id"], {{ ottlStringInSingleQuotedYaml .ProjectId }}) where resource.attributes["cloud.account.id"] == nil'
+          {{- if .Region }}
+          - 'set(resource.attributes["cloud.region"], {{ ottlStringInSingleQuotedYaml .Region }}) where resource.attributes["cloud.region"] == nil'
           {{- end }}
           {{- end }}
           - 'set(resource.attributes["dash0.operator.collector_managed_by"], "dash0-operator")'

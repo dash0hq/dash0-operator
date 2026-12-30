@@ -161,6 +161,9 @@ type oTelColConfig struct {
 	// Eks holds the AWS facts of the cluster that the collectors add as cloud.* resource attributes, nil if the cluster
 	// is not an EKS cluster.
 	Eks *cluster.EksCluster
+	// Gke holds the Google Cloud facts of the cluster that the collectors add as resource attributes, nil if the cluster
+	// is not a GKE cluster.
+	Gke *cluster.GkeCluster
 	// ServiceTrafficDistribution is the value for spec.trafficDistribution on the operator's services, or nil when the
 	// Kubernetes version does not enable the field by default. See cluster.ResolveServiceTrafficDistribution.
 	ServiceTrafficDistribution *string
