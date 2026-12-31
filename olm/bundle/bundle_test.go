@@ -77,6 +77,13 @@ var _ = Describe("The committed OLM bundle", func() {
 		}
 	})
 
+	It("names no owner cluster role, since only the Helm chart renders the owner cluster roles", func() {
+		env := managerContainer(readCsv().Spec.Install.Spec).Env
+
+		Expect(env).NotTo(ContainElement(HaveField("Name", "DASH0_COLLECTOR_OWNER_CLUSTER_ROLE")))
+		Expect(env).NotTo(ContainElement(HaveField("Name", "DASH0_KUBECTL_CONNECTOR_OWNER_CLUSTER_ROLE")))
+	})
+
 	It("labels the architectures and the operating system that all images are built for", func() {
 		labels := readCsv().Metadata.Labels
 

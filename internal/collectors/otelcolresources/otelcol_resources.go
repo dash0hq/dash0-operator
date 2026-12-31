@@ -115,6 +115,16 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 	signalControlResource *dash0v1alpha1.Dash0SignalControl,
 	logger logd.Logger,
 ) (bool, bool, error) {
+	ownerClusterRole, err := resources.FindOwnerClusterRole(
+		ctx,
+		m.Client,
+		m.collectorConfig.OwnerClusterRoleName,
+		"the cluster roles and cluster role bindings of the OpenTelemetry collectors",
+	)
+	if err != nil {
+		return false, false, fmt.Errorf("%w, not creating or updating the OpenTelemetry collector resources", err)
+	}
+
 	selfMonitoringConfiguration, err :=
 		selfmonitoringapiaccess.ConvertOperatorConfigurationResourceToSelfMonitoringConfiguration(
 			ctx,
@@ -339,8 +349,8 @@ func (m *OTelColResourceManager) CreateOrUpdateOpenTelemetryCollectorResources(
 	resourcesHaveBeenUpdated := false
 	for _, wrapper := range desiredState {
 		desiredResource := wrapper.object
-		if err = resources.SetOwnerReference(
-			m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, desiredResource, logger,
+		if err = resources.SetOwnerReferenceWithOwnerClusterRole(
+			m.operatorManagerDeployment, ownerClusterRole, operatorConfigurationResource, m.scheme, desiredResource, logger,
 		); err != nil {
 			return resourcesHaveBeenCreated, resourcesHaveBeenUpdated, err
 		}

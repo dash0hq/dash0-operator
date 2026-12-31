@@ -140,6 +140,8 @@ deployment should match snapshot (default values):
                   value: MutatingWebhookConfiguration/dash0-operator-injector,MutatingWebhookConfiguration/dash0-operator-operator-configuration-mutating,ValidatingWebhookConfiguration/dash0-operator-operator-configuration-validator,MutatingWebhookConfiguration/dash0-operator-monitoring-mutating,ValidatingWebhookConfiguration/dash0-operator-monitoring-validator,CustomResourceDefinition/dash0monitorings.operator.dash0.com
                 - name: DASH0_EBPF_PROFILER_ENABLED
                   value: "false"
+                - name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+                  value: dash0-operator-manager-base
               image: ghcr.io/dash0hq/operator-controller:0.0.0
               livenessProbe:
                 httpGet:
@@ -327,6 +329,8 @@ deployment should match snapshot when using cert-manager:
                       fieldPath: metadata.annotations['openshift.io/scc']
                 - name: DASH0_EBPF_PROFILER_ENABLED
                   value: "false"
+                - name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+                  value: dash0-operator-manager-base
               image: ghcr.io/dash0hq/operator-controller:0.0.0
               livenessProbe:
                 httpGet:

@@ -51,7 +51,10 @@ const (
 	webhookServiceNameEnvVarName     = "DASH0_WEBHOOK_SERVICE_NAME"
 	agent0ConnectorEnabledEnvVarName = "DASH0_KUBECTL_CONNECTOR_ENABLED"
 	ebpfProfilerEnabledEnvVarName    = "DASH0_EBPF_PROFILER_ENABLED"
-	relatedImageEnvVarPrefix         = "RELATED_IMAGE_"
+	// collectorOwnerClusterRoleEnvVarName names a cluster role that only the Helm chart renders, OLM generates the names
+	// of the cluster roles in the bundle.
+	collectorOwnerClusterRoleEnvVarName = "DASH0_COLLECTOR_OWNER_CLUSTER_ROLE"
+	relatedImageEnvVarPrefix            = "RELATED_IMAGE_"
 
 	// sccClusterRoleNameSuffix is appended to the name of an external service account to name its ClusterRole, which only
 	// exists in the bundle input; operator-sdk turns the role into clusterPermissions.
@@ -428,6 +431,9 @@ func transformDeployment(doc *unstructured.Unstructured, version string, log io.
 	if err := disableEbpfProfiler(container, log); err != nil {
 		return "", err
 	}
+	if err := removeCollectorOwnerClusterRole(container, log); err != nil {
+		return "", err
+	}
 	if err := removeWebhookCertificateVolume(podSpec, container, log); err != nil {
 		return "", err
 	}
@@ -533,6 +539,20 @@ func disableEbpfProfiler(container *corev1.Container, log io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(log, "set %s to false and kept the images of the eBPF profiler\n", ebpfProfilerEnabledEnvVarName)
+	return nil
+}
+
+// removeCollectorOwnerClusterRole removes the name of the cluster role that owns the cluster roles and cluster role
+// bindings of the collectors in Helm installations. Under OLM, the operator configuration resource owns them.
+func removeCollectorOwnerClusterRole(container *corev1.Container, log io.Writer) error {
+	if findEnvVar(container.Env, collectorOwnerClusterRoleEnvVarName) == nil {
+		return fmt.Errorf("the environment variable %s is missing", collectorOwnerClusterRoleEnvVarName)
+	}
+	container.Env = slices.DeleteFunc(container.Env, func(envVar corev1.EnvVar) bool {
+		return envVar.Name == collectorOwnerClusterRoleEnvVarName
+	})
+	fmt.Fprintf(log, "removed %s, the cluster role it names only exists in Helm installations\n",
+		collectorOwnerClusterRoleEnvVarName)
 	return nil
 }
 

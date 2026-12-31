@@ -142,30 +142,17 @@ func (m *KubectlConnectorResourceManager) CreateOrUpdateKubectlConnectorResource
 
 // findOwnerClusterRole returns the cluster role that owns the kubectl connector resources (see
 // util.Agent0ConnectorConfig.OwnerClusterRoleName), or nil if no owner cluster role is configured. A configured owner
-// cluster role that does not exist is an error: the operator does not create the kubectl connector resources without
-// it, since that is the situation right after a Helm rollback to an operator version that uses the former name
-// agent0-connector or after switching off the kubectl connector via Helm, while this operator manager process is still
-// running.
+// cluster role that does not exist or is being deleted is an error: the operator does not create the kubectl connector
+// resources without it, since that is the situation right after a Helm rollback to an operator version that uses the
+// former name agent0-connector or after switching off the kubectl connector via Helm, while this operator manager
+// process is still running.
 func (m *KubectlConnectorResourceManager) findOwnerClusterRole(ctx context.Context) (*rbacv1.ClusterRole, error) {
-	name := m.kubectlConnectorConfig.OwnerClusterRoleName
-	if name == "" {
-		return nil, nil
+	ownerClusterRole, err := resources.FindOwnerClusterRole(
+		ctx, m.Client, m.kubectlConnectorConfig.OwnerClusterRoleName, "the kubectl connector resources")
+	if err != nil {
+		return nil, fmt.Errorf("%w, not creating or updating the kubectl connector resources", err)
 	}
-	clusterRole := &rbacv1.ClusterRole{}
-	if err := m.Get(ctx, client.ObjectKey{Name: name}, clusterRole); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf(
-				"the cluster role %s, which owns the kubectl connector resources, does not exist, not creating or updating "+
-					"the kubectl connector resources", name)
-		}
-		return nil, err
-	}
-	if clusterRole.DeletionTimestamp != nil {
-		return nil, fmt.Errorf(
-			"the cluster role %s, which owns the kubectl connector resources, is being deleted, not creating or updating "+
-				"the kubectl connector resources", name)
-	}
-	return clusterRole, nil
+	return ownerClusterRole, nil
 }
 
 // setOwnerReference makes the owner cluster role the only owner of the given kubectl connector resource. Without an
@@ -182,14 +169,7 @@ func (m *KubectlConnectorResourceManager) setOwnerReference(
 			m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, object, logger,
 		)
 	}
-	// blockOwnerDeletion is deliberately not set: the OwnerReferencesPermissionEnforcement admission plugin (active on
-	// OpenShift, for example) would require the permission to update the finalizers of cluster roles for it.
-	object.SetOwnerReferences([]metav1.OwnerReference{{
-		APIVersion: rbacv1.SchemeGroupVersion.String(),
-		Kind:       "ClusterRole",
-		Name:       ownerClusterRole.Name,
-		UID:        ownerClusterRole.UID,
-	}})
+	resources.SetClusterRoleAsOnlyOwner(ownerClusterRole, object)
 	return nil
 }
 

@@ -1,6 +1,10 @@
 {{- $kubectlConnector := include "dash0-operator.kubectlConnectorValues" . | fromJson -}}
 {{/*
 The -manager-base cluster role holds permissions required for basic operator manager tasks.
+
+The operator also makes this cluster role the owner of the cluster roles and cluster role bindings it creates for the
+OpenTelemetry collectors and the target-allocator (it receives the name via the environment variable
+DASH0_COLLECTOR_OWNER_CLUSTER_ROLE), so that Kubernetes' garbage collection removes them on helm uninstall.
 */}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

@@ -23,6 +23,8 @@ import (
 
 const (
 	k8sAttributesShareProcessorFeatureGate = "processor.k8sattributes.ShareProcessorBetweenPipelines"
+
+	operatorManagedResourcesSelector = util.AppKubernetesIoManagedByLabel + "=dash0-operator"
 )
 
 var (
@@ -206,7 +208,7 @@ func verifyThatOperatorManagedClusterScopedResourcesAreRemovedEventually() {
 			"get",
 			"clusterroles,clusterrolebindings",
 			"--selector",
-			fmt.Sprintf("%s=dash0-operator", util.AppKubernetesIoManagedByLabel),
+			operatorManagedResourcesSelector,
 			"--output",
 			"name",
 		), false)
