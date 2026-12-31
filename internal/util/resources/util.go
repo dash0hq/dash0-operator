@@ -5,11 +5,14 @@ package resources
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/dash0hq/dash0-operator/internal/resources"
 	"github.com/dash0hq/dash0-operator/internal/util/logd"
 	appsv1 "k8s.io/api/apps/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -126,6 +129,64 @@ func SetOwnerReference(
 		return err
 	}
 	return nil
+}
+
+// SetOwnerReferenceWithOwnerClusterRole works like SetOwnerReference, except that a cluster-scoped object is owned by
+// the given owner cluster role (see FindOwnerClusterRole) instead of the operator configuration resource, if an owner
+// cluster role is given.
+func SetOwnerReferenceWithOwnerClusterRole(
+	operatorManagerDeployment *appsv1.Deployment,
+	ownerClusterRole *rbacv1.ClusterRole,
+	operatorConfigurationResource *dash0v1alpha1.Dash0OperatorConfiguration,
+	scheme *runtime.Scheme,
+	object client.Object,
+	logger logd.Logger,
+) error {
+	if ownerClusterRole != nil && object.GetNamespace() == "" {
+		SetClusterRoleAsOnlyOwner(ownerClusterRole, object)
+		return nil
+	}
+	return SetOwnerReference(operatorManagerDeployment, operatorConfigurationResource, scheme, object, logger)
+}
+
+// FindOwnerClusterRole returns the cluster role with the given name, or nil if the name is empty. The Helm chart passes
+// the names of some of its cluster roles to the operator manager, so that they can own resources the operator creates:
+// Kubernetes' garbage collection reliably deletes these resources as soon as Helm removes the cluster role, also when
+// the operator manager is no longer running. Installations via OLM have no such cluster roles. A configured owner
+// cluster role that does not exist or is being deleted is an error, the caller must then not create or update the
+// resources it would own.
+func FindOwnerClusterRole(
+	ctx context.Context,
+	k8sClient client.Client,
+	name string,
+	ownedResources string,
+) (*rbacv1.ClusterRole, error) {
+	if name == "" {
+		return nil, nil
+	}
+	clusterRole := &rbacv1.ClusterRole{}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Name: name}, clusterRole); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("the cluster role %s, which owns %s, does not exist", name, ownedResources)
+		}
+		return nil, err
+	}
+	if clusterRole.DeletionTimestamp != nil {
+		return nil, fmt.Errorf("the cluster role %s, which owns %s, is being deleted", name, ownedResources)
+	}
+	return clusterRole, nil
+}
+
+// SetClusterRoleAsOnlyOwner makes the given cluster role the only owner of the given object. blockOwnerDeletion is
+// deliberately not set: the OwnerReferencesPermissionEnforcement admission plugin (active on OpenShift, for example)
+// would require the permission to update the finalizers of cluster roles for it.
+func SetClusterRoleAsOnlyOwner(ownerClusterRole *rbacv1.ClusterRole, object client.Object) {
+	object.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: rbacv1.SchemeGroupVersion.String(),
+		Kind:       "ClusterRole",
+		Name:       ownerClusterRole.Name,
+		UID:        ownerClusterRole.UID,
+	}})
 }
 
 func RenderName(prefix string, parts ...string) string {

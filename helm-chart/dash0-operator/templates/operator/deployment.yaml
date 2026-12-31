@@ -504,6 +504,8 @@ spec:
           value: {{ .Values.operator.debuginfoProxyImage.pullPolicy | quote }}
         {{- end }}
         {{- end }}
+        - name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+          value: {{ template "dash0-operator.chartName" . }}-manager-base
         ports:
         - containerPort: 9443
           name: webhook-server

@@ -91,6 +91,7 @@ type environmentVariables struct {
 	instrumentationImagePullPolicy              corev1.PullPolicy
 	collectorImage                              string
 	collectorImagePullPolicy                    corev1.PullPolicy
+	collectorOwnerClusterRole                   string
 	signalControlCollectorImage                 string
 	signalControlCollectorImagePullPolicy       corev1.PullPolicy
 	targetAllocatorImage                        string
@@ -238,6 +239,7 @@ const (
 	instrumentationImagePullPolicyEnvVarName              = "DASH0_INSTRUMENTATION_IMAGE_PULL_POLICY"
 	collectorImageEnvVarName                              = "DASH0_COLLECTOR_IMAGE"
 	collectorImageImagePullPolicyEnvVarName               = "DASH0_COLLECTOR_IMAGE_PULL_POLICY"
+	collectorOwnerClusterRoleEnvVarName                   = "DASH0_COLLECTOR_OWNER_CLUSTER_ROLE"
 	signalControlCollectorImageEnvVarName                 = "DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE"
 	signalControlCollectorImagePullPolicyEnvVarName       = "DASH0_SIGNAL_CONTROL_COLLECTOR_IMAGE_PULL_POLICY"
 	targetAllocatorImageEnvVarName                        = "DASH0_TARGET_ALLOCATOR_IMAGE"
@@ -1076,6 +1078,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		return fmt.Errorf(mandatoryEnvVarMissingMessageTemplate, collectorImageEnvVarName)
 	}
 	collectorImagePullPolicy := readOptionalPullPolicyFromEnvironmentVariable(collectorImageImagePullPolicyEnvVarName)
+	collectorOwnerClusterRole, _ := os.LookupEnv(collectorOwnerClusterRoleEnvVarName)
 
 	// The SignalControl collector image is only passed by the Helm chart when the SignalControl feature is
 	// enabled, hence it is optional here. The operator picks it over the regular collector image at reconcile time, but
@@ -1253,6 +1256,7 @@ func readEnvironmentVariables(logger logd.Logger) error {
 		instrumentationImagePullPolicy:              instrumentationImagePullPolicy,
 		collectorImage:                              collectorImage,
 		collectorImagePullPolicy:                    collectorImagePullPolicy,
+		collectorOwnerClusterRole:                   collectorOwnerClusterRole,
 		signalControlCollectorImage:                 signalControlCollectorImage,
 		signalControlCollectorImagePullPolicy:       signalControlCollectorImagePullPolicy,
 		targetAllocatorImage:                        targetAllocatorImage,
@@ -2279,6 +2283,7 @@ func startDash0Controllers(
 			OtlpGrpcHostPort:                       int32(cliArgs.otlpGrpcHostPort),
 			OtlpHttpHostPort:                       int32(cliArgs.otlpHttpHostPort),
 			DaemonSetServiceAccountName:            cliArgs.otelCollectorDaemonSetServiceAccountName,
+			OwnerClusterRoleName:                   envVars.collectorOwnerClusterRole,
 			IsGkeAutopilot:                         cliArgs.isGkeAutopilot,
 			IsOpenShift:                            cliArgs.isOpenShift,
 			NodeSELinuxIndication:                  nodeSELinuxIndication,
@@ -3010,12 +3015,13 @@ func setupTargetAllocatorManager(
 	developmentMode bool,
 ) (*targetallocator.TargetAllocatorManager, error) {
 	targetAllocatorConfig := util.TargetAllocatorConfig{
-		Images:             images,
-		OperatorNamespace:  envVars.operatorNamespace,
-		NamePrefix:         envVars.managedResourceNamePrefix,
-		CollectorComponent: otelcolresources.CollectorDaemonSetServiceComponent(),
-		IsGkeAutopilot:     cliArgs.isGkeAutopilot,
-		IsOpenShift:        cliArgs.isOpenShift,
+		Images:               images,
+		OperatorNamespace:    envVars.operatorNamespace,
+		NamePrefix:           envVars.managedResourceNamePrefix,
+		CollectorComponent:   otelcolresources.CollectorDaemonSetServiceComponent(),
+		OwnerClusterRoleName: envVars.collectorOwnerClusterRole,
+		IsGkeAutopilot:       cliArgs.isGkeAutopilot,
+		IsOpenShift:          cliArgs.isOpenShift,
 	}
 	targetallocatorResourceManager := taresources.NewTargetAllocatorResourceManager(
 		k8sClient,

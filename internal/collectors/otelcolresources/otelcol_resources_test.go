@@ -623,6 +623,102 @@ var _ = Describe("The OpenTelemetry Collector resource manager", Ordered, func()
 			Expect(clusterRole.GetOwnerReferences()[0].UID).To(Equal(OperatorConfigurationResourceUid))
 		})
 
+		Context("when an owner cluster role is configured", func() {
+			const ownerClusterRoleName = "dash0-operator-manager-base"
+
+			var managerWithOwnerClusterRole *OTelColResourceManager
+
+			clusterScopedResources := func() []client.Object {
+				return []client.Object{
+					&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+						Name: DaemonSetClusterRoleName(ManagedResourceNamePrefixTest),
+					}},
+					&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{
+						Name: DaemonSetClusterRoleBindingName(ManagedResourceNamePrefixTest),
+					}},
+					&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+						Name: DeploymentClusterRoleName(ManagedResourceNamePrefixTest),
+					}},
+					&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{
+						Name: DeploymentClusterRoleBindingName(ManagedResourceNamePrefixTest),
+					}},
+				}
+			}
+
+			BeforeEach(func() {
+				config := oTelColResourceManager.collectorConfig
+				config.OwnerClusterRoleName = ownerClusterRoleName
+				managerWithOwnerClusterRole = NewOTelColResourceManager(
+					k8sClient,
+					discovery.NewDiscoveryClientForConfigOrDie(cfg),
+					k8sClient.Scheme(),
+					OperatorManagerDeployment,
+					config,
+					leaderElectionAware,
+				)
+			})
+
+			AfterEach(func() {
+				Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &rbacv1.ClusterRole{
+					ObjectMeta: metav1.ObjectMeta{Name: ownerClusterRoleName},
+				}))).To(Succeed())
+			})
+
+			It("should make the owner cluster role the only owner of cluster-scoped resources", func() {
+				ownerClusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: ownerClusterRoleName}}
+				Expect(k8sClient.Create(ctx, ownerClusterRole)).To(Succeed())
+
+				_, _, err := managerWithOwnerClusterRole.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), nil, nil, logger)
+				Expect(err).ToNot(HaveOccurred())
+
+				expectedOwnerReferences := []metav1.OwnerReference{{
+					APIVersion: "rbac.authorization.k8s.io/v1",
+					Kind:       "ClusterRole",
+					Name:       ownerClusterRoleName,
+					UID:        ownerClusterRole.UID,
+				}}
+				for _, object := range clusterScopedResources() {
+					Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+					Expect(object.GetOwnerReferences()).To(Equal(expectedOwnerReferences), object.GetName())
+				}
+				daemonSet := &appsv1.DaemonSet{}
+				Expect(k8sClient.Get(ctx, client.ObjectKey{
+					Namespace: OperatorNamespace,
+					Name:      DaemonSetName(ManagedResourceNamePrefixTest),
+				}, daemonSet)).To(Succeed())
+				Expect(daemonSet.GetOwnerReferences()).To(HaveLen(1))
+				Expect(daemonSet.GetOwnerReferences()[0].UID).To(Equal(OperatorManagerDeploymentUID))
+			})
+
+			It("should replace the operator configuration resource as the owner of existing cluster-scoped resources", func() {
+				_, _, err := oTelColResourceManager.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), nil, nil, logger)
+				Expect(err).ToNot(HaveOccurred())
+				ownerClusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: ownerClusterRoleName}}
+				Expect(k8sClient.Create(ctx, ownerClusterRole)).To(Succeed())
+
+				_, resourcesHaveBeenUpdated, err := managerWithOwnerClusterRole.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), nil, nil, logger)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resourcesHaveBeenUpdated).To(BeTrue())
+
+				for _, object := range clusterScopedResources() {
+					Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+					Expect(object.GetOwnerReferences()).To(HaveLen(1), object.GetName())
+					Expect(object.GetOwnerReferences()[0].UID).To(Equal(ownerClusterRole.UID), object.GetName())
+				}
+			})
+
+			It("should create nothing while the owner cluster role does not exist", func() {
+				_, _, err := managerWithOwnerClusterRole.CreateOrUpdateOpenTelemetryCollectorResources(
+					ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), nil, nil, logger)
+				Expect(err).To(MatchError(ContainSubstring(ownerClusterRoleName)))
+
+				VerifyCollectorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+			})
+		})
+
 		It("should not add self-monitoring if it is disabled", func() {
 			operatorConfiguration := DefaultOperatorConfigurationResourceWithUid()
 			operatorConfiguration.Spec = OperatorConfigurationResourceWithoutSelfMonitoringWithToken

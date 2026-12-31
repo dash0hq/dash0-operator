@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	. "github.com/dash0hq/dash0-operator/test/util"
+	tatest "github.com/dash0hq/dash0-operator/test/util/targetallocator"
 )
 
 var _ = Describe("The target-allocator resource manager", func() {
@@ -145,6 +146,72 @@ var _ = Describe("The target-allocator resource manager", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: clusterRoleName}, clusterRole)).To(Succeed())
 		Expect(clusterRole.GetOwnerReferences()).To(HaveLen(1))
 		Expect(clusterRole.GetOwnerReferences()[0].UID).To(Equal(OperatorConfigurationResourceUid))
+	})
+
+	Context("when an owner cluster role is configured", func() {
+		const (
+			ownerClusterRoleName = "dash0-operator-manager-base"
+			ownerClusterRoleUid  = types.UID("2f0e5a63-4d3b-4c1e-9a57-3c0b9f6d2e11")
+		)
+
+		BeforeEach(func() {
+			config := resourceManager.targetAllocatorConfig
+			config.OwnerClusterRoleName = ownerClusterRoleName
+			resourceManager = NewTargetAllocatorResourceManager(
+				k8sClient, resourceManager.scheme, OperatorManagerDeployment, config)
+		})
+
+		ownerClusterRole := func() *rbacv1.ClusterRole {
+			return &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: ownerClusterRoleName, UID: ownerClusterRoleUid}}
+		}
+
+		It("should make the owner cluster role the only owner of cluster-scoped resources", func() {
+			Expect(k8sClient.Create(ctx, ownerClusterRole())).To(Succeed())
+
+			_, _, err := resourceManager.CreateOrUpdateTargetAllocatorResources(
+				ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), []string{"namespace"}, logger)
+			Expect(err).ToNot(HaveOccurred())
+
+			expectedOwnerReferences := []metav1.OwnerReference{{
+				APIVersion: "rbac.authorization.k8s.io/v1",
+				Kind:       "ClusterRole",
+				Name:       ownerClusterRoleName,
+				UID:        ownerClusterRoleUid,
+			}}
+			for _, object := range []client.Object{
+				&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: ClusterRoleName(ManagedResourceNamePrefixTest)}},
+				&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{
+					Name: ClusterRoleBindingName(ManagedResourceNamePrefixTest),
+				}},
+			} {
+				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+				Expect(object.GetOwnerReferences()).To(Equal(expectedOwnerReferences), object.GetName())
+			}
+			Expect(getDeployment().GetOwnerReferences()).To(HaveLen(1))
+			Expect(getDeployment().GetOwnerReferences()[0].UID).To(Equal(OperatorManagerDeploymentUID))
+		})
+
+		It("should create nothing while the owner cluster role does not exist", func() {
+			_, _, err := resourceManager.CreateOrUpdateTargetAllocatorResources(
+				ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), []string{"namespace"}, logger)
+			Expect(err).To(MatchError(ContainSubstring("the cluster role dash0-operator-manager-base")))
+			Expect(err).To(MatchError(ContainSubstring("does not exist")))
+
+			tatest.VerifyTargetAllocatorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+		})
+
+		It("should create nothing while the owner cluster role is being deleted", func() {
+			clusterRole := ownerClusterRole()
+			clusterRole.Finalizers = []string{"test.dash0.com/keep"}
+			Expect(k8sClient.Create(ctx, clusterRole)).To(Succeed())
+			Expect(k8sClient.Delete(ctx, clusterRole)).To(Succeed())
+
+			_, _, err := resourceManager.CreateOrUpdateTargetAllocatorResources(
+				ctx, util.ExtraConfigDefaults, DefaultOperatorConfigurationResourceWithUid(), []string{"namespace"}, logger)
+			Expect(err).To(MatchError(ContainSubstring("is being deleted")))
+
+			tatest.VerifyTargetAllocatorResourcesDoNotExist(ctx, k8sClient, OperatorNamespace)
+		})
 	})
 
 	It("should keep the kubectl rollout restart annotation, also when applying changed resource settings", func() {

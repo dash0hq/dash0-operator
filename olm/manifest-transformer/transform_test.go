@@ -91,6 +91,8 @@ spec:
           value: "parca-agent:v0.51.5"
         - name: DASH0_DEBUGINFO_PROXY_IMAGE
           value: "debuginfo-proxy:latest"
+        - name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+          value: dash0-operator-manager-base
         ports:
         - containerPort: 9443
           name: webhook-server
@@ -618,6 +620,20 @@ data:
 			Entry("without the debuginfo proxy image",
 				"        - name: DASH0_DEBUGINFO_PROXY_IMAGE\n          value: \"debuginfo-proxy:latest\"\n"),
 		)
+
+		It("removes the owner cluster role of the collectors", func() {
+			container, log := transformManagerContainer(deploymentManifest)
+
+			Expect(findEnvVar(container.Env, "DASH0_COLLECTOR_OWNER_CLUSTER_ROLE")).To(BeNil())
+			Expect(log).To(ContainSubstring("removed DASH0_COLLECTOR_OWNER_CLUSTER_ROLE"))
+		})
+
+		It("fails without the owner cluster role of the collectors", func() {
+			err := runTransform(deploymentWith(
+				"        - name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE\n          value: dash0-operator-manager-base\n", ""))
+			Expect(err).To(MatchError(ContainSubstring(
+				"the environment variable DASH0_COLLECTOR_OWNER_CLUSTER_ROLE is missing")))
+		})
 
 		It("adds a related image variable for every image variable", func() {
 			container, _ := transformManagerContainer(deploymentManifest)

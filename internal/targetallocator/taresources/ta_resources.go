@@ -61,13 +61,22 @@ func (m *TargetAllocatorResourceManager) CreateOrUpdateTargetAllocatorResources(
 	if err != nil {
 		return false, false, err
 	}
+	ownerClusterRole, err := resources.FindOwnerClusterRole(
+		ctx,
+		m.Client,
+		m.targetAllocatorConfig.OwnerClusterRoleName,
+		"the cluster role and cluster role binding of the target-allocator",
+	)
+	if err != nil {
+		return false, false, fmt.Errorf("%w, not creating or updating the target-allocator resources", err)
+	}
 
 	resourcesHaveBeenCreated := false
 	resourcesHaveBeenUpdated := false
 	for _, wrapper := range desiredState {
 		desiredResource := wrapper.object
-		if err = resources.SetOwnerReference(
-			m.operatorManagerDeployment, operatorConfigurationResource, m.scheme, desiredResource, logger,
+		if err = resources.SetOwnerReferenceWithOwnerClusterRole(
+			m.operatorManagerDeployment, ownerClusterRole, operatorConfigurationResource, m.scheme, desiredResource, logger,
 		); err != nil {
 			return resourcesHaveBeenCreated, resourcesHaveBeenUpdated, err
 		}

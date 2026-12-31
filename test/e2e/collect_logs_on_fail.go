@@ -20,9 +20,9 @@ import (
 const (
 	// maxCollectedLogsDirNameBytes is the maximum length of a file name on Linux and macOS.
 	maxCollectedLogsDirNameBytes = 255
-	// charactersReplacedInCollectedLogsDirName are the path separator and the characters that actions/upload-artifact
+	// charactersReplacedInCollectedLogsPaths are the path separator and the characters that actions/upload-artifact
 	// rejects in file paths, which would fail the upload of all collected logs.
-	charactersReplacedInCollectedLogsDirName = "/\":<>|*?\r\n"
+	charactersReplacedInCollectedLogsPaths = "/\":<>|*?\r\n"
 )
 
 var (
@@ -43,12 +43,7 @@ func createDirAndDeleteOldCollectedLogs() {
 func collectedLogsDirName(specReport SpecReport) string {
 	allTestNodeTexts := append(specReport.ContainerHierarchyTexts, specReport.LeafNodeText)
 	fullyQualifiedTestName := strings.Join(allTestNodeTexts, " - ")
-	dirName := strings.Map(func(r rune) rune {
-		if strings.ContainsRune(charactersReplacedInCollectedLogsDirName, r) {
-			return '_'
-		}
-		return r
-	}, fullyQualifiedTestName)
+	dirName := replaceCharactersNotAllowedInCollectedLogsPaths(fullyQualifiedTestName)
 	if len(dirName) <= maxCollectedLogsDirNameBytes {
 		return dirName
 	}
@@ -64,6 +59,17 @@ func collectedLogsDirName(specReport SpecReport) string {
 		tail = tail[1:]
 	}
 	return prefix + tail
+}
+
+// replaceCharactersNotAllowedInCollectedLogsPaths returns s with "_" in place of characters that a file name or an
+// artifact upload does not allow.
+func replaceCharactersNotAllowedInCollectedLogsPaths(s string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(charactersReplacedInCollectedLogsPaths, r) {
+			return '_'
+		}
+		return r
+	}, s)
 }
 
 func collectPodInfoAndLogs(specReport SpecReport) {
@@ -126,6 +132,13 @@ func collectPodInfoAndLogs(specReport SpecReport) {
 	executeCommandAndStoreOutput("kubectl describe --all-namespaces dash0monitorings.operator.dash0.com", outputPath)
 	executeCommandAndStoreOutput("kubectl get dash0operatorconfigurations.operator.dash0.com", outputPath)
 	executeCommandAndStoreOutput("kubectl describe dash0operatorconfigurations.operator.dash0.com", outputPath)
+	executeCommandAndStoreOutput(
+		fmt.Sprintf(
+			"kubectl get clusterroles,clusterrolebindings --selector %s --output yaml --show-managed-fields",
+			operatorManagedResourcesSelector,
+		),
+		outputPath,
+	)
 	By(fmt.Sprintf(
 		"!! Information about pods and their logs have been collected in \"%s\"\n",
 		outputPath,
@@ -237,7 +250,7 @@ func getPodNames(namespace string, outputPath string) []string {
 
 func executeCommandAndStoreOutput(fullCommandLine string, outputPath string) {
 	commandParts := strings.Split(fullCommandLine, " ")
-	fileName := strings.Join(commandParts, "_") + ".txt"
+	fileName := replaceCharactersNotAllowedInCollectedLogsPaths(strings.Join(commandParts, "_")) + ".txt"
 
 	output, err := run(exec.Command(commandParts[0], commandParts[1:]...), false)
 	if err != nil {

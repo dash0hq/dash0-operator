@@ -122,8 +122,14 @@ type CollectorConfig struct {
 	// the operator manages, set via --dash0-otel-collector-daemonset-service-account-name. The operator neither creates
 	// nor deletes that service account. Empty unless set, i.e. for Helm installs.
 	DaemonSetServiceAccountName string
-	IsGkeAutopilot              bool
-	IsOpenShift                 bool
+	// OwnerClusterRoleName is the name of the cluster role that the Helm chart renders for the basic permissions of the
+	// operator manager (<chart name>-manager-base), set from the environment variable DASH0_COLLECTOR_OWNER_CLUSTER_ROLE.
+	// When it is set, this cluster role owns the cluster roles and cluster role bindings of the collectors, so Kubernetes'
+	// garbage collection deletes them when the chart is uninstalled. It is empty when the operator has not been installed
+	// via the Helm chart (OLM), these resources are then owned by the operator configuration resource.
+	OwnerClusterRoleName string
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
 	// NodeSELinuxIndication tells whether the container runtime of the nodes likely confines containers with SELinux,
 	// detected at operator manager startup, see cluster.DetectNodeSELinuxIndication.
 	NodeSELinuxIndication  cluster.NodeSELinuxIndication
@@ -156,9 +162,12 @@ type TargetAllocatorConfig struct {
 	NamePrefix string
 	// CollectorComponent is used as a label matcher, so scrape targets are only assigned to Dash0 daemonset collectors.
 	CollectorComponent string
-	IsGkeAutopilot     bool
-	IsOpenShift        bool
-	DevelopmentMode    bool
+	// OwnerClusterRoleName is the name of the cluster role that owns the cluster role and cluster role binding of the
+	// target-allocator, see CollectorConfig.OwnerClusterRoleName.
+	OwnerClusterRoleName string
+	IsGkeAutopilot       bool
+	IsOpenShift          bool
+	DevelopmentMode      bool
 }
 
 type Agent0ConnectorConfig struct {

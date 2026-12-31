@@ -220,6 +220,7 @@ func reservedEnvVarNames() map[string]bool {
 		instrumentationImagePullPolicyEnvVarName,
 		collectorImageEnvVarName,
 		collectorImageImagePullPolicyEnvVarName,
+		collectorOwnerClusterRoleEnvVarName,
 		signalControlCollectorImageEnvVarName,
 		signalControlCollectorImagePullPolicyEnvVarName,
 		targetAllocatorImageEnvVarName,

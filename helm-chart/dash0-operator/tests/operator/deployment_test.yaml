@@ -154,8 +154,11 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
-      - notExists:
+      - equal:
           path: spec.template.spec.containers[0].env[34].name
+          value: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+      - notExists:
+          path: spec.template.spec.containers[0].env[35].name
 
   - it: should render the environment variables for the webhook certificates managed by the operator
     documentSelector:
@@ -1222,8 +1225,11 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[52].name
           value: DASH0_EBPF_PROFILER_ENABLED
-      - notExists:
+      - equal:
           path: spec.template.spec.containers[0].env[53].name
+          value: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+      - notExists:
+          path: spec.template.spec.containers[0].env[54].name
       - equal:
           path: spec.template.spec.containers[0].resources.limits.cpu
           value: 123m
@@ -2386,8 +2392,11 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
-      - notExists:
+      - equal:
           path: spec.template.spec.containers[0].env[34].name
+          value: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+      - notExists:
+          path: spec.template.spec.containers[0].env[35].name
 
   - it: deployment should support changing repositories for images
     chart:
@@ -2536,8 +2545,11 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].env[33].name
           value: DASH0_EBPF_PROFILER_ENABLED
-      - notExists:
+      - equal:
           path: spec.template.spec.containers[0].env[34].name
+          value: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+      - notExists:
+          path: spec.template.spec.containers[0].env[35].name
 
   - it: should consider the provided imagePullSecrets
     set:
@@ -2663,6 +2675,18 @@ tests:
           content: "--operator-configuration-instrumentation-delivery=invalid"
         not: true
       - notFailedTemplate: {}
+
+  - it: should set the cluster role that owns the cluster roles and cluster role bindings of the collectors
+    documentSelector:
+      path: metadata.name
+      value: dash0-operator-controller
+    asserts:
+      # The cluster role is rendered in cluster-roles.yaml.
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DASH0_COLLECTOR_OWNER_CLUSTER_ROLE
+            value: dash0-operator-manager-base
 
   - it: should set the kubectl connector enabled flag when kubectl connector is enabled
     documentSelector:
