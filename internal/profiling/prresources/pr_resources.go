@@ -153,7 +153,8 @@ func (m *ResourceManager) apply(ctx context.Context, configuration *dash0v1alpha
 		}
 		desiredForComparison := desired.DeepCopyObject().(client.Object)
 		resources.AdoptGkeAutopilotResourceAdjustments(existing, desiredForComparison, logger)
-		result, err := patch.DefaultPatchMaker.Calculate(existing, desiredForComparison, patch.IgnoreField("kind"), patch.IgnoreField("apiVersion"))
+		result, err := patch.DefaultPatchMaker.Calculate(existing, desiredForComparison,
+			patch.IgnoreField("kind"), patch.IgnoreField("apiVersion"), patch.IgnoreStatusFields())
 		if err != nil || result.IsEmpty() {
 			return false, err
 		}

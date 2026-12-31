@@ -54,9 +54,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.Manager.ResourceManager.Client = r.Client
 	managed := predicate.NewPredicateFuncs(r.Manager.ResourceManager.Manages)
 	controller := ctrl.NewControllerManagedBy(mgr).Named("ebpfprofilercontroller").
-		For(&dash0v1alpha1.Dash0OperatorConfiguration{}, builder.WithPredicates(predicate.GenerationChangedPredicate{}))
-	for _, object := range []client.Object{&appsv1.DaemonSet{}, &corev1.ServiceAccount{},
-		&corev1.ConfigMap{}, &corev1.Service{}, &networkingv1.NetworkPolicy{}} {
+		For(&dash0v1alpha1.Dash0OperatorConfiguration{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// The status of a DaemonSet changes with every pod restart and node change, which requires no reconciliation.
+		WatchesRawSource(source.Kind(operandCache, client.Object(&appsv1.DaemonSet{}), &handler.EnqueueRequestForObject{},
+			managed, generationOrLabelChangePredicate))
+	for _, object := range []client.Object{&corev1.ServiceAccount{}, &corev1.ConfigMap{}, &corev1.Service{},
+		&networkingv1.NetworkPolicy{}} {
 		controller = controller.WatchesRawSource(source.Kind(operandCache, object, &handler.EnqueueRequestForObject{}, managed))
 	}
 	return controller.WatchesRawSource(source.Kind(operandCache, client.Object(&corev1.Secret{}),
@@ -67,6 +70,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			}))).
 		Complete(r)
 }
+
+var generationOrLabelChangePredicate = predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{})
 
 func (r *Reconciler) secretRequests(ctx context.Context, object client.Object) []reconcile.Request {
 	if object.GetNamespace() != r.Manager.ResourceManager.Config.Namespace {

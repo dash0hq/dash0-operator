@@ -468,6 +468,17 @@ func TestProfilerReconcilesWithNamespacedOperandPermissions(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond, "extra config map updates must be applied without a configuration update")
 	_, err = r.Reconcile(ctx, ctrl.Request{})
 	require.NoError(t, err, "reconciling API-defaulted resources must succeed")
+	for _, component := range []string{"ebpf-profiler", "debuginfo-proxy"} {
+		ds := &appsv1.DaemonSet{}
+		require.NoError(t, admin.Get(ctx, key(component), ds))
+		ds.Status = runningDaemonSetStatus(ds)
+		require.NoError(t, admin.Status().Update(ctx, ds))
+	}
+	require.NoError(t, admin.Get(ctx, client.ObjectKeyFromObject(configuration), configuration))
+	changes, err := r.Manager.ResourceManager.CreateOrUpdateResources(ctx, configuration,
+		util.EffectiveExtraConfig(extraConfig, util.ExtraConfigDefaults, configuration, nil))
+	require.NoError(t, err)
+	require.Equal(t, prresources.Changes{}, changes, "the status of running DaemonSets must not cause an update")
 	require.NoError(t, admin.Delete(ctx, configuration))
 	require.Eventually(t, func() bool {
 		removed := true
@@ -569,6 +580,41 @@ func TestGkeAutopilotResourceAdjustmentsAreNotReverted(t *testing.T) {
 		require.NoError(t, r.Get(ctx, key(component), ds))
 		limit := ds.Spec.Template.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory]
 		require.True(t, limit.Equal(resource.MustParse("1Gi")), component)
+	}
+}
+
+func TestStatusOfRunningDaemonSetsCausesNoUpdate(t *testing.T) {
+	r, configuration := fixture(t)
+	reconcile(t, r, configuration)
+	ctx := context.Background()
+	running := map[string]*appsv1.DaemonSet{}
+	for _, component := range []string{"ebpf-profiler", "debuginfo-proxy"} {
+		running[component] = &appsv1.DaemonSet{}
+		require.NoError(t, r.Get(ctx, key(component), running[component]))
+		running[component].Status = runningDaemonSetStatus(running[component])
+		require.NoError(t, r.Status().Update(ctx, running[component]))
+	}
+
+	_, err := r.Reconcile(ctx, ctrl.Request{})
+	require.NoError(t, err)
+	images := map[string]string{}
+	for component, before := range running {
+		after := &appsv1.DaemonSet{}
+		require.NoError(t, r.Get(ctx, key(component), after))
+		require.Equal(t, before.ResourceVersion, after.ResourceVersion, component)
+		images[component] = before.Spec.Template.Spec.Containers[0].Image
+		delete(before.Labels, "app.kubernetes.io/managed-by")
+		before.Spec.Template.Spec.Containers[0].Image = "drifted:latest"
+		require.NoError(t, r.Update(ctx, before))
+	}
+
+	_, err = r.Reconcile(ctx, ctrl.Request{})
+	require.NoError(t, err)
+	for component, image := range images {
+		ds := &appsv1.DaemonSet{}
+		require.NoError(t, r.Get(ctx, key(component), ds))
+		require.Equal(t, "dash0-operator", ds.Labels["app.kubernetes.io/managed-by"], component)
+		require.Equal(t, image, ds.Spec.Template.Spec.Containers[0].Image, component)
 	}
 }
 
@@ -784,4 +830,9 @@ func reconcile(t *testing.T, r *profiling.Reconciler, configuration *dash0v1alph
 
 func key(component string) client.ObjectKey {
 	return client.ObjectKey{Namespace: "operator", Name: "test-" + component}
+}
+
+func runningDaemonSetStatus(ds *appsv1.DaemonSet) appsv1.DaemonSetStatus {
+	return appsv1.DaemonSetStatus{ObservedGeneration: ds.Generation, CurrentNumberScheduled: 3, DesiredNumberScheduled: 3,
+		NumberReady: 3, UpdatedNumberScheduled: 3, NumberAvailable: 3}
 }
